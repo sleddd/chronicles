@@ -9,6 +9,7 @@ import {
   estimateEntryCalories,
   autoNutritionOnSave,
   parseNutrients,
+  isOpenAIReasoning,
   DEFAULT_AI_CONFIG,
   type AiConfig,
 } from '../../services/aiAssistant.js';
@@ -192,6 +193,21 @@ describe('food nutrition', () => {
     const out = await autoNutritionOnSave('Toast with butter', { ...edited, mealDescription: 'Toast with butter' }, META);
     expect(promptOf(spy)).not.toContain('iron (mg)');
     expect(out).toMatchObject({ calories: '400', iron: '9' });
+  });
+
+  it('reads keys however the model wrote them (GPT echoes "calories (kcal)")', () => {
+    expect(parseNutrients('{"calories (kcal)": 1150, "protein (g)": "32 g", "Vitamin B12 (mcg)": 1.2}', ['calories', 'protein', 'vitaminB12']))
+      .toEqual({ calories: 1150, protein: 32, vitaminB12: 1.2 });
+    expect(parseNutrients('{"nutrients": {"calories": 900, "vitamin_c": 14}}', ['calories', 'vitaminC']))
+      .toEqual({ calories: 900, vitaminC: 14 });
+    expect(parseCalories('{"calories (kcal)": 640}')).toBe(640);
+  });
+
+  it('asks GPT-5 / o-series for low reasoning effort on estimates', () => {
+    expect(isOpenAIReasoning('gpt-5-mini')).toBe(true);
+    expect(isOpenAIReasoning('o4-mini')).toBe(true);
+    expect(isOpenAIReasoning('gpt-4.1-mini')).toBe(false);
+    expect(isOpenAIReasoning('gpt-5-chat-latest')).toBe(false);
   });
 
   it('rejects replies missing a requested nutrient', () => {

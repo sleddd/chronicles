@@ -126,6 +126,16 @@ export interface EncryptedAiConfig {
 let aiConfig: AiConfig | null = null;
 let encryptedConfig: EncryptedAiConfig | null = null;
 
+// Dev only: editing this file hot-reloads it, which used to empty the config
+// held here, so Estimate and the chat vanished until a sign-in. Hand it to the
+// new copy of the module (memory only — nothing is stored; production has no hot reload)
+if (import.meta.hot) {
+  const kept = import.meta.hot.data as { aiConfig?: AiConfig | null; encryptedConfig?: EncryptedAiConfig | null };
+  aiConfig = kept.aiConfig ?? null;
+  encryptedConfig = kept.encryptedConfig ?? null;
+  import.meta.hot.dispose(data => { data.aiConfig = aiConfig; data.encryptedConfig = encryptedConfig; });
+}
+
 const listeners = new Set<() => void>();
 function notify(): void { for (const l of listeners) l(); }
 
@@ -405,6 +415,12 @@ async function completeBedrock(cfg: AiConfig, system: string, turns: ChatTurn[],
   return bedrockConverse(bedrockCreds(cfg), cfg.model, system, turns, maxTokensFor(opts), userId);
 }
 
+/** OpenAI models that take `reasoning_effort` (GPT-5 family, o1 / o3 / o4) — not gpt-5-chat */
+export function isOpenAIReasoning(model: string): boolean {
+  const m = model.trim().toLowerCase();
+  return (/^gpt-5/.test(m) && !m.includes('chat')) || /^o\d/.test(m);
+}
+
 // No token limit is sent to OpenAI: without one a model may write up to its own
 // maximum, which is the most room there is (`opts.maxTokens` is for the others)
 async function completeOpenAI(cfg: AiConfig, system: string, turns: ChatTurn[], opts: CompleteOptions, userId: string): Promise<string> {
@@ -417,6 +433,10 @@ async function completeOpenAI(cfg: AiConfig, system: string, turns: ChatTurn[], 
       // The account's anonymous id (aiAccess.ts): no email, no name
       safety_identifier: userId,
       ...(opts.mode === 'json' ? { response_format: { type: 'json_object' } } : {}),
+      // Reasoning models (GPT-5, o-series) think at medium effort by default, which
+      // made a several-item meal estimate take a minute or more. An estimate is a
+      // simple task — low effort; a planning or insights answer (own room) gets medium
+      ...(opts.mode === 'json' && isOpenAIReasoning(cfg.model) ? { reasoning_effort: opts.maxTokens === undefined ? 'low' : 'medium' } : {}),
     }),
   });
   if (!res.ok) {
@@ -520,7 +540,7 @@ export function parseCalories(text: string): number {
   const json = text.match(/\{[\s\S]*\}/);
   let value: unknown;
   if (json) {
-    try { value = (JSON.parse(json[0]) as Record<string, unknown>).calories; } catch { /* fall through */ }
+    try { value = nutrientValues(JSON.parse(json[0]) as Record<string, unknown>).get('calories'); } catch { /* fall through */ }
   }
   if (value == null) value = text.match(/\d+(\.\d+)?/)?.[0];
   const n = Math.round(Number(value));
@@ -596,6 +616,35 @@ const NUTRIENT_PROMPT_UNITS: Record<NutrientKey, string> = {
   vitaminC: 'vitaminC (mg)',
 };
 
+/** "Vitamin B12 (mcg)", "vitamin_b12" and "vitaminB12" all read as one key */
+const normKey = (k: string): string => k.replace(/\(.*?\)/g, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
+
+/** A number, or a string that starts with one ("12.5 g") */
+function numberIn(v: unknown): number {
+  if (typeof v === 'number') return v;
+  if (typeof v === 'string') { const m = v.replace(/,/g, '').match(/-?\d+(\.\d+)?/); return m ? Number(m[0]) : NaN; }
+  return NaN;
+}
+
+/**
+ * Every number in a reply by its normalized key, looking one level into a
+ * wrapping object ({ "nutrients": { … } }) — models differ in how they shape it.
+ * Top-level keys win.
+ */
+function nutrientValues(data: Record<string, unknown>): Map<string, number> {
+  const out = new Map<string, number>();
+  const take = (obj: Record<string, unknown>) => {
+    for (const [k, v] of Object.entries(obj)) {
+      const n = numberIn(v);
+      const key = normKey(k);
+      if (Number.isFinite(n) && !out.has(key)) out.set(key, n);
+    }
+  };
+  take(data);
+  for (const v of Object.values(data)) if (v && typeof v === 'object' && !Array.isArray(v)) take(v as Record<string, unknown>);
+  return out;
+}
+
 /** Pull the requested nutrient numbers out of a model reply; throws if any is missing. */
 export function parseNutrients(text: string, keys: NutrientKey[]): Partial<Record<NutrientKey, number>> {
   const json = text.match(/\{[\s\S]*\}/);
@@ -603,9 +652,10 @@ export function parseNutrients(text: string, keys: NutrientKey[]): Partial<Recor
   let data: Record<string, unknown>;
   try { data = JSON.parse(json[0]) as Record<string, unknown>; }
   catch { throw new Error('The AI did not return a nutrition estimate'); }
+  const found = nutrientValues(data);
   const out: Partial<Record<NutrientKey, number>> = {};
   for (const key of keys) {
-    const n = Number(data[key]);
+    const n = found.get(normKey(key)) ?? NaN;
     const max = NUTRIENTS.find(x => x.key === key)!.max;
     if (!Number.isFinite(n) || n < 0 || n > max) throw new Error(`The AI did not return a usable ${key} estimate`);
     out[key] = key === 'calories' ? Math.round(n) : Number(n.toFixed(Math.abs(n) < 1 ? 2 : 1));
@@ -621,7 +671,10 @@ export async function estimateFoodNutrition(
     `Item: ${input.description.trim()}`,
     input.mealType ? `Logged as: ${input.mealType}` : '',
     input.ingredients?.trim() ? `Ingredients: ${input.ingredients.trim()}` : '',
-    `Estimate these and reply with JSON using exactly these keys: ${keys.map(k => NUTRIENT_PROMPT_UNITS[k]).join(', ')}.`,
+    // Bare keys, units listed apart: given "calories (kcal)" as a key, GPT models
+    // write that whole string as the key and the estimate couldn't be read
+    `Estimate these and reply with JSON using exactly these keys: ${keys.join(', ')}.`,
+    `Units: ${keys.map(k => NUTRIENT_PROMPT_UNITS[k]).join(', ')}. Values are plain numbers.`,
   ].filter(Boolean);
   return parseNutrients(await complete(cfg, NUTRITION_PROMPT, lines.join('\n')), keys);
 }
