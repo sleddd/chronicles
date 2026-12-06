@@ -63,10 +63,10 @@ const CsvButton = styled.button`
 `;
 
 /** "↓ Download CSV" as a plain link */
-export function CsvLink({ onClick, disabled }: { onClick: () => void; disabled?: boolean }) {
+export function CsvLink({ onClick, disabled, label = 'Download CSV' }: { onClick: () => void; disabled?: boolean; label?: string }) {
   return (
     <CsvButton type="button" onClick={onClick} disabled={disabled}>
-      <MaterialIcon $size={20}>download</MaterialIcon>Download CSV
+      <MaterialIcon $size={20}>download</MaterialIcon>{label}
     </CsvButton>
   );
 }

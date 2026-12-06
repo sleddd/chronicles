@@ -8,9 +8,10 @@ import { EmptyState } from '../components/atoms/EmptyState.js';
 import { TickMark } from '../components/atoms/TickMark.js';
 import { MonthPill } from '../components/molecules/FinanceParts.js';
 import { Chips, Chip } from '../components/molecules/fields/formKit.js';
-import { CsvLink, Figures, Dates, rangeLabel, saveCsv } from '../components/molecules/HistoryKit.js';
-import { CountBars } from '../components/molecules/charts/CountBars.js';
-import { DaySquares, SquareLegend, SquareSwatch } from '../components/molecules/DaySquares.js';
+import { CsvLink, rangeLabel, saveCsv } from '../components/molecules/HistoryKit.js';
+import { FilterPick } from '../components/molecules/FilterPick.js';
+import { RowMenu } from '../components/molecules/FinanceParts.js';
+import { MaterialIcon } from '../components/atoms/MaterialIcon.js';
 import { useHabits } from '../hooks/useHabits.js';
 import { useEncryptedSetting } from '../hooks/useEncryptedSetting.js';
 import { useOpenInJournal, useNewEntryInJournal } from '../hooks/useOpenInJournal.js';
@@ -23,15 +24,15 @@ import { EMPTY_GOAL_CATEGORIES, parseGoalCategories, goalCategoryList, groupByCa
 import { addDays, weekLabel, weekOf } from '../utils/planner.js';
 import { usePlanData } from '../hooks/usePlanData.js';
 import {
-  HABIT_DEFAULTS, HABIT_ICON, HABIT_TOPIC, countSeries, dayCells, dayTarget, describeTarget, habitCsvRows, habitTotals,
+  HABIT_DEFAULTS, HABIT_ICON, HABIT_TOPIC, dayCells, dayTarget, habitCsvRows, habitTotals,
   isDueOn, nextCount, streakWeeks, type CountOn, type DayCell, type DayRange, type Habit,
 } from '../utils/habits.js';
 
-/* Health → Habits: small cards, three across in one grid (no category
-   headings) — in the order they were added, or sorted by category — each
-   habit with a tick for every day of the week (Sunday to Saturday), how the
-   week stands against its target and its streak of weeks met. Choosing a habit shows how often it was done over a period: big
-   figures, a bar chart and a square per day. */
+/* Health → Habits (the user's mockup): "This week" with a Sort by picker, then small cards, three
+   across — each its category in small accent capitals and a ⋯ menu, the habit's name, its target and
+   the goal it's part of, then a tick for every day of the week (Sunday to Saturday). Under a
+   hairline, "Habit history": the period chips and Export CSV, then a card per habit with its days
+   as a grid of squares (Activity history). */
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const PERIODS = MED_PERIODS.filter(p => p.value !== 'custom');
@@ -65,17 +66,52 @@ const CardHead = styled.div`
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
+  /* The ⋯ level with the name's first line */
+  & > :last-child { flex: none; margin-top: -2px; }
+  /* A hairline under the title */
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border-subtle);
 `;
 
-/* Above the cards: how they're ordered */
-const SortRow = styled.div`
+/* A section's title row: "This week" / "Habit history" on the left, its control on the right */
+const SectionHead = styled.div`
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  margin: 0 0 36px;
+  justify-content: space-between;
+  gap: 12px 20px;
+  margin: 0 0 22px;
+  h2 { margin: 0; font-family: var(--font-display); font-size: 24px; font-weight: 300; color: var(--text-primary); }
+`;
+
+/* Under the name: how often ("Daily · 6 days a week"), then the goal after its target icon */
+const Meta = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   font-family: var(--font-sans);
   font-size: 13px;
   color: var(--text-muted);
+  /* The goal after its target icon, no bigger than the text */
+  .goal { display: inline-flex; align-items: center; gap: 6px; }
+`;
+
+/** How often, as a card says it: "Daily · 6 days a week", "Twice daily", "3 times a week · on Mon, Wed" */
+function cardTarget(h: Habit): string {
+  const n = h.target;
+  const often = h.period === 'day'
+    ? (n === 1 ? 'Daily' : n === 2 ? 'Twice daily' : `${n} times a day`)
+    : (n === 1 ? 'Once a week' : n === 2 ? 'Twice a week' : `${n} times a week`);
+  const some = h.days.length > 0 && h.days.length < 7;
+  if (!some) return often;
+  return h.period === 'day' ? `${often} · ${h.days.length} days a week` : `${often} · on ${describeDays(h.days)}`;
+}
+
+/* "Habit history": a hairline above it, well clear of the cards */
+const HistorySection = styled.section`
+  margin-top: 56px;
+  padding-top: 40px;
+  border-top: 1px solid var(--border-subtle);
 `;
 
 type HabitSort = 'added' | 'category';
@@ -94,8 +130,7 @@ const NameBtn = styled.button`
   background: transparent;
   text-align: left;
   cursor: pointer;
-  b { margin-bottom: 5px; font-family: var(--font-display); font-size: 20px; font-weight: 300; line-height: 1.25; color: var(--text-primary); overflow-wrap: anywhere; }
-  small { font-family: var(--font-sans); font-size: 13px; color: var(--text-muted); }
+  b { font-family: var(--font-display); font-size: 20px; font-weight: 300; line-height: 1.45; color: var(--text-primary); overflow-wrap: anywhere; }
   &:hover b { color: var(--color-accent-link); }
   &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 `;
@@ -149,14 +184,6 @@ const Off = styled.span`
   color: var(--text-faint, var(--text-disabled));
 `;
 
-const Streak = styled.span`
-  flex: none;
-  font-family: var(--font-sans);
-  font-size: 13px;
-  line-height: 25px;
-  color: var(--text-muted);
-  white-space: nowrap;
-`;
 
 const Paused = styled.div`
   margin-top: 28px;
@@ -171,7 +198,7 @@ const Paused = styled.div`
 const Panel = styled.section`
   margin-top: 24px;
   scroll-margin-top: 24px;
-  padding: 28px 32px 44px;
+  padding: 24px 28px 30px;
   background: var(--bg-panel);
   border-radius: 14px;
   /* Light: the Health widgets' edge, as a ring so nothing moves */
@@ -181,76 +208,35 @@ const Panel = styled.section`
 
 const PanelHead = styled.div`
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 8px 20px;
-  h2 { margin: 0; font-family: var(--font-display); font-size: 26px; font-weight: 300; color: var(--text-primary); }
-  p { margin: 4px 0 0; font-family: var(--font-sans); font-size: 14px; color: var(--text-muted); }
+  gap: 12px;
+  h3 { margin: 0; font-family: var(--font-display); font-size: 22px; font-weight: 300; color: var(--text-primary); overflow-wrap: anywhere; }
 `;
 
-const LinkBtn = styled.button`
-  padding: 0;
-  border: none;
-  background: transparent;
+/* "Activity history" over a habit's squares */
+const ActivityLabel = styled.p`
+  margin: 18px 0 14px;
   font-family: var(--font-sans);
   font-size: 15px;
-  color: var(--color-accent-link);
-  cursor: pointer;
-  &:hover { text-decoration: underline; }
+  color: var(--text-secondary);
 `;
 
-const Bar = styled.div<{ $top?: boolean }>`
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px 16px;
-  margin: ${p => p.$top ? '56px 0 44px' : '22px 0 6px'};
-`;
-
-/* A habit's figures: the numbers the same size as their words (the history pages keep
-   their big figures). One line of plain text, the number a step heavier */
-const HabitFigures = styled(Figures)`
-  font-size: inherit;
-  color: inherit;
-  strong { margin-right: 5px; font-family: inherit; font-size: inherit; font-weight: 600; color: inherit; }
-`;
-
-const Sum = styled.div`
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px 24px;
-  margin: 18px 0 32px;
-  /* One size and colour throughout (figures and dates), under a hairline */
-  padding-top: 14px;
-  border-top: 1px solid var(--border-subtle);
-  font-family: var(--font-sans);
-  font-size: 14px;
-  font-style: italic;
-  color: var(--text-muted);
-  & > span { font-size: inherit; color: inherit; }
-`;
-
-const SquaresHead = styled.div`
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-  margin: 40px 0 10px;
-  font-family: var(--font-sans);
-  font-size: 13px;
-  color: var(--text-muted);
+/* A habit's days as a grid of rounded squares, as many across as fit (each its date as a tooltip
+   would need dates; the colour says done / part done / missed / not due) */
+const ActivityGrid = styled.div`
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(26px, 1fr));
+  gap: 10px;
+  i { aspect-ratio: 1; border-radius: 6px; }
+  @media (max-width: 560px) { grid-template-columns: repeat(auto-fill, minmax(20px, 1fr)); gap: 7px; }
 `;
 
 const CELL_COLOR: Record<DayCell, string> = {
   full: 'var(--color-accent-fill, var(--color-accent))',
   part: 'color-mix(in srgb, var(--color-accent) 45%, transparent)',
   missed: 'var(--border-default)',
-  off: 'var(--border-subtle)',
+  off: 'var(--bg-tile)',
   ahead: 'transparent',
 };
 
@@ -315,14 +301,20 @@ export function HabitsView() {
     const on = !!chosen && key(chosen) === key(h);
     return (
       <Card key={key(h)} $on={on} aria-label={h.name}>
+        {/* The name with the ⋯ across from it, then how often and the goal it's part of */}
         <CardHead>
-          <NameBtn type="button" aria-pressed={on} title="Go to its chart" onClick={() => pick(h)}>
+          <NameBtn type="button" aria-pressed={on} title="See its history" onClick={() => pick(h)}>
             <b>{h.name}</b>
-            <small>{describeTarget(h, describeDays)}{h.category?.trim() ? ` · ${h.category.trim()}` : ''}</small>
-            {goalOf(h) && <small>Part of {goalOf(h)}</small>}
           </NameBtn>
-          {streak > 0 && <Streak title="Weeks in a row that met the target">{plural(streak, 'week', 'weeks')}</Streak>}
+          <RowMenu label={`${h.name} options`} items={[
+            { label: 'Edit habit', onSelect: () => openInJournal(h.id) },
+            { label: 'See its history', onSelect: () => pick(h) },
+          ]} />
         </CardHead>
+        <Meta>
+          <span>{cardTarget(h)}{streak > 0 ? ` · ${plural(streak, 'week', 'weeks')} in a row` : ''}</span>
+          {goalOf(h) && <span className="goal"><MaterialIcon $size={13} aria-hidden="true">target</MaterialIcon>{goalOf(h)}</span>}
+        </Meta>
         <Days role="group" aria-label={`${h.name}, ${weekLabel(days)}`}>
           {days.map((day, i) => {
             const n = count(h, day);
@@ -360,17 +352,15 @@ export function HabitsView() {
         <EmptyState message="No habits yet." submessage="Add one with a target, like 3 times a week, and tick it off here each day." />
       ) : (
         <>
-          {hasCategories && (
-            <SortRow>
-              <span>Sort</span>
-              <Chips role="group" aria-label="Sort habits">
-                {([['added', 'Date added'], ['category', 'Category']] as const).map(([v, label]) => (
-                  <Chip key={v} type="button" $active={sort === v} aria-pressed={sort === v}
-                    onClick={() => setSort(v)}>{label}</Chip>
-                ))}
-              </Chips>
-            </SortRow>
-          )}
+          <SectionHead>
+            <h2>{days.includes(today) ? 'This week' : weekLabel(days)}</h2>
+            <FilterPick name="Sort by:" value={sort === 'category' ? 'Category' : 'Date added'} set={false}>
+              <select aria-label="Sort habits" value={sort} onChange={e => setSort(e.target.value as HabitSort)}>
+                <option value="added">Date added</option>
+                <option value="category" disabled={!hasCategories}>Category</option>
+              </select>
+            </FilterPick>
+          </SectionHead>
           <Cards>{ordered.map(renderCard)}</Cards>
         </>
       )}
@@ -382,74 +372,49 @@ export function HabitsView() {
         </Paused>
       )}
 
-      {ordered.length > 0 && (<>
-        <Bar $top>
+      {ordered.length > 0 && (
+        <HistorySection aria-label="Habit history">
+          <SectionHead>
+            <h2>Habit history</h2>
+            <CsvLink label="Export CSV" onClick={downloadCsv} disabled={habits.length === 0} />
+          </SectionHead>
           <Chips role="group" aria-label="Period">
             {PERIODS.map(p => (
               <Chip key={p.value} type="button" $active={period === p.value} aria-pressed={period === p.value}
                 onClick={() => setPeriod(p.value)}>{p.label}</Chip>
             ))}
           </Chips>
-          <CsvLink onClick={downloadCsv} disabled={habits.length === 0} />
-        </Bar>
-        {ordered.map(h => (
-          <HabitHistory key={key(h)} habit={h} goal={goalOf(h)} range={range} today={today} count={count}
-            onEdit={() => openInJournal(h.id)} />
-        ))}
-      </>)}
+          {ordered.map(h => (
+            <HabitHistory key={key(h)} habit={h} range={range} today={today} count={count}
+              onEdit={() => openInJournal(h.id)} />
+          ))}
+        </HistorySection>
+      )}
     </PlanningShell>
   );
 }
 
-/* A habit's history over the chosen period: figures, bars and a square per day */
-function HabitHistory({ habit, goal, range, today, count, onEdit }: {
+/* A habit's history over the chosen period: its name and ⋯ menu, then its days as squares */
+function HabitHistory({ habit, range, today, count, onEdit }: {
   habit: Habit;
-  /** The goal it's part of */
-  goal?: string;
   range: DayRange;
   today: string;
   count: CountOn;
   onEdit: () => void;
 }) {
   const totals = useMemo(() => habitTotals(habit, range, today, count), [habit, range, today, count]);
-  const series = useMemo(() => countSeries(habit, range, count), [habit, range, count]);
-  // Up to today: days still ahead aren't drawn, so the squares fill the row edge to edge
+  // Up to today: days still ahead aren't drawn
   const cells = useMemo(() => dayCells(habit, range, today, count).filter(c => c !== 'ahead'), [habit, range, today, count]);
-  const streak = streakWeeks(habit, today, count);
   return (
     <Panel id={`habit-history-${habit.id}`} aria-label={`${habit.name} over time`}>
       <PanelHead>
-        <div>
-          <h2>{habit.name}</h2>
-          <p>{describeTarget(habit, describeDays)}{habit.category ? ` · ${habit.category}` : ''}{goal ? ` · Part of ${goal}` : ''}</p>
-        </div>
-        <LinkBtn type="button" onClick={onEdit}>Edit habit</LinkBtn>
+        <h3>{habit.name}</h3>
+        <RowMenu label={`${habit.name} history options`} items={[{ label: 'Edit habit', onSelect: onEdit }]} />
       </PanelHead>
-      <Sum>
-        <HabitFigures>
-          <span><strong>{totals.times}</strong>{totals.times === 1 ? 'time' : 'times'}</span>
-          <span><strong>{totals.days}</strong>{totals.days === 1 ? 'day' : 'days'}</span>
-          <span><strong>{totals.weeksMet}</strong>of {plural(totals.weeks, 'week', 'weeks')} met</span>
-          <span><strong>{streak}</strong>week streak</span>
-        </HabitFigures>
-        <Dates>{rangeLabel(range)}</Dates>
-      </Sum>
-      <CountBars labels={series.labels} values={series.values} target={series.target}
-        ariaLabel={`${habit.name}: times done each ${series.unit}, ${rangeLabel(range)}`}
-        unitLabel={v => plural(v, 'time', 'times')} />
-      {cells.length <= 190 && (<>
-        <SquaresHead>
-          <span>Each square is a day</span>
-          <SquareLegend>
-            <span><SquareSwatch $c={CELL_COLOR.full} />Done</span>
-            {dayTarget(habit) > 1 && <span><SquareSwatch $c={CELL_COLOR.part} />Part done</span>}
-            {habit.period === 'day' && <span><SquareSwatch $c={CELL_COLOR.missed} />Missed</span>}
-            <span><SquareSwatch $c={CELL_COLOR.off} />{habit.period === 'day' ? 'Not due' : 'Not done'}</span>
-          </SquareLegend>
-        </SquaresHead>
-        <DaySquares colors={cells.map(c => CELL_COLOR[c])}
-          label={`${habit.name}: ${plural(totals.days, 'day', 'days')} done, ${rangeLabel(range)}`} />
-      </>)}
+      <ActivityLabel>Activity history</ActivityLabel>
+      <ActivityGrid role="img" aria-label={`${habit.name}: ${plural(totals.days, 'day', 'days')} done, ${rangeLabel(range)}`}>
+        {cells.map((c, i) => <i key={i} style={{ background: CELL_COLOR[c] }} />)}
+      </ActivityGrid>
     </Panel>
   );
 }

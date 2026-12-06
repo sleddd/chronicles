@@ -57,7 +57,7 @@ const Row = styled.div<{ $plain?: boolean }>`
   &[data-home] {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
-    grid-template-areas: 'tick name' '. week';
+    grid-template-areas: 'tick name' 'week week';
     align-items: start;
     column-gap: 14px;
     padding-bottom: 14px;
@@ -96,9 +96,10 @@ const When = styled.span<{ $met: boolean }>`
    empty, an accent square with its tick breaking out of the corner once done (no fill), today's
    outlined in the accent; days ahead can't be ticked */
 const Squares = styled.span`
-  flex: none;
-  display: inline-flex;
-  gap: 9px;
+  /* The seven squares across the row: the first lined up with the tick's left edge, the last with
+     the card's right edge, evenly spaced between */
+  display: flex;
+  justify-content: space-between;
   button {
     display: grid;
     place-items: center;
@@ -130,8 +131,9 @@ const Squares = styled.span`
 /* The days' initials (S M T W T F S) over the first habit's squares, each centred on its square;
    today's in the accent */
 const DayLetters = styled.div`
+  /* Spaced the same as the squares (each letter as wide as a square), so each sits over its own */
   display: flex;
-  gap: 9px;
+  justify-content: space-between;
   margin-bottom: 6px;
   font-family: var(--font-sans);
   font-size: 11px;
@@ -148,7 +150,8 @@ const Foot = styled.button`
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  margin-top: 6px;
+  /* Room between the last habit's week and the line over the link */
+  margin-top: 18px;
   padding: 16px 0 0;
   width: 100%;
   border: none;
