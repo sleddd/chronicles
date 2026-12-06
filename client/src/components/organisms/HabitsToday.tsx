@@ -51,11 +51,20 @@ const Row = styled.div<{ $plain?: boolean }>`
   font-family: var(--font-sans);
   font-size: ${({ $plain }) => ($plain ? '15px' : '16px')};
   color: var(--text-secondary);
-  /* The home card: a name can run onto more lines, so the tick and the week's squares sit level with
-     its first line (the name's 10px top padding, a 21.6px line), not the middle of the row */
-  &[data-home] { align-items: flex-start; }
-  &[data-home] > .ch-check, &[data-home] > label:first-child { margin-top: 14px; }
-  &[data-home] > span:last-child { margin-top: 12px; }
+  /* The home card: the tick and the name on the first line (the name wraps onto more lines as it
+     needs), and the week's squares on a line of their own under the name, lined up with its text —
+     so a narrow card never squeezes the name to a letter a line */
+  &[data-home] {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: 'tick name' '. week';
+    align-items: start;
+    column-gap: 14px;
+    padding-bottom: 14px;
+  }
+  &[data-home] > .ch-check, &[data-home] > label:first-child { grid-area: tick; margin-top: 14px; }
+  &[data-home] > button { grid-area: name; }
+  &[data-home] > [role='group'] { grid-area: week; }
   /* The habit circles a touch smaller than the standard 18px checkbox */
   .ch-check__box, .ch-check__box svg { width: 14px; height: 14px; }
 `;
@@ -118,14 +127,12 @@ const Squares = styled.span`
   button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 `;
 
-/* The days' initials over the first row of squares (S M T W T F S), each centred on its column;
+/* The days' initials (S M T W T F S) over the first habit's squares, each centred on its square;
    today's in the accent */
 const DayLetters = styled.div`
   display: flex;
-  justify-content: flex-end;
   gap: 9px;
-  /* Clear of the hairline under the title */
-  margin: 4px 0 -6px;
+  margin-bottom: 6px;
   font-family: var(--font-sans);
   font-size: 11px;
   font-weight: 600;
@@ -205,7 +212,14 @@ export function HabitsToday({ day, variant = 'home' }: HabitsTodayProps) {
         </Name>
         {home ? (
           // The week, a square a day: tap one to tick that day (again to add one more, then to clear it)
-          <Squares role="group" aria-label={`${h.name}: ${wp.done} of ${wp.target} this week`}>
+          <div role="group" aria-label={`${h.name}: ${wp.done} of ${wp.target} this week`}>
+          {/* The days' initials over the first habit's squares only */}
+          {h.id === due[0].id && (
+            <DayLetters aria-hidden="true">
+              {week.map((d, i) => <span key={d} data-today={d === today ? '' : undefined}>{DAY_NAMES[i][0]}</span>)}
+            </DayLetters>
+          )}
+          <Squares>
             {week.map((d, i) => {
               const dn = count(h, d);
               return (
@@ -225,6 +239,7 @@ export function HabitsToday({ day, variant = 'home' }: HabitsTodayProps) {
               );
             })}
           </Squares>
+          </div>
         ) : <When $met={wp.met}>{wp.met ? 'Target met' : `${wp.done} of ${wp.target} this week`}</When>}
       </Row>
     );
@@ -243,11 +258,6 @@ export function HabitsToday({ day, variant = 'home' }: HabitsTodayProps) {
         </div>
         {dueToday.length > 0 && <span className="aside">Today · {doneToday} of {dueToday.length}</span>}
       </WidgetHead>
-      {due.length > 0 && (
-        <DayLetters aria-hidden="true">
-          {week.map((d, i) => <span key={d} data-today={d === today ? '' : undefined}>{DAY_NAMES[i][0]}</span>)}
-        </DayLetters>
-      )}
       {due.length === 0 ? <Muted>No habits yet. Add one in Health.</Muted> : rows}
       <Foot type="button" onClick={() => navigate('/health/habits')}>View all habits <Icon name="arrow-right" size={16} strokeWidth={1.8} /></Foot>
     </section>

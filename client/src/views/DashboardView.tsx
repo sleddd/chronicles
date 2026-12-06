@@ -5,7 +5,7 @@ import {
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { gridFrom, type GridRow } from '../utils/dashboardGrid.js';
 import { DashboardMasonry } from '../components/organisms/DashboardMasonry.js';
-import type { Masonry } from '../utils/dashboardMasonry.js';
+import { MASONRY_ONE_COLUMN, type Masonry } from '../utils/dashboardMasonry.js';
 import { CSS } from '@dnd-kit/utilities';
 import styled, { css } from 'styled-components';
 import { glassCard, glassPill, onPhoto } from '../styles/wallpaper.js';
@@ -2135,7 +2135,7 @@ const Pills = styled.div`
   display: grid;
   grid-template-columns: repeat(var(--w, 1), minmax(0, 1fr));
   gap: 2px 28px;
-  @media (max-width: 760px) { grid-template-columns: minmax(0, 1fr); }
+  @media ${MASONRY_ONE_COLUMN} { grid-template-columns: minmax(0, 1fr); }
 `;
 
 /* One item: its tick (a grey ring; the accent check-circle once picked up) and its name — no

@@ -18,6 +18,14 @@ export function healthViews(ff: Flags): SectionView[] {
   return views;
 }
 
+/** The Journal's views: the journal itself, the media journal (while Media is on) and Topics */
+export function journalViews(ff: Flags): SectionView[] {
+  const views: SectionView[] = [{ label: 'Journal', path: '/journal' }];
+  if (ff.entertainmentEnabled !== false) views.push({ label: 'Media', path: '/media' });
+  views.push({ label: 'Topics', path: '/topics' });
+  return views;
+}
+
 export const PLANNING_VIEWS: SectionView[] = [
   { label: 'Vision', path: '/goals/overview' },
   { label: 'Goals', path: '/goals' },
@@ -45,6 +53,8 @@ export const FINANCE_VIEWS: SectionView[] = [
 /** Is this view the one showing? (The same rule the tab bars use.) */
 export function isViewActive(path: string, pathname: string): boolean {
   if (pathname === path) return true;
+  // A topic's own page is under Topics
+  if (path === '/topics' && pathname.startsWith('/topics/')) return true;
   // Pages under a view: Exercise's sub tabs, a medication's pages
   if ((path === '/health/meds' || path === '/health/exercise') && pathname.startsWith(`${path}/`)) return true;
   // Planning: Todos is a view of Tasks; a view's own sub-pages count (never /goals itself)

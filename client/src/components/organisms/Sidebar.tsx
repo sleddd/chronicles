@@ -1,12 +1,10 @@
-import { memo, useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { memo, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
 import { NAV_COMPACT } from '../../styles/breakpoints.js';
 import { useNavItems, type NavItem } from '../../hooks/useNavItems.js';
 import { useNavSections } from '../../hooks/useNavSections.js';
 import { useSignOut } from '../../hooks/useSignOut.js';
-import { usePopover } from '../../hooks/usePopover.js';
 import { BrandMark } from '../atoms/BrandMark.js';
 import { Icon } from '../atoms/core/Icon.jsx';
 
@@ -31,6 +29,15 @@ const SidebarRoot = styled.aside<{ $open: boolean }>`
   flex-direction: column;
   flex-shrink: 0;
   overflow: hidden;
+
+  /* Collapsed: the icons a little faded — a row's icon, or a view's — the current page's and a
+     hovered one at full strength */
+  &[data-collapsed] button > span:first-child > span,
+  &[data-collapsed] ul button > span:first-child { opacity: 0.78; transition: opacity 120ms ease; }
+  &[data-collapsed] button[data-active] > span:first-child > span,
+  &[data-collapsed] ul button[aria-current='page'] > span:first-child,
+  &[data-collapsed] button:hover > span:first-child > span,
+  &[data-collapsed] ul button:hover > span:first-child { opacity: 1; }
 
   /* Phones/tablets use the drop-down menu in MobileChrome instead */
   ${NAV_COMPACT} { display: none; }
@@ -69,7 +76,12 @@ const LogoBtn = styled.button<{ $active?: boolean }>`
   border: none;
   cursor: pointer;
   background: transparent; /* no cell of its own: the rail's colour, a hairline under it */
-  border-bottom: 1px solid var(--border-subtle);
+  /* The same line as between the rows: a dark line over a faint light one (light theme: 6% of the ink) */
+  border-bottom: 1px solid rgba(0, 0, 0, 0.3);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.035);
+  html[data-theme='light'] & { border-bottom-color: color-mix(in srgb, var(--text-primary) 6%, transparent); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.45); }
+  /* Above the scrolling rows, so its light line shows over the first one */
+  z-index: 1;
   color: ${({ $active }) => ($active ? 'var(--text-primary)' : 'var(--text-secondary)')};
   transition: color 120ms ease;
 
@@ -115,9 +127,8 @@ const NavScroll = styled.nav`
 `;
 
 /* Rail row — the active row is its accent icon and the accent tab, with no background
-   change (a light hairline between rows in both themes). Under the last item: expand / collapse, then ⋯, whose
-   menu holds Sign out; Settings is its own row above Collapse. */
-const NavIconBtn = styled.button<{ $active?: boolean; $tab?: boolean; $fullTab?: boolean }>`
+   change. Under the last item: Settings, Sign out, then expand / collapse. */
+const NavIconBtn = styled.button<{ $active?: boolean; $tab?: boolean }>`
   position: relative;
   flex: 0 0 auto;
   display: flex;
@@ -146,8 +157,8 @@ const NavIconBtn = styled.button<{ $active?: boolean; $tab?: boolean; $fullTab?:
 
   /* The accent tab: on a section with views, while it's open (clicked or its arrow); else the page you're on */
   ${({ $active, $tab }) => (($tab ?? $active) ? activeTab : '')}
-  /* Expanded rail: the tab runs the row's full height */
-  ${({ $fullTab }) => ($fullTab ? '&::before { top: 0; height: 100%; transform: none; border-radius: 0; }' : '')}
+  /* The tab runs the row's full height, collapsed or expanded */
+  &::before { top: 0; height: 100%; transform: none; border-radius: 0; }
 `;
 
 /* The icon's fixed column, so it sits in the same place collapsed or expanded */
@@ -157,6 +168,7 @@ const IconCell = styled.span`
   align-items: center;
   justify-content: center;
 `;
+
 
 /* The item's name, shown when the rail is expanded */
 const Label = styled.span`
@@ -197,9 +209,11 @@ const RowWrap = styled.div`
   [data-open] > & { background: var(--bg-rail-logo); }
   /* Room for the chevron at the end of the name */
   & > button:first-child > span:last-child { padding-right: 44px; }
+  /* Collapsed: the icon lifts a little, so it and the ⌄ under it sit centred in the row together */
+  [data-collapsed] & > button:first-child > span:first-child { transform: translateY(-5px); }
 `;
 
-const SectionChevron = styled.button<{ $open: boolean; $active?: boolean }>`
+const SectionChevron = styled.button<{ $open: boolean; $active?: boolean; $compact?: boolean }>`
   position: absolute;
   top: 50%;
   right: 8px;
@@ -209,6 +223,10 @@ const SectionChevron = styled.button<{ $open: boolean; $active?: boolean }>`
   width: 26px;
   height: 26px;
   margin-top: -13px;
+  /* Collapsed: narrower, close to the rail's edge, clear of the centred icon (and of the accent tab) */
+  /* Collapsed: a short faint grey line centred under the icon (no arrow) — the button still opens
+     and shuts the views */
+  ${({ $compact }) => ($compact ? `right: auto; left: ${RAIL / 2 - 10}px; top: calc(50% + 7px); margin-top: 0; width: 20px; height: 16px; border-radius: 4px; color: var(--text-muted); opacity: 0.2; &:hover { opacity: 0.6; } & > i { display: block; width: 16px; height: 1px; background: currentColor; }` : '')}
   padding: 0;
   border: none;
   border-radius: 50%;
@@ -241,14 +259,16 @@ const ViewList = styled.ul`
   html[data-theme='light'] & > li + li { border-top-color: color-mix(in srgb, var(--text-primary) 6%, transparent); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45); }
 `;
 
-const ViewBtn = styled.button<{ $active: boolean }>`
+const ViewBtn = styled.button<{ $active: boolean; $iconOnly?: boolean }>`
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  justify-content: ${({ $iconOnly }) => ($iconOnly ? 'center' : 'flex-start')};
   width: 100%;
-  height: 44px;
-  padding: 0 11px 0 ${RAIL}px;
+  height: var(--row-h, 44px);
+  /* Expanded: the view's icon centred in the icon column, under its section's, and its name lined
+     up with the section names. Collapsed: just the icon, its name the tooltip */
+  padding: ${({ $iconOnly }) => ($iconOnly ? '0' : '0 11px 0 0')};
   border: none;
   background: transparent;
   text-align: left;
@@ -262,7 +282,7 @@ const ViewBtn = styled.button<{ $active: boolean }>`
   cursor: pointer;
   &:hover { color: var(--text-primary); }
   &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-  & > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+  & > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 `;
 
 /* The views slide open and shut (rows 0fr → 1fr); hidden from the keyboard and screen
@@ -276,61 +296,58 @@ const ViewSlide = styled.div<{ $open: boolean }>`
   @media (prefers-reduced-motion: reduce) { transition: none; }
 `;
 
+/* The line between two rows, the same as between a section's views: a dark line over a faint
+   light one (light theme: 6% of the ink over a white one) */
+const hairline = `
+  border-top: 1px solid rgba(0, 0, 0, 0.3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+  html[data-theme='light'] & { border-top-color: color-mix(in srgb, var(--text-primary) 6%, transparent); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45); }
+`;
+
+/* The main items: each row stretches so together they run the rail's full height, the icon
+   centred in its row, with a hairline between rows (an open section's views take room first;
+   past the rail's height it scrolls) */
+const MainItems = styled.div`
+  flex: none;
+  /* A little room between the line under the logo and the first item */
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  /* Every row the same height (--row-h, worked out from the rail's height): a page of its
+     own, a section's row and — in ViewBtn — each of its views. An open section pushes what's under
+     it down; past the rail's height it scrolls */
+  & > button { flex: none; height: var(--row-h, 60px); }
+  & > div { flex: none; display: flex; flex-direction: column; }
+  & > div > div:first-child { flex: none; height: var(--row-h, 60px); display: flex; }
+  & > div > div:first-child > button:first-child { flex: 1; height: auto; }
+  & > * + * { ${hairline} }
+`;
+
 /* A section and its views: never squeezed by the scrolling column — it takes its full height */
 const Section = styled.div`
   flex: none;
 `;
 
-/* Settings, Collapse and ⋯: right under the last item, in the flow — an open section's views
+/* Settings, Sign out and Collapse: right under the last item, in the flow — an open section's views
    push them down (the rail scrolls when it runs long), never slide under them */
 const Foot = styled.div`
   flex: none;
   display: flex;
   flex-direction: column;
+  /* A hairline over each: between the last item and Settings, and between Settings, Sign out and Collapse */
+  & > * { ${hairline} }
+  /* The same height as every other row */
+  & > button { height: var(--row-h, 60px); }
 `;
 
-/* Settings, then expand / collapse, then ⋯ (Sign out), under the last item */
+/* Collapse / show names: the last row, a little shorter than the items */
 const ToggleBtn = styled(NavIconBtn)`
   height: 44px;
   color: var(--nav-idle, var(--text-muted));
 `;
 
-const Dots = styled.span`
-  font-size: 24px;
-  line-height: 1;
-  letter-spacing: 0;
-`;
-
-/* The ⋯ menu: floats beside the rail (an overlay, so it takes the shadow) */
-const Flyout = styled.div`
-  position: fixed;
-  z-index: 1200;
-  min-width: 200px;
-  padding: 6px;
-  background: var(--bg-menu, var(--bg-tile));
-  border: 1px solid var(--border-pop);
-  border-radius: 10px;
-  box-shadow: var(--shadow-lg);
-`;
-
-const FlyoutItem = styled.button<{ $active?: boolean }>`
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  height: 44px;
-  padding: 0 12px;
-  border: none;
-  border-radius: 8px;
-  background: ${({ $active }) => ($active ? 'var(--bg-active)' : 'transparent')};
-  font-family: var(--font-sans);
-  font-size: 15px;
-  text-align: left;
-  color: ${({ $active }) => ($active ? 'var(--text-primary)' : 'var(--text-primary)')};
-  cursor: pointer;
-  &:hover { background: var(--bg-hover); }
-  &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-`;
+/** On the rail, Journal's own view reads "All Entries" (the section above it is already Journal) */
+const viewLabel = (v: { label: string; path: string }) => (v.path === '/journal' ? 'All Entries' : v.label);
 
 const STORAGE_KEY = 'nav-expanded-v1';
 // Expanded (names and the sections' views) unless collapsed by hand in this browser
@@ -352,7 +369,7 @@ const SrOnly = styled.span`
 /* Google Material Symbols (outlined). Loaded via the font in index.html. */
 const MaterialIcon = styled.span<{ $size?: number }>`
   font-family: 'Material Symbols Outlined';
-  font-weight: 300; /* = the wght below (Safari draws the variable font at the CSS weight) */
+  font-weight: 100; /* = the wght below (Safari draws the variable font at the CSS weight) — thin, never bold */
   font-style: normal;
   font-size: ${({ $size }) => $size ?? 26}px;
   line-height: 1;
@@ -362,7 +379,7 @@ const MaterialIcon = styled.span<{ $size?: number }>`
   direction: ltr;
   -webkit-font-feature-settings: 'liga';
   -webkit-font-smoothing: antialiased;
-  font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 24;
+  font-variation-settings: 'FILL' 0, 'wght' 100, 'GRAD' 0, 'opsz' 24;
 `;
 
 
@@ -375,39 +392,35 @@ export const Sidebar = memo(function Sidebar() {
 
   // Remembered per browser (a convenience, not a setting)
   const [open, setOpen] = useState(readOpen);
-  const [menuAt, setMenuAt] = useState<{ left: number; top: number } | null>(null);
-  const moreRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
   const mainItems = items.filter(i => i.key !== 'settings');
   const settingsItem = items.find(i => i.key === 'settings');
 
-  const openMenu = () => {
-    const r = moreRef.current?.getBoundingClientRect();
-    if (!r) return;
-    const MENU_H = 3 * 44 + 14;
-    setMenuAt({ left: r.right + 8, top: Math.max(8, Math.min(r.top, window.innerHeight - MENU_H - 8)) });
-  };
-  const closeMenu = () => setMenuAt(null);
-  const choose = (fn: () => void) => () => { closeMenu(); fn(); };
-
-  // Close on a click outside or Escape
-  useEffect(() => {
-    if (!menuAt) return;
-    const onDown = (e: MouseEvent) => {
-      const t = e.target as Node;
-      if (!menuRef.current?.contains(t) && !moreRef.current?.contains(t)) closeMenu();
-    };
-    document.addEventListener('mousedown', onDown);
-    return () => { document.removeEventListener('mousedown', onDown); };
-  }, [menuAt]);
-  // Keyboard: into the menu on open, Escape back to ⋯, focus leaving closes it
-  usePopover({ open: !!menuAt, onClose: closeMenu, triggerRef: moreRef, panelRef: menuRef });
-  // …and when the rail changes width, so it never floats over the wrong spot
-  useEffect(() => { closeMenu(); }, [open]);
   const toggle = () => setOpen(v => { saveOpen(!v); return !v; });
+  // Collapsed, the icons are all there is: a size up, so each reads clearly
+  const iconSize = open ? 22 : 28;
   /* Collapsed, the name is a tooltip and screen-reader text; expanded, it's shown */
   const name = (label: string) => (open ? <Label>{label}</Label> : <SrOnly>{label}</SrOnly>);
   const sections = useNavSections();
+  // One height for every row — the main items, a section's views and the foot (Settings, Sign out,
+  // Collapse) alike: the rail's room shared by all the rows with every section closed, taken down a
+  // little (FILL) so they don't sprawl, 56–80px. Opening a section keeps it, so its views push the rest down
+  const scrollRef = useRef<HTMLElement>(null);
+  const [rowH, setRowH] = useState(60);
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const FOOT_ROWS = 3;
+    const FILL = 0.93;
+    const fit = () => {
+      const room = el.clientHeight - 12; // the scroll's bottom padding
+      setRowH(Math.round(Math.min(80, Math.max(56, (room / Math.max(1, mainItems.length + FOOT_ROWS)) * FILL))));
+    };
+    fit();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [mainItems.length]);
   // One accent at a time: on the section opened last (its row or its arrow) while it stays open,
   // else on the page you're on — opening another section moves it, never leaves it behind
   const [lastOpened, setLastOpened] = useState<string | null>(null);
@@ -421,44 +434,56 @@ export const Sidebar = memo(function Sidebar() {
     setLastOpened(shown ? (lastOpened === item.key ? null : lastOpened) : item.key);
   };
   const row = (item: NavItem) => {
-    const hasViews = open && !!item.views?.length;
+    // Collapsed or expanded, a section with views opens them under its row (as icons when collapsed)
+    const hasViews = !!item.views?.length;
     const shown = hasViews && sections.isOpen(item.key);
     const btn = (
-      <NavIconBtn key={item.key} $active={item.active} $tab={open ? item.key === accentKey : undefined} $fullTab={open}
+      <NavIconBtn key={item.key} $active={item.active} $tab={item.key === accentKey} data-active={item.active ? '' : undefined}
         // A section's row (its name, icon or anywhere on it) opens its page and drops its views open;
-        // clicked again on that page while they're open, it closes them. From another page (the
-        // arrow opened them) it still goes to the section
+        // while they're open, a click on it closes them — and from another page (the arrow opened
+        // them) still goes to the section
         onClick={() => {
-          if (shown && (item.active || item.views?.some(v => v.active))) { toggleSection(item, shown); return; }
+          if (shown) {
+            toggleSection(item, shown);
+            if (!(item.active || item.views?.some(v => v.active))) navigate(item.path);
+            return;
+          }
           if (hasViews) sections.openWith(item.key, item.path);
           setLastOpened(hasViews ? item.key : null);
           navigate(item.path);
         }}
         title={open ? undefined : item.label}
         aria-current={item.active && !item.views?.some(v => v.active) ? 'page' : undefined}>
-        <IconCell><MaterialIcon $size={22} aria-hidden="true">{item.icon}</MaterialIcon></IconCell>
+        <IconCell><MaterialIcon $size={iconSize} aria-hidden="true">{item.icon}</MaterialIcon></IconCell>
         {name(item.label)}
       </NavIconBtn>
     );
-    // Collapsed (icons only), or a page with no views: just the row
+    // A page with no views: just the row
     if (!hasViews) return btn;
     const listId = `nav-views-${item.key}`;
     return (
       <Section key={item.key} data-open={shown ? '' : undefined}>
         <RowWrap>
           {btn}
-          <SectionChevron type="button" $open={shown} $active={item.active} aria-expanded={shown} aria-controls={listId}
+          {/* The arrow, expanded or collapsed (then small, at the rail's edge beside the icon) */}
+          <SectionChevron $compact={!open} type="button" $open={shown} $active={item.active} aria-expanded={shown} aria-controls={listId}
             aria-label={`${shown ? 'Hide' : 'Show'} ${item.label} views`} title={shown ? 'Hide views' : 'Show views'}
             onClick={() => toggleSection(item, shown)}>
-            <Icon name="chevron-down" size={15} strokeWidth={2} aria-hidden="true" />
+            {open
+              ? <Icon name="chevron-down" size={15} strokeWidth={2} aria-hidden="true" />
+              // Collapsed: a short line under the icon instead of an arrow
+              : <i aria-hidden="true" />}
           </SectionChevron>
         </RowWrap>
         <ViewSlide $open={shown}>
           <ViewList id={listId} aria-label={`${item.label} views`}>
             {(item.views ?? []).map(v => (
               <li key={v.path}>
-                <ViewBtn type="button" $active={v.active} aria-current={v.active ? 'page' : undefined} onClick={() => { setLastOpened(null); navigate(v.path); }}>
-                  <span>{v.label}</span>
+                <ViewBtn type="button" $active={v.active} $iconOnly={!open} aria-current={v.active ? 'page' : undefined}
+                  title={open ? undefined : viewLabel(v)} onClick={() => { sections.close(); setLastOpened(null); navigate(v.path); }}>
+                  {open
+                    ? <><IconCell><MaterialIcon $size={20} aria-hidden="true">{v.icon}</MaterialIcon></IconCell><span>{viewLabel(v)}</span></>
+                    : <><MaterialIcon $size={24} aria-hidden="true">{v.icon}</MaterialIcon><SrOnly>{viewLabel(v)}</SrOnly></>}
                 </ViewBtn>
               </li>
             ))}
@@ -469,42 +494,34 @@ export const Sidebar = memo(function Sidebar() {
   };
 
   return (
-    <SidebarRoot $open={open}>
+    <SidebarRoot $open={open} data-collapsed={open ? undefined : ''}>
       {/* The logo opens the dashboard, the app's home */}
       <LogoBtn $active={false} onClick={() => navigate('/dashboard')} title={open ? undefined : 'Chronicles'} aria-label="Chronicles — open the dashboard">
         <IconCell><BrandMark size={28} gradientId="logo-rail" /></IconCell>
         {open && <Wordmark aria-hidden="true">Chronicles</Wordmark>}
       </LogoBtn>
 
-      <NavScroll>
-        {mainItems.map(row)}
+      <NavScroll ref={scrollRef} style={{ '--row-h': `${rowH}px` } as CSSProperties}>
+        <MainItems>{mainItems.map(row)}</MainItems>
         <Foot>
         {/* Settings: its own row, last before Collapse */}
         {settingsItem && (
-          <NavIconBtn $active={settingsItem.active} onClick={() => navigate(settingsItem.path)} title={open ? undefined : settingsItem.label}>
-            <IconCell><MaterialIcon $size={22} aria-hidden="true">{settingsItem.icon}</MaterialIcon></IconCell>
+          <NavIconBtn $active={settingsItem.active} data-active={settingsItem.active ? '' : undefined} onClick={() => navigate(settingsItem.path)} title={open ? undefined : settingsItem.label}>
+            <IconCell><MaterialIcon $size={iconSize} aria-hidden="true">{settingsItem.icon}</MaterialIcon></IconCell>
             {name(settingsItem.label)}
           </NavIconBtn>
         )}
+        {/* Sign out: an item of its own */}
+        <NavIconBtn $active={false} onClick={() => { void signOut(); }} title={open ? undefined : 'Sign out'}>
+          <IconCell><MaterialIcon $size={iconSize} aria-hidden="true">logout</MaterialIcon></IconCell>
+          {name('Sign out')}
+        </NavIconBtn>
         <ToggleBtn onClick={toggle} aria-expanded={open} title={open ? undefined : 'Show names'}>
           <IconCell><MaterialIcon $size={22} aria-hidden="true">{open ? 'chevron_left' : 'chevron_right'}</MaterialIcon></IconCell>
           {open ? <Label>Collapse</Label> : <SrOnly>Show names</SrOnly>}
         </ToggleBtn>
-        <ToggleBtn ref={moreRef} onClick={() => (menuAt ? closeMenu() : openMenu())}
-          aria-haspopup="menu" aria-expanded={!!menuAt} title={open ? undefined : 'Sign out'}>
-          <IconCell><Dots aria-hidden="true">⋯</Dots></IconCell>
-          {open ? <Label>More</Label> : <SrOnly>More</SrOnly>}
-        </ToggleBtn>
         </Foot>
       </NavScroll>
-      {menuAt && createPortal(
-        <Flyout ref={menuRef} role="menu" aria-label="More" style={{ left: menuAt.left, top: menuAt.top }}>
-          <FlyoutItem role="menuitem" onClick={choose(() => { void signOut(); })}>
-            <MaterialIcon aria-hidden="true">logout</MaterialIcon>Sign out
-          </FlyoutItem>
-        </Flyout>,
-        document.body,
-      )}
     </SidebarRoot>
   );
 });

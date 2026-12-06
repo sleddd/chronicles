@@ -1,6 +1,7 @@
 import { useLocation } from 'react-router-dom';
 import { useEntriesStore } from '../stores/entriesStore.js';
-import { healthViews, isViewActive, FINANCE_VIEWS, KITCHEN_VIEWS, PLANNING_VIEWS, type SectionView } from '../utils/sectionViews.js';
+import { VIEW_ICONS } from '../utils/shortcuts.js';
+import { healthViews, journalViews, isViewActive, FINANCE_VIEWS, KITCHEN_VIEWS, PLANNING_VIEWS, type SectionView } from '../utils/sectionViews.js';
 
 export interface NavItem {
   key: string;
@@ -10,7 +11,7 @@ export interface NavItem {
   path: string;
   active: boolean;
   /** The section's views (its tabs), for the nav's drop-down; none = a page of its own */
-  views?: { label: string; path: string; active: boolean }[];
+  views?: { label: string; path: string; active: boolean; icon: string }[];
 }
 
 /**
@@ -27,16 +28,16 @@ export function useNavItems(): NavItem[] {
   const under = (p: string) => pathname.startsWith(p);
   const hasHealth = ff.medicationEnabled || ff.foodEnabled || ff.exerciseEnabled || ff.allergiesEnabled;
 
-  const views = (list: SectionView[]) => list.map(v => ({ ...v, active: isViewActive(v.path, pathname) }));
+  // Each view with its own icon (the collapsed rail shows views as icons), else its section's
+  const views = (list: SectionView[], icon: string) => list.map(v => ({ ...v, active: isViewActive(v.path, pathname), icon: VIEW_ICONS[v.path] ?? icon }));
   const items: (NavItem | false)[] = [
-    { key: 'journal', label: 'Journal', icon: 'book', path: '/journal', active: at('/journal') },
-    ff.entertainmentEnabled !== false && { key: 'media', label: 'Media', icon: 'play_lesson', path: '/media', active: at('/media') },
-    { key: 'topics', label: 'Topics', icon: 'sell', path: '/topics', active: at('/topics') },
-    !!hasHealth && { key: 'health', label: 'Health', icon: 'health_and_safety', path: '/health', active: under('/health'), views: views(healthViews(ff)) },
-    (ff.goalsEnabled !== false || ff.milestonesEnabled !== false) && { key: 'planning', label: 'Planning', icon: 'target', path: '/goals/overview', active: under('/goals'), views: views(PLANNING_VIEWS) },
+    // Journal is the parent of the journal, the media journal and Topics
+    { key: 'journal', label: 'Journal', icon: 'book', path: '/journal', active: at('/journal') || at('/media') || under('/topics'), views: views(journalViews(ff), 'book') },
+    !!hasHealth && { key: 'health', label: 'Health', icon: 'health_and_safety', path: '/health', active: under('/health'), views: views(healthViews(ff), 'health_and_safety') },
+    (ff.goalsEnabled !== false || ff.milestonesEnabled !== false) && { key: 'planning', label: 'Planning', icon: 'target', path: '/goals/overview', active: under('/goals'), views: views(PLANNING_VIEWS, 'target') },
     { key: 'calendar', label: 'Calendar', icon: 'event', path: '/calendar', active: at('/calendar') },
-    ff.kitchenEnabled !== false && { key: 'kitchen', label: 'Kitchen', icon: 'fork_spoon', path: '/kitchen', active: at('/kitchen') || under('/menu') || at('/shopping'), views: views(KITCHEN_VIEWS) },
-    ff.financeEnabled === true && { key: 'finance', label: 'Finance', icon: 'attach_money', path: '/finance', active: under('/finance'), views: views(FINANCE_VIEWS) },
+    ff.kitchenEnabled !== false && { key: 'kitchen', label: 'Kitchen', icon: 'fork_spoon', path: '/kitchen', active: at('/kitchen') || under('/menu') || at('/shopping'), views: views(KITCHEN_VIEWS, 'fork_spoon') },
+    ff.financeEnabled === true && { key: 'finance', label: 'Finance', icon: 'attach_money', path: '/finance', active: under('/finance'), views: views(FINANCE_VIEWS, 'attach_money') },
     { key: 'settings', label: 'Settings', icon: 'settings', path: '/settings', active: at('/settings') },
   ];
   return items.filter((i): i is NavItem => !!i);

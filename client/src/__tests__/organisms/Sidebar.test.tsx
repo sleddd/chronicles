@@ -30,6 +30,9 @@ vi.mock('@/stores/entriesStore', () => ({
     selector({ featureFlags }),
 }));
 
+/* A section's own row: collapsed, its views carry titles too, but the row comes first */
+const row = (title: string) => screen.getAllByTitle(title)[0];
+
 function renderAt(path = '/') {
   return render(
     <ThemeProvider theme={lightTheme}>
@@ -51,9 +54,11 @@ describe('Sidebar', () => {
   it('renders every nav destination', () => {
     renderAt();
     expect(screen.queryByTitle('Today')).not.toBeInTheDocument();
-    for (const title of ['Journal', 'Topics', 'Health', 'Planning', 'Calendar', 'Kitchen', 'Media']) {
-      expect(screen.getByTitle(title)).toBeInTheDocument();
+    for (const title of ['Journal', 'Health', 'Planning', 'Calendar', 'Kitchen']) {
+      expect(row(title)).toBeInTheDocument();
     }
+    // Media and Topics are views of Journal now, not rows of their own
+    expect(screen.queryAllByRole('button', { name: 'Topics' }).every(b => b.closest('ul'))).toBe(true);
     // Settings is its own row, above Collapse
     expect(screen.getByTitle('Settings')).toBeTruthy();
   });
@@ -64,37 +69,22 @@ describe('Sidebar', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/dashboard');
   });
 
-  it('ends with Settings, expand / collapse, then ⋯ (Sign out — there is no Lock)', () => {
+  it('ends with Settings, Sign out, then expand / collapse (Sign out is an item; there is no ⋯ menu or Lock)', () => {
     renderAt();
     const titles = Array.from(document.querySelectorAll('aside button[title]')).map(b => b.getAttribute('title'));
-    expect(titles.slice(-4)).toEqual(['Kitchen', 'Settings', 'Show names', 'Sign out']);
-    // Media sits right under Journal
-    expect(titles.indexOf('Media')).toBe(titles.indexOf('Journal') + 1);
-    const more = screen.getByRole('button', { name: 'More' });
-    expect(more).toHaveAttribute('aria-haspopup', 'menu');
-    fireEvent.click(more);
-    const menu = screen.getByRole('menu', { name: 'More' });
-    expect(within(menu).getAllByRole('menuitem').map(i => i.textContent?.replace(/^(lock|logout)/, ''))).toEqual(['Sign out']);
+    expect(titles.slice(-3)).toEqual(['Settings', 'Sign out', 'Show names']);
+    expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Lock/ })).toBeNull();
     fireEvent.click(screen.getByTitle('Settings'));
     expect(mockNavigate).toHaveBeenCalledWith('/settings');
   });
 
-  it('signs out from the ⋯ menu', () => {
+  it('signs out from its own item', () => {
     renderAt();
-    fireEvent.click(screen.getByRole('button', { name: 'More' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: /Sign out/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     expect(mockSignOut).toHaveBeenCalledTimes(1);
     expect(mockNavigate).not.toHaveBeenCalled();
-  });
-
-  it('closes the ⋯ menu on Escape or a click outside', () => {
-    renderAt();
-    fireEvent.click(screen.getByRole('button', { name: 'More' }));
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.queryByRole('menu')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'More' }));
-    fireEvent.mouseDown(document.body);
-    expect(screen.queryByRole('menu')).toBeNull();
   });
 
   it('has no Report a bug button (that lives in Settings)', () => {
@@ -102,27 +92,21 @@ describe('Sidebar', () => {
     expect(screen.queryByTitle('Report a bug')).toBeNull();
   });
 
-  it('has no Lock item: a signed-in tab is never left locked with its session alive', () => {
-    renderAt();
-    fireEvent.click(screen.getByRole('button', { name: 'More' }));
-    expect(screen.queryByRole('menuitem', { name: /Lock/ })).toBeNull();
-  });
-
   it('lifts the Settings row while in Settings', () => {
     renderAt('/settings');
-    expect(screen.getByTitle('Settings').className).not.toBe(screen.getByTitle('Kitchen').className);
+    expect(screen.getByTitle('Settings').className).not.toBe(row('Kitchen').className);
   });
 
   it('navigates when a nav item is clicked', () => {
     renderAt();
-    fireEvent.click(screen.getByTitle('Journal'));
+    fireEvent.click(row('Journal'));
     expect(mockNavigate).toHaveBeenCalledWith('/journal');
   });
 
   it('routes the Kitchen and Health icons to their dashboards', () => {
     renderAt();
-    fireEvent.click(screen.getByTitle('Kitchen'));
-    fireEvent.click(screen.getByTitle('Health'));
+    fireEvent.click(row('Kitchen'));
+    fireEvent.click(row('Health'));
     expect(mockNavigate).toHaveBeenCalledWith('/kitchen');
     expect(mockNavigate).toHaveBeenCalledWith('/health');
   });
@@ -136,13 +120,13 @@ describe('Sidebar', () => {
   it('keeps Health when any one health feature is on', () => {
     featureFlags = { medicationEnabled: false, foodEnabled: true, exerciseEnabled: false, allergiesEnabled: false };
     renderAt();
-    expect(screen.getByTitle('Health')).toBeInTheDocument();
+    expect(row('Health')).toBeInTheDocument();
   });
 
   it('renders the active route differently from the rest', () => {
     renderAt('/calendar');
-    const active = screen.getByTitle('Calendar');
-    const inactive = screen.getByTitle('Journal');
+    const active = row('Calendar');
+    const inactive = row('Journal');
     expect(active.className).not.toBe(inactive.className);
   });
 
@@ -153,13 +137,13 @@ describe('Sidebar', () => {
     fireEvent.click(toggle);
     expect(screen.getByRole('button', { name: 'Collapse' })).toHaveAttribute('aria-expanded', 'true');
     // names are shown (no tooltips needed) and still name each button
-    expect(screen.getByRole('button', { name: 'Journal' })).not.toHaveAttribute('title');
+    expect(screen.getAllByRole('button', { name: 'Journal' })[0]).not.toHaveAttribute('title');
     expect(screen.getByText('Planning')).toBeVisible();
     unmount();
     renderAt();
     expect(screen.getByRole('button', { name: 'Collapse' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Collapse' }));
-    expect(screen.getByTitle('Journal')).toBeInTheDocument();
+    expect(row('Journal')).toBeInTheDocument();
   });
 
   it('starts expanded when nothing is remembered', () => {
@@ -176,7 +160,7 @@ describe('Sidebar', () => {
       expect(screen.queryByRole('list', { name: 'Health views' })).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'Show Health views' }));
       const health = screen.getByRole('list', { name: 'Health views' });
-      expect(within(health).getAllByRole('button').map(b => b.textContent)).toEqual(
+      expect(within(health).getAllByRole('button').map(b => b.lastElementChild?.textContent)).toEqual(
         ['Dashboard', 'Meals', 'Exercise', 'Habits', 'Symptoms', 'Med list', 'Med history', 'Allergies', 'Reports']);
       expect(within(health).getByRole('button', { name: 'Symptoms' })).toHaveAttribute('aria-current', 'page');
       // One at a time: opening Planning closes Health
@@ -225,20 +209,36 @@ describe('Sidebar', () => {
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 
-    it('from another page, an open section’s row still goes to the section', () => {
+    it('from another page, an open section’s row closes its views and still goes to the section', () => {
       renderAt('/dashboard');
-      const row = screen.getByRole('button', { name: 'Kitchen' });
-      fireEvent.click(within(row).getByText('fork_spoon'));
+      fireEvent.click(screen.getByRole('button', { name: 'Show Kitchen views' }));
       expect(screen.getByRole('list', { name: 'Kitchen views' })).toBeInTheDocument();
-      mockNavigate.mockClear();
-      fireEvent.click(within(row).getByText('Kitchen'));
+      fireEvent.click(within(screen.getByRole('button', { name: 'Kitchen' })).getByText('Kitchen'));
       expect(mockNavigate).toHaveBeenCalledWith('/kitchen');
-      expect(screen.getByRole('list', { name: 'Kitchen views' })).toBeInTheDocument();
+      expect(screen.queryByRole('list', { name: 'Kitchen views' })).toBeNull();
     });
 
-    it('collapsed, no views show (icons only)', () => {
+    it('Journal holds All Entries (the journal), Media and Topics', () => {
+      renderAt('/topics/4');
+      fireEvent.click(screen.getByRole('button', { name: 'Show Journal views' }));
+      const journal = screen.getByRole('list', { name: 'Journal views' });
+      expect(within(journal).getAllByRole('button').map(b => b.lastElementChild?.textContent)).toEqual(['All Entries', 'Media', 'Topics']);
+      // A topic's own page counts as Topics
+      expect(within(journal).getByRole('button', { name: 'Topics' })).toHaveAttribute('aria-current', 'page');
+    });
+
+    it('collapsed, a section’s row opens its views as icons, each named by its tooltip', () => {
       localStorage.setItem('nav-expanded-v1', '0');
-      renderAt('/health');
+      renderAt('/dashboard');
+      fireEvent.click(row('Health'));
+      expect(mockNavigate).toHaveBeenCalledWith('/health');
+      const health = screen.getByRole('list', { name: 'Health views' });
+      const meals = within(health).getByRole('button', { name: 'Meals' });
+      expect(meals).toHaveAttribute('title', 'Meals');
+      expect(within(meals).getByText('restaurant')).toBeInTheDocument();
+      fireEvent.click(meals);
+      expect(mockNavigate).toHaveBeenCalledWith('/health/food');
+      // Picking a view closes the drop-down
       expect(screen.queryByRole('list', { name: 'Health views' })).toBeNull();
     });
   });

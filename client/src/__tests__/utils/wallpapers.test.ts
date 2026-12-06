@@ -9,8 +9,8 @@ describe('wallpapers', () => {
   it('has a photo and a thumbnail on disk for every entry, ids unique', () => {
     expect(new Set(WALLPAPERS.map(w => w.id)).size).toBe(WALLPAPERS.length);
     for (const w of WALLPAPERS) {
-      expect(fs.existsSync(path.join(PUBLIC, wallpaperSrc(w.id)))).toBe(true);
-      expect(fs.existsSync(path.join(PUBLIC, wallpaperThumb(w.id)))).toBe(true);
+      expect(fs.existsSync(path.join(PUBLIC, wallpaperSrc(w.id).split('?')[0]))).toBe(true);
+      expect(fs.existsSync(path.join(PUBLIC, wallpaperThumb(w.id).split('?')[0]))).toBe(true);
     }
   });
 

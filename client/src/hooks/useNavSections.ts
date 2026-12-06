@@ -34,6 +34,7 @@ export function useNavSections(): {
   isOpen: (key: string) => boolean;
   toggle: (key: string) => void;
   openWith: (key: string, path?: string) => void;
+  close: () => void;
 } {
   const openKey = useNavStore(s => s.openKey);
   const { pathname } = useLocation();
@@ -60,5 +61,7 @@ export function useNavSections(): {
   const openWith = (key: string, path?: string) => {
     useNavStore.setState({ openKey: key, keep: path !== undefined && path !== pathname ? { key, path } : null, lastPath: pathname });
   };
-  return { isOpen, toggle, openWith };
+  // A view was picked: close whatever is open (its page may be under the section's own path)
+  const close = () => { useNavStore.setState({ openKey: null, keep: null }); };
+  return { isOpen, toggle, openWith, close };
 }

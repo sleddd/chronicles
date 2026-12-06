@@ -20,6 +20,7 @@
  */
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { cpus } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -142,10 +143,18 @@ const rank = id => {
 };
 ids.sort((a, b) => rank(a) - rank(b));
 
+/* A short hash of the built photo, added to its address (?v=…): a browser holding an older copy —
+   kept up to a week, and by the service worker — loads the new one once a photo is re-cropped */
+const version = id => {
+  const file = join(OUT, `${id}.jpg`);
+  return existsSync(file) ? createHash('sha256').update(readFileSync(file)).digest('hex').slice(0, 8) : '';
+};
 const rows = ids.map(id => {
-  if (OWN.test(id)) return `  { id: '${id}' },`;
+  const v = version(id);
+  const vField = v ? `, v: '${v}'` : '';
+  if (OWN.test(id)) return `  { id: '${id}'${vField} },`;
   const by = known.get(id) ?? credits.get(id) ?? fromFileName(id);
-  return `  { id: '${id}', by: '${by.replace(/'/g, "\\'")}', url: 'https://unsplash.com/photos/${id.match(ID)[2]}' },`;
+  return `  { id: '${id}', by: '${by.replace(/'/g, "\\'")}', url: 'https://unsplash.com/photos/${id.match(ID)[2]}'${vField} },`;
 });
 const block = /export const WALLPAPERS: Wallpaper\[\] = \[[\s\S]*?\n\];/;
 if (!block.test(source)) throw new Error('WALLPAPERS list not found in wallpapers.ts');

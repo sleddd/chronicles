@@ -21,6 +21,9 @@ const SUB_VIEWS: Record<string, { label: string; path: string }[]> = {
  *  shortcut says what it opens — never just its section's icon. A new view or sub tab adds one
  *  here; one with none falls back to its section's icon. */
 export const VIEW_ICONS: Record<string, string> = {
+  '/journal': 'book',
+  '/media': 'play_lesson',
+  '/topics': 'sell',
   '/health': 'monitor_heart',
   '/health/food': 'restaurant',
   '/health/exercise': 'directions_run',

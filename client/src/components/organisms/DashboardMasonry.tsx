@@ -5,10 +5,10 @@ import {
   type CollisionDetection, type DragEndEvent,
 } from '@dnd-kit/core';
 import { SortableContext, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
-import { MASONRY_GAP, placeCard, resizeCard, type Masonry } from '../../utils/dashboardMasonry.js';
+import { MASONRY_GAP, MASONRY_ONE_COLUMN, placeCard, resizeCard, type Masonry } from '../../utils/dashboardMasonry.js';
 
 /* The dashboard's one widget area: every card in a single masonry grid — three columns (one on
-   phones) over small row units, each card in its own column (--col) and width (--w), spanning the
+   phones, and on a phone or tablet held upright) over small row units, each card in its own column (--col) and width (--w), spanning the
    units its measured height needs. With the dense flow a card sits at the first free place from the
    top of its column, so a column is a stack in the cards' order and no rows or sections form.
    A card dragged by its grip (the card itself calls useSortable) goes wherever it is let go and
@@ -26,14 +26,14 @@ const Grid = styled.div`
   grid-auto-flow: row dense;
   column-gap: ${MASONRY_GAP}px;
   align-items: start;
-  @media (max-width: 760px) { grid-template-columns: minmax(0, 1fr); }
+  @media ${MASONRY_ONE_COLUMN} { grid-template-columns: minmax(0, 1fr); }
 `;
 
 const Cell = styled.div`
   position: relative;
   grid-column: var(--col) / span var(--w);
   min-width: 0;
-  @media (max-width: 760px) { grid-column: 1 / -1; }
+  @media ${MASONRY_ONE_COLUMN} { grid-column: 1 / -1; }
 `;
 
 /* A card's edge: drag it sideways to change the width, or double-click it for the next width
@@ -53,7 +53,7 @@ const Edge = styled.div`
   ${Cell}:hover > &::after { background: var(--border-strong); }
   && { &:hover::after, &[data-active]::after, &:focus-visible::after { background: var(--color-accent-line, var(--color-accent)); } }
   &:focus-visible { outline: none; }
-  @media (max-width: 760px) { display: none; }
+  @media ${MASONRY_ONE_COLUMN} { display: none; }
 `;
 
 /* While an edge is dragged: the width it will snap to, outlined */

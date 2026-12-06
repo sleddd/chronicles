@@ -563,9 +563,9 @@ const TextRow = styled.div`
    its tools in the foot's left beside Delete */
 const PlainText = styled.div<{ $quick?: boolean }>`
   padding: 18px ${CARD_X} 6px;
-  /* The Quick entry: a line and a half of room when empty (about a quarter shorter than before),
-     growing as you type; a little room between the topic picker and the first line */
-  ${({ $quick }) => ($quick ? `padding-top: 16px; && .tiptap { min-height: 40px; }
+  /* The Quick entry: about two and a half lines of room when empty, growing as you type; a little
+     room between the topic picker and the first line */
+  ${({ $quick }) => ($quick ? `padding-top: 16px; && .tiptap { min-height: 64px; }
     /* Its question (the placeholder) in italics */
     &&&&& .tiptap p.is-editor-empty:first-child::before { font-style: italic; }` : '')}
   @container entrycard (max-width: 600px) { padding: 14px 20px 4px; }

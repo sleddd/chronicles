@@ -3,9 +3,15 @@
  * and first column (1–3). The grid places each card, in order, at the first free place from the
  * top of its column — so a column is a stack in the cards' order. Pure.
  */
+import { NAV_COMPACT_QUERY } from '../styles/breakpoints.js';
 
 /** The space between cards (px) */
 export const MASONRY_GAP = 32;
+
+/** When the widget area is one column, every card full width: phones and tablets in either
+ *  orientation — the same screens that get the mobile top bar (NAV_COMPACT: ≤1024px, or a
+ *  touch-first screen up to an iPad Pro held sideways, 1366px). A media query list, for `@media` */
+export const MASONRY_ONE_COLUMN = NAV_COMPACT_QUERY;
 
 export interface Masonry {
   /** Every card showing, in order */

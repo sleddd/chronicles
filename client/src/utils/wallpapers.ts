@@ -16,37 +16,44 @@ export interface Wallpaper {
   by?: string;
   /** The photo's Unsplash page. None on our own photos */
   url?: string;
+  /** A hash of the built photo (npm run wallpapers), added to its address so a re-cropped photo
+   *  is loaded afresh instead of from a browser's or the service worker's older copy */
+  v?: string;
 }
 
 export const WALLPAPERS: Wallpaper[] = [
-  { id: 'own-4d55c7f5-19c5-4921-9dad-be2b7720b1ac' },
-  { id: 'own-04da7d03-6dde-4422-a0f9-76f9d365a8ba' },
-  { id: 'own-12-sunset-dock' },
-  { id: 'own-23800b7b-eaf9-469a-b95c-2e10519f0ded' },
-  { id: 'own-37030bbf-4088-4fa3-b248-74ce2e6694b3' },
-  { id: 'own-8b03fbb5-b64e-4504-a678-1bc62378244b' },
-  { id: 'own-9a04f8c0-db99-427c-93f1-568c01c354c9' },
-  { id: 'own-9b76a2e7-679d-4b73-bdb7-3cc028b2d9b5' },
-  { id: 'own-a1c13867-4af6-443f-a95e-3bb5d13f5d74' },
-  { id: 'own-autumn-serenity-in-a-zen-rock-garden-4' },
-  { id: 'own-e2cf6b93-8fb1-4858-b70b-c8f2e6e12173' },
-  { id: 'own-misty-coastal-bay-with-rocky-shores-6' },
-  { id: 'own-misty-evergreen-mountainscape-3' },
-  { id: 'own-misty-mountain-meadow-at-sunrise-4' },
-  { id: 'own-misty-mountain-river-at-golden-dawn-5' },
-  { id: 'own-misty-mountain-valley-at-sunrise-1' },
-  { id: 'own-misty-woodland-stream-and-cascades-2' },
-  { id: 'own-serene-stack-of-river-stones-6' },
-  { id: 'own-tranquil-teal-coastline-at-dawn-3' },
-  { id: 'own-tropical-paradise-with-mountain-coastline-1' },
-  { id: 'own-tropical-pavilion-zen-retreat-5' },
-  { id: 'own-tropical-rainforest-waterfall-oasis-2' },
+  { id: 'own-4d55c7f5-19c5-4921-9dad-be2b7720b1ac', v: '15d3d5f1' },
+  { id: 'own-04da7d03-6dde-4422-a0f9-76f9d365a8ba', v: '95e13d03' },
+  { id: 'own-12-sunset-dock', v: 'd73c7e6f' },
+  { id: 'own-23800b7b-eaf9-469a-b95c-2e10519f0ded', v: 'a7a536b9' },
+  { id: 'own-37030bbf-4088-4fa3-b248-74ce2e6694b3', v: '6bae1909' },
+  { id: 'own-8b03fbb5-b64e-4504-a678-1bc62378244b', v: '73bab5ac' },
+  { id: 'own-9a04f8c0-db99-427c-93f1-568c01c354c9', v: '7d56b840' },
+  { id: 'own-9b76a2e7-679d-4b73-bdb7-3cc028b2d9b5', v: '5eb37ebc' },
+  { id: 'own-a1c13867-4af6-443f-a95e-3bb5d13f5d74', v: '9772b322' },
+  { id: 'own-autumn-serenity-in-a-zen-rock-garden-4', v: '3faaedb9' },
+  { id: 'own-e2cf6b93-8fb1-4858-b70b-c8f2e6e12173', v: '926f89fc' },
+  { id: 'own-misty-coastal-bay-with-rocky-shores-6', v: '90449599' },
+  { id: 'own-misty-evergreen-mountainscape-3', v: '4599072d' },
+  { id: 'own-misty-mountain-meadow-at-sunrise-4', v: 'ff95a139' },
+  { id: 'own-misty-mountain-river-at-golden-dawn-5', v: '99af10be' },
+  { id: 'own-misty-mountain-valley-at-sunrise-1', v: 'e3f098fb' },
+  { id: 'own-misty-woodland-stream-and-cascades-2', v: 'dc4221b7' },
+  { id: 'own-serene-stack-of-river-stones-6', v: 'c6ede7d4' },
+  { id: 'own-tranquil-teal-coastline-at-dawn-3', v: '1fb4964c' },
+  { id: 'own-tropical-paradise-with-mountain-coastline-1', v: '2c671977' },
+  { id: 'own-tropical-pavilion-zen-retreat-5', v: 'bbbb7195' },
+  { id: 'own-tropical-rainforest-waterfall-oasis-2', v: 'bbee71b6' },
 ];
 
 const UTM = '?utm_source=chronicles&utm_medium=referral';
 
-export const wallpaperSrc = (id: string) => `/wallpapers/${id}.jpg`;
-export const wallpaperThumb = (id: string) => `/wallpapers/thumbs/${id}.jpg`;
+const versionOf = (id: string) => {
+  const v = WALLPAPERS.find(w => w.id === id)?.v;
+  return v ? `?v=${v}` : '';
+};
+export const wallpaperSrc = (id: string) => `/wallpapers/${id}.jpg${versionOf(id)}`;
+export const wallpaperThumb = (id: string) => `/wallpapers/thumbs/${id}.jpg${versionOf(id)}`;
 export const wallpaperById = (id: string | null | undefined) => (id ? WALLPAPERS.find(w => w.id === id) : undefined);
 /** The photo's page, with Unsplash's referral tag */
 export const wallpaperLink = (w: Wallpaper) => `${w.url}${UTM}`;

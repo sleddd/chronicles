@@ -44,10 +44,14 @@ describe('MobileChrome drop-down menu', () => {
 
   it('shows every destination as an icon over its name, marking the current one', () => {
     renderAt('/journal');
-    for (const name of ['Home', 'Journal', 'Topics', 'Health', 'Planning', 'Calendar', 'Kitchen', 'Settings']) {
+    for (const name of ['Home', 'Health', 'Planning', 'Calendar', 'Kitchen', 'Settings']) {
       expect(screen.getByRole('button', { name: new RegExp(`${name}$`), hidden: true })).toBeInTheDocument();
     }
-    expect(screen.getByRole('button', { name: 'Journal', hidden: true })).toHaveAttribute('aria-current', 'page');
+    // Journal is a section now: Journal, Media and Topics are its views, the journal the one showing
+    fireEvent.click(screen.getByRole('button', { name: 'Show Journal views', hidden: true }));
+    const journal = screen.getByRole('list', { name: 'Journal views', hidden: true });
+    expect(within(journal).getByRole('button', { name: 'Journal', hidden: true })).toHaveAttribute('aria-current', 'page');
+    expect(within(journal).getByRole('button', { name: 'Topics', hidden: true })).toBeInTheDocument();
   });
 
   it('sections start closed; one opens at a time under its row, and a view closes the menu on the way there', () => {
