@@ -26,11 +26,9 @@ const Page = styled.div`
   ${onBackdrop}
   /* Phones / tablets: a little room under the top bar, inside the page so the photo still runs up to the bar */
   ${NAV_COMPACT} { padding-top: 26px; }
-  /* Dark: the editor's surface is a little lighter than the page (the open row in
-     the list matches it, styles/entryRow) */
-  html[data-theme='dark'] & { --bg-editor: var(--surface-canvas); } /* the editor: the widgets / canvas colour */
-  /* Light: the editor is the Canvas surface (white); the list beside it is Workspace */
-  html[data-theme='light'] & { --bg-editor: var(--surface-canvas); }
+  /* The editor is the Canvas surface in both themes (the open row in the list matches it,
+     styles/entryRow); the list beside it is Workspace */
+  html[data-theme] & { --bg-editor: var(--surface-canvas); }
 `;
 
 /* Title inset a little further than the list rows' 20px gutter */
@@ -122,12 +120,8 @@ const StyledSidePanel = styled.div<{ $hiddenMobile?: boolean; $isDark?: boolean 
   /* The list is a drawer beside the editor: a shade darker than the page (no
      divider). Its head, rows and month headings read --list-bg too */
   --list-bg: color-mix(in srgb, var(--bg-app) 80%, #000);
-  /* Light: a cool grey in the nav rail's own hue, a step lighter than it (a plain
-     darkening of the page read warm beside the rail) */
-  html[data-theme='light'] & { --list-bg: var(--surface-workspace); } /* a secondary pane: Workspace */
-  /* Dark: never a black slab — a touch lighter than the nav rail and page, a step
-     under the editor, so list, rail and editor blend */
-  html[data-theme='dark'] & { --list-bg: var(--surface-workspace); } /* the list: the workspace base, a step under the editor */
+  /* In both themes a secondary pane: the Workspace surface, a step under the editor */
+  html[data-theme] & { --list-bg: var(--surface-workspace); }
   background: var(--list-bg);
   html[data-wallpaper] & { background: transparent; }
 
@@ -146,7 +140,7 @@ const StyledEditorPanel = styled.div<{ $visibleMobile?: boolean; $isDark?: boole
   overflow: hidden;
   /* Everything in the editor pane (body, bars, foot) reads the page colour, so the
      lighter editor surface is set here once */
-  html[data-theme='dark'] &, html[data-theme='light'] & { --bg-app: var(--bg-editor); }
+  html[data-theme] & { --bg-app: var(--bg-editor); }
   background: var(--bg-app);
   html[data-wallpaper] & { background: transparent; }
 
@@ -200,7 +194,7 @@ export function JournalTemplate({ sidePanel, editorPanel, title = 'Journal', tit
   return (
     <Page>
       {/* Just the title row and the panels' top bars — the rows and the editor stay solid */}
-      <PhotoSlot><Wallpaper height="min(200px, 25vh)" follow={false} footFade /></PhotoSlot>
+      <PhotoSlot><Wallpaper height="min(200px, 25vh)" follow={false} /></PhotoSlot>
       <Head data-back={onBack ? '' : undefined}>
         <TitleBlock>
           {onBack && (

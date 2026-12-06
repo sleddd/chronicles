@@ -99,9 +99,13 @@ const Squares = styled.span`
     border: 1.5px solid var(--control-border);
     border-radius: 4px;
     background: transparent;
+    position: relative;
     color: var(--color-accent);
     cursor: pointer;
   }
+  /* Easier to tap: the square looks the same, but answers a touch 24 × 32px around it (the
+     squares are 25px apart, so neighbours never overlap) */
+  button::before { content: ''; position: absolute; inset: -9.5px -5.5px; }
   button[data-today] { border-color: var(--color-accent-line); }
   /* Done: the drawn square (with its tick running out past the corner) stands in for the outline —
      drawn at 21.33px, so its square is the same 16px as the others */
@@ -161,14 +165,15 @@ const Muted = styled.p`
 interface HabitsTodayProps {
   /** YYYY-MM-DD; today when left out */
   day?: string;
-  /** No card title: a small heading, and nothing at all when no habit is due */
-  plain?: boolean;
-  /** In a --bg-panel card of its own (the Health dashboard), like the panels around it */
-  panel?: boolean;
+  /** `home` (the default): the home dashboard's card — every active habit, each with its week to tick.
+   *  `panel`: a --bg-panel card of its own (the Health dashboard) with the habits due that day.
+   *  `plain` (the Planner's day): no card title — a small heading, and nothing when no habit is due */
+  variant?: 'home' | 'panel' | 'plain';
 }
 
-export function HabitsToday({ day, plain = false, panel = false }: HabitsTodayProps) {
-  const Frame = panel ? DashPanel : 'section';
+export function HabitsToday({ day, variant = 'home' }: HabitsTodayProps) {
+  const home = variant === 'home';
+  const plain = variant === 'plain';
   const navigate = useNavigate();
   const openInJournal = useOpenInJournal();
   const { habits, count, setCount, loaded } = useHabits();
@@ -177,8 +182,9 @@ export function HabitsToday({ day, plain = false, panel = false }: HabitsTodayPr
   const week = weekOf(on);
   // The home card lists every active habit, due today or not (one set for other weekdays used to be
   // missing from it); the planner's day and the Health dashboard keep to the ones due that day
-  const home = !plain && !panel;
   const due = home ? habits : habits.filter(h => isDueOn(h, on));
+  // "Today · 1 of 3" counts only the habits due today, whatever the card lists
+  const dueToday = due.filter(h => isDueOn(h, on));
   let doneToday = 0;
 
   const rows = due.map(h => {
@@ -186,7 +192,7 @@ export function HabitsToday({ day, plain = false, panel = false }: HabitsTodayPr
     const full = dayTarget(h);
     const wp = weekProgress(h, week, count);
     const done = n >= full;
-    if (done) doneToday++;
+    if (done && isDueOn(h, on)) doneToday++;
     return (
       <Row key={h.id} $plain={plain} data-home={home ? '' : undefined}>
         <Checkbox checked={done} disabled={!loaded || on > today}
@@ -235,7 +241,7 @@ export function HabitsToday({ day, plain = false, panel = false }: HabitsTodayPr
           <MaterialIcon $size={24} aria-hidden="true">repeat</MaterialIcon>
           <h2>Habits</h2>
         </div>
-        {due.length > 0 && <span className="aside">Today · {doneToday} of {due.length}</span>}
+        {dueToday.length > 0 && <span className="aside">Today · {doneToday} of {dueToday.length}</span>}
       </WidgetHead>
       {due.length > 0 && (
         <DayLetters aria-hidden="true">
@@ -247,12 +253,12 @@ export function HabitsToday({ day, plain = false, panel = false }: HabitsTodayPr
     </section>
   );
   return (
-    <Frame aria-label="Habits">
+    <DashPanel aria-label="Habits">
       <SectionHead>
         <h2>Habits</h2>
         <button type="button" onClick={() => navigate('/health/habits')}>Habits</button>
       </SectionHead>
       {due.length === 0 ? <Muted>{habits.length > 0 ? 'No habits due today.' : 'No habits yet. Add one in Health.'}</Muted> : rows}
-    </Frame>
+    </DashPanel>
   );
 }

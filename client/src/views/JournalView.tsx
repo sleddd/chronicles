@@ -1,4 +1,5 @@
 import { useSealedDraft } from '../hooks/useSealedDraft.js';
+import { takeQuickDraft } from '../services/quickDraftHandoff.js';
 import { moodSummary } from '../utils/moodFields.js';
 import { useAiIsOn, useAiPrivacy } from '../hooks/useAiPrivacy.js';
 import { AI_HIDDEN_META, loadAiPrivacy, reconcileAfterLoad, sealedCopyStored } from '../services/aiPrivacy.js';
@@ -287,6 +288,8 @@ export function JournalView() {
      entry. The load effect switches only when this changes — reloading on every
      store update would overwrite what's being typed with the last saved copy. */
   const shownRef = useRef<string | null>(null);
+  // The Quick entry's hand-off, while its topic and fields are still on their way to the load effect
+  const carriedDraftRef = useRef<{ topicId: number | null; fieldsKey: string } | null>(null);
   const dictationControlRef = useRef<DictationControls | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null);
@@ -332,7 +335,7 @@ export function JournalView() {
   }, []);
 
   useEffect(() => {
-    const state = location.state as { newEntry?: number; newEntryDate?: string; newEntryTopicId?: number; newEntryFields?: Record<string, unknown>; from?: string; quickDraft?: { topicId: number | null; fields?: Record<string, unknown>; content?: string } } | null;
+    const state = location.state as { newEntry?: number; newEntryDate?: string; newEntryTopicId?: number; newEntryFields?: Record<string, unknown>; from?: string; quickDraft?: boolean } | null;
     // The logo (home): a fresh blank entry, even when the journal is already open
     if (state?.newEntry) {
       setSelectedEntryId(null);
@@ -346,17 +349,23 @@ export function JournalView() {
       return;
     }
     // The Quick entry's expand: what was typed there (topic, fields, text) opens here as a new
-    // entry, still unsaved — the text counts as an edit, so the autosave keeps it
+    // entry, still unsaved. It comes through memory (quickDraftHandoff), never router state
     if (state?.quickDraft) {
-      const d = state.quickDraft;
-      const fields = d.fields && Object.keys(d.fields).length ? d.fields : null;
-      setSelectedEntryId(null);
-      setPendingEntryDate(null);
-      setPendingNewTopicId(d.topicId ?? null);
-      setPendingNewFields(fields);
-      showBlankEntryRef.current(d.topicId ?? null, fields);
-      if (typeof d.content === 'string' && d.content) setEditorContent(d.content);
-      setShowMobileEditor(true);
+      const d = takeQuickDraft();
+      if (d) {
+        const fields = Object.keys(d.fields).length ? d.fields : null;
+        // The load effect leaves the editor alone until the pending topic and fields match these
+        carriedDraftRef.current = { topicId: d.topicId, fieldsKey: JSON.stringify(fields ?? {}) };
+        setSelectedEntryId(null);
+        setPendingEntryDate(null);
+        setPendingNewTopicId(d.topicId);
+        setPendingNewFields(fields);
+        showBlankEntryRef.current(d.topicId, fields);
+        setEditorContent(d.content);
+        // Typed there, so it is unsaved writing here (not a preset): the autosave and the sealed draft keep it
+        loadedStateRef.current = { ...loadedStateRef.current, customFields: '{}' };
+        setShowMobileEditor(true);
+      }
       navigate(location.pathname, { replace: true, state: state.from ? { from: state.from } : null });
       return;
     }
@@ -841,6 +850,12 @@ export function JournalView() {
         setPendingNewFields(null);
       }
     } else {
+      // The Quick entry's hand-off is showing: its topic and fields reach this effect a render later
+      const carried = carriedDraftRef.current;
+      if (carried) {
+        if (pendingNewTopicId === carried.topicId && JSON.stringify(pendingNewFields ?? {}) === carried.fieldsKey) carriedDraftRef.current = null;
+        return;
+      }
       if (shownRef.current === `new:${pendingNewTopicId}:${JSON.stringify(pendingNewFields ?? {})}`) return;
       showBlankEntry(pendingNewTopicId, pendingNewFields);
       calendarArrivalRef.current = false;

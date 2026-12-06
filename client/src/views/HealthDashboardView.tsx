@@ -262,12 +262,12 @@ export function HealthDashboardView() {
 
   /* The widgets, and which of them show */
   const widgets: Record<HealthWidget, ReactNode> = {
-    wellness: <WellnessCheckIn title="Wellness check-in" strip foldable />,
+    wellness: <WellnessCheckIn title="Wellness check-in" variant="panel" />,
     quickLog: <QuickLog meal={food} exercise={exercise} medication={medsOn} />,
     symptom: <QuickSymptom />,
     // Only once a medication has scheduled times
     meds: <MedicationsToday doses={doses} hideWhenEmpty panel />,
-    habits: <HabitsToday panel />,
+    habits: <HabitsToday variant="panel" />,
     change: <QuickChange />,
     exercise: <ExerciseToday panel />,
   };

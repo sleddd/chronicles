@@ -1,6 +1,6 @@
 import { AsNeededList } from './AsNeededMeds.js';
 import { useAsNeededDoses } from '../../hooks/useAsNeededDoses.js';
-import { useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { parseEstimate, estimateLabel } from '../../utils/planner.js';
 import { WidgetHead } from '../../styles/widgetHead.js';
 import { useRoutineChecklist } from '../../hooks/useRoutineChecklist.js';
@@ -13,7 +13,6 @@ import { useEncryptedSetting } from '../../hooks/useEncryptedSetting.js';
 import { EMPTY_SYMPTOM_CHIPS, symptomChipList, hasSymptom, toggleSymptom, addSymptomChip, splitSymptoms, frequentSymptoms, matchSymptoms, type SymptomChipConfig } from '../../utils/symptomChips.js';
 import { SeveritySection } from '../molecules/fields/SymptomFields.js';
 import styled from 'styled-components';
-import { cardLabel } from '../../styles/cardLabel.js';
 import { useEncryption } from '../../contexts/EncryptionContext.js';
 import { useEntriesStore } from '../../stores/entriesStore.js';
 import { entries as entriesApi, topics as topicsApi } from '../../services/api.js';
@@ -192,15 +191,6 @@ const ExBox = styled(DateTimeBox)`
   & > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   /* A time or distance it can't read: said in the danger colour */
   & input[aria-invalid='true'] { color: var(--color-danger); }
-`;
-
-const Amount = styled.label`
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-right: 16px;
-  cursor: text;
-  &:focus-within { box-shadow: inset 0 0 0 1px var(--color-accent); }
 `;
 
 const AmountInput = styled(QField)`
@@ -428,7 +418,9 @@ function ExerciseQuick() {
   const routine = routines.find(r => r.id === v.routineId) ?? null;
   const typedMins = parseEstimate(v.duration);
   const minutes = typeof typedMins === 'number' && typedMins > 0 ? String(typedMins) : '';
-  const dist = /^(\d+(?:\.\d+)?)\s*(km|k|kilometers?|kilometres?|mi|miles?|m)?$/i.exec(v.distance.trim());
+  const dist = /^(\d+(?:\.\d+)?)\s*(km|k|kilometers?|kilometres?|mi|miles?)?$/i.exec(v.distance.trim());
+  // (a bare "m" is not read: it could be metres or miles)
+  const distanceUnread = !!v.distance.trim() && !dist;
   const fields = (): Record<string, unknown> => ({
     exerciseType: v.type, duration: minutes, intensity: 'medium',
     distance: dist ? dist[1] : '', distanceUnit: dist?.[2]?.toLowerCase().startsWith('k') ? 'km' : 'miles',
@@ -446,7 +438,7 @@ function ExerciseQuick() {
     ? schedule.slots.find(sl => sl.routine.id === routine.id && !schedule.isDone(sl)) : undefined);
 
   const log = async () => {
-    if (!minutes || saving) return;
+    if (!minutes || distanceUnread || saving) return;
     setSaving(true); setStatus('');
     try {
       // A scheduled routine logged today: tick its session, like the schedule does
@@ -479,7 +471,7 @@ function ExerciseQuick() {
 
   // Log it now and time it: the session's minutes go in later ("Use N min as the duration")
   const startTimed = async () => {
-    if (saving) return;
+    if (saving || distanceUnread) return;
     setSaving(true); setStatus('');
     try {
       // A routine is timed as itself (like its schedule row); anything else is logged now and timed
@@ -506,6 +498,8 @@ function ExerciseQuick() {
      activities. Focused, it lists them all; the chosen one shows in the box */
   const [query, setQuery] = useState<string | null>(null);
   const [hi, setHi] = useState(0);
+  const activityRef = useRef<HTMLInputElement>(null);
+  const activityListId = useId();
   const choices = [
     ...routines.map(r => ({ key: `r${r.id}`, label: r.name, hint: r.minutes ? `${r.minutes} min` : 'Routine', pick: () => { if (v.routineId !== r.id) pickRoutine(r.id); } })),
     ...EXERCISE_TYPES.map(t => ({ key: t.value, label: ACTIVITY_LABEL[t.value] ?? t.label, hint: '', pick: () => set({ type: t.value, routineId: null }) })),
@@ -517,12 +511,14 @@ function ExerciseQuick() {
   const options = words.length
     ? [...matching.filter(c => c.label.toLowerCase().startsWith(words[0])), ...matching.filter(c => !c.label.toLowerCase().startsWith(words[0]))]
     : matching;
+  const menuShown = query !== null && options.length > 0;
   const choose = (c: typeof choices[number], el: HTMLInputElement | null) => { c.pick(); setQuery(null); setHi(0); el?.blur(); };
 
   return (
     <>
       <SymBox>
-        <SymInput value={query ?? chosenLabel} aria-label="Activity" role="combobox" aria-expanded={query !== null && options.length > 0} aria-autocomplete="list"
+        <SymInput ref={activityRef} value={query ?? chosenLabel} aria-label="Activity" role="combobox" aria-expanded={menuShown} aria-autocomplete="list"
+          aria-controls={menuShown ? activityListId : undefined} aria-activedescendant={menuShown ? `${activityListId}-${Math.min(hi, options.length - 1)}` : undefined}
           placeholder={chosenLabel || 'Search activities'}
           onChange={e => { setQuery(e.target.value); setHi(0); }}
           onFocus={() => { setQuery(''); setHi(0); }}
@@ -533,11 +529,11 @@ function ExerciseQuick() {
             else if (e.key === 'Enter') { e.preventDefault(); const o = options[Math.min(hi, options.length - 1)]; if (o) choose(o, e.currentTarget); }
             else if (e.key === 'Escape') { e.currentTarget.blur(); }
           }} />
-        {query !== null && options.length > 0 && (
-          <SymMenu role="listbox" aria-label="Activities" style={{ maxHeight: 280, overflowY: 'auto' }}>
+        {menuShown && (
+          <SymMenu id={activityListId} role="listbox" aria-label="Activities" style={{ maxHeight: 280, overflowY: 'auto' }}>
             {options.map((o, i) => (
-              <SymOption key={o.key} role="option" aria-selected={i === hi} $active={i === hi}
-                onMouseDown={e => { e.preventDefault(); choose(o, (e.currentTarget.closest('div')?.querySelector('input')) ?? null); }} onMouseEnter={() => setHi(i)}>
+              <SymOption key={o.key} id={`${activityListId}-${i}`} role="option" aria-selected={i === hi} $active={i === hi}
+                onMouseDown={e => { e.preventDefault(); choose(o, activityRef.current); }} onMouseEnter={() => setHi(i)}>
                 {o.label}{o.hint && <small style={{ marginLeft: 10, color: 'var(--text-muted)' }}>{o.hint}</small>}
               </SymOption>
             ))}
@@ -552,10 +548,10 @@ function ExerciseQuick() {
             onChange={e => set({ duration: e.target.value })}
             onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void log(); } }} />
           <AmountInput value={v.distance} placeholder="Distance" aria-label="Distance (3 mi, 5 km)"
-            aria-invalid={!!v.distance.trim() && !dist}
+            aria-invalid={distanceUnread}
             onChange={e => set({ distance: e.target.value })}
             onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void log(); } }} />
-          <button type="button" aria-label="Start timer" title="Start timer" disabled={saving || !timeLoaded} onClick={() => void startTimed()}>
+          <button type="button" aria-label="Start timer" title="Start timer" disabled={saving || !timeLoaded || distanceUnread} onClick={() => void startTimed()}>
             <MaterialIcon $size={20} aria-hidden="true">timer</MaterialIcon>
           </button>
         </ExBox>
@@ -564,7 +560,7 @@ function ExerciseQuick() {
       <Footer>
         <MoreLink type="button" onClick={() => void more()}>More details</MoreLink>
         <Status role="status" aria-live="polite">{status}</Status>
-        <PillButton type="button" onClick={() => void log()} disabled={saving || !minutes}>
+        <PillButton type="button" onClick={() => void log()} disabled={saving || !minutes || distanceUnread}>
           {saving ? 'Logging…' : 'Log exercise'}
         </PillButton>
       </Footer>
@@ -926,27 +922,6 @@ export function QuickSymptom() {
 
 /* ── Panel ── */
 
-/* `bare` (the home dashboard's widget card): no panel of its own, the title
-   over a light rule like the dashboard's other widgets */
-const BareHead = styled.div`
-  display: flex;
-  /* In a narrow card (a third of the row) the switch goes under the title */
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-  & > [role="tablist"] { max-width: 100%; overflow-x: auto; }
-  padding-bottom: 12px;
-  margin-bottom: 24px;
-  border-bottom: 1px solid var(--border-subtle);
-  h2 { margin: 0; ${cardLabel} }
-`;
-
-/* A little more room above the meal name / activity chips than the card's usual gap */
-const BareBody = styled.div`
-  padding-top: 12px;
-`;
-
 /* Meal | Exercise | Medication. Medication is the as-needed medications, each
    with Take one, and shows only when there is one to take. */
 type QuickKind = 'meal' | 'exercise' | 'symptom' | 'medication';
@@ -1002,13 +977,16 @@ const HomeBody = styled.div`
 
 const QUICK_TABS: Record<QuickKind, string> = { meal: 'Meal', exercise: 'Exercise', symptom: 'Symptom', medication: 'Medication' };
 
-/** `symptom` (the home dashboard): a Symptom tab too — the Log a symptom form */
-export function QuickLog({ meal = true, exercise = true, medication = true, symptom = false, bare = false }: { meal?: boolean; exercise?: boolean; medication?: boolean; symptom?: boolean; bare?: boolean }) {
+/** `panel` (the Health dashboard): a foldable panel with the switch in its title row. `home` (the home
+ *  dashboard's card): an icon and title that follow the tab, the tabs as words on a hairline, and a
+ *  Symptom tab too — the Log a symptom form */
+export function QuickLog({ meal = true, exercise = true, medication = true, variant = 'panel' }: { meal?: boolean; exercise?: boolean; medication?: boolean; variant?: 'panel' | 'home' }) {
+  const home = variant === 'home';
   const asNeeded = useAsNeededDoses();
   const kinds: QuickKind[] = [
     ...(meal ? ['meal' as const] : []),
     ...(exercise ? ['exercise' as const] : []),
-    ...(symptom ? ['symptom' as const] : []),
+    ...(home ? ['symptom' as const] : []),
     ...(medication && asNeeded.meds.length > 0 ? ['medication' as const] : []),
   ];
   const [picked, setKind] = useState<QuickKind>('meal');
@@ -1026,7 +1004,7 @@ export function QuickLog({ meal = true, exercise = true, medication = true, symp
   const body = kind === 'meal' ? <MealQuick /> : kind === 'exercise' ? <ExerciseQuick /> : kind === 'symptom' ? <QuickSymptomForm noChips /> : <AsNeededList state={asNeeded} />;
   // The home dashboard's card (the mockup): an icon and title that follow the tab, the tabs as words
   // on a hairline under them (never cut off), the meal types as pills
-  if (bare && symptom) {
+  if (home) {
     return (
       <section aria-label={title}>
         <WidgetHead style={{ marginBottom: 14 }}>{/* its hairline under the title, like the other widgets */}
@@ -1043,14 +1021,6 @@ export function QuickLog({ meal = true, exercise = true, medication = true, symp
           </LogTabs>
         )}
         <HomeBody>{body}</HomeBody>
-      </section>
-    );
-  }
-  if (bare) {
-    return (
-      <section aria-label={title}>
-        <BareHead><h2>{symptom ? 'Quick log' : title}</h2>{toggle}</BareHead>
-        <BareBody>{body}</BareBody>
       </section>
     );
   }

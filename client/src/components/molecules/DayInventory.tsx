@@ -219,6 +219,17 @@ export function DayInventory({ values, onChange, inside = false, accordion = fal
   ].filter(Boolean).length;
   // The accordion (the home dashboard's wellness card): one question open at a time; answering closes it
   const [openQ, setOpenQ] = useState<string | null>(null);
+  // Answering closes a question, which removes the button that had focus: focus goes back to its row
+  const accListRef = useRef<HTMLUListElement>(null);
+  const lastOpenQRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (openQ) { lastOpenQRef.current = openQ; return; }
+    const last = lastOpenQRef.current;
+    lastOpenQRef.current = null;
+    if (!last) return;
+    const rows = accListRef.current?.querySelectorAll<HTMLElement>('button[data-q]') ?? [];
+    for (const row of rows) if (row.dataset.q === last) { row.focus(); break; }
+  }, [openQ]);
   const change = (patch: Partial<DayInventoryValues>) => { onChange(patch); if (accordion) setOpenQ(null); };
   const yesNo = (v: boolean | null | undefined) => (v === true ? 'Yes' : v === false ? 'No' : '');
   const word = (n: number | undefined, words: string[]) => (n ? words[n - 1] ?? String(n) : '');
@@ -267,10 +278,11 @@ export function DayInventory({ values, onChange, inside = false, accordion = fal
         <Chevron $open={open} />
       </AccHead>
       {open && (
-        <AccList id={bodyId}>
+        <AccList id={bodyId} ref={accListRef}
+          onKeyDown={e => { if (e.key === 'Escape' && openQ) { e.preventDefault(); setOpenQ(null); } }}>
           {questions.map(([label, answer, said]) => (
             <li key={label}>
-              <button type="button" aria-expanded={openQ === label} onClick={() => setOpenQ(q => (q === label ? null : label))}>
+              <button type="button" data-q={label} aria-expanded={openQ === label} onClick={() => setOpenQ(q => (q === label ? null : label))}>
                 <span>{label}</span>
                 {said && <em>{said}</em>}
                 <Chevron $open={openQ === label} />
@@ -279,7 +291,7 @@ export function DayInventory({ values, onChange, inside = false, accordion = fal
             </li>
           ))}
           <li>
-            <button type="button" aria-expanded={openQ === 'notes'} onClick={() => setOpenQ(q => (q === 'notes' ? null : 'notes'))}>
+            <button type="button" data-q="notes" aria-expanded={openQ === 'notes'} onClick={() => setOpenQ(q => (q === 'notes' ? null : 'notes'))}>
               <span>Notes</span>
               {values.notes?.trim() && <em>Added</em>}
               <Chevron $open={openQ === 'notes'} />

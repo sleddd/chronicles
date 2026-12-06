@@ -1141,7 +1141,7 @@ const QuickSend = styled.span`
   /* Save: an accent outline and arrow once there's something to save, filling in on hover (as Save
      entry did); a quiet grey outline until then */
   button[data-save]:not(:disabled) { border-color: var(--color-accent-line); color: var(--color-accent-line); }
-  button[data-save]:is(:hover, :active):not(:disabled) { border-color: var(--color-accent); background: var(--color-accent); color: #15181d; }
+  button[data-save]:is(:hover, :active):not(:disabled) { border-color: var(--color-accent); background: var(--color-accent); color: var(--on-accent, #15181d); }
   button[data-save]:disabled { color: var(--text-muted); cursor: default; }
 `;
 
@@ -2317,24 +2317,15 @@ export function EntryForm({
       </button>
     </QuickSend>
   );
-
-  // Format, Draw and Dictate: at the left of the foot (Save entry on the right)
-  const quickTools = (
-    <QuickTools aria-label="Entry tools">
-          <IconBtn type="button" $active={toolbarOpen} aria-label="Formatting" title="Format" aria-pressed={toolbarOpen}
-            onClick={() => setFormatOpen(!toolbarOpen)}>
-            <Icon name="type" size={18} strokeWidth={1.7} />
-          </IconBtn>
-          <IconBtn type="button" aria-label="Draw" title="Draw"
-            onClick={() => { setNotesExpanded(true); drawingControlRef.current?.open(); }}>
-            <Icon name="pencil" size={17} strokeWidth={1.7} />
-          </IconBtn>
-          <IconBtn type="button" $active={listening} aria-label={listening ? 'Stop dictation' : 'Dictate'} title="Dictate" aria-pressed={listening}
-            onClick={() => { setNotesExpanded(true); dictRef.current?.toggle(); }}>
-            <Icon name="mic" size={17} strokeWidth={1.7} />
-          </IconBtn>
-        </QuickTools>
+  /** The Quick entry's foot, the same on each of its cards: something at the left (its tags, on a
+   *  text-only entry), the mic and the save arrow at the right — no line above it */
+  const quickFoot = (left?: ReactNode) => (
+    <QuickFoot style={{ borderTop: 'none', paddingBottom: 24 }}>
+      {left ?? <span />}
+      {quickSave}
+    </QuickFoot>
   );
+
 
   const quickPicker = (
     <TopicSelector selectedId={topicId} onSelect={id => onTopicChange(id)} topics={topics} hideIcon label={quickTopicPhrase}
@@ -2380,10 +2371,7 @@ export function EntryForm({
                 {quickExpand}
               </TaskHead>
               {taskBody}
-              <QuickFoot style={{ borderTop: 'none', paddingBottom: 24 }}>
-                <span />
-                {quickSave}
-              </QuickFoot>
+              {quickFoot()}
             </EntryCard>
           ) : framed ? (
             <EntryCard $quick data-quick-open="" data-framed="">
@@ -2393,10 +2381,7 @@ export function EntryForm({
               </TaskHead>
               {renderBody()}
               {/* Text only (Journal, a plain topic): its tags at the foot's left — no Format or Draw here */}
-              <QuickFoot style={{ borderTop: 'none', paddingBottom: 24 }}>
-                {textOnly && tagsOn ? <QuickTags>{quickTagsField}</QuickTags> : <span />}
-                {quickSave}
-              </QuickFoot>
+              {quickFoot(textOnly && tagsOn ? <QuickTags>{quickTagsField}</QuickTags> : undefined)}
             </EntryCard>
           ) : (
             <EntryCard $quick data-quick-open="" 
@@ -2407,11 +2392,7 @@ export function EntryForm({
                 {quickExpand}
               </QuickCardPrompt>
               {renderBody()}
-              {/* Format, Draw and Dictate on the left, Save entry on the right */}
-              <QuickFoot style={{ borderTop: 'none', paddingBottom: 24 }}>
-                <span />
-                {quickSave}
-              </QuickFoot>
+              {quickFoot()}
             </EntryCard>
           )}
         </>

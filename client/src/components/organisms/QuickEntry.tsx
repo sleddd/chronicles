@@ -12,6 +12,7 @@ import { useTimeStore } from '../../stores/timeStore.js';
 import { startTimer } from '../../utils/timeTracking.js';
 import { QUICK_FINANCE_CHOICES, QuickFinance, type QuickFinanceKind } from './QuickFinance.js';
 import { useSealedDraft } from '../../hooks/useSealedDraft.js';
+import { handOverQuickDraft } from '../../services/quickDraftHandoff.js';
 import { DraftNote } from '../molecules/DraftNote.js';
 import { useSaveFields } from '../../hooks/useSaveFields.js';
 
@@ -127,12 +128,12 @@ export function QuickEntry() {
   // Expand: carry what's typed (topic, text, fields) into the journal's full editor, unsaved, and
   // start the Quick entry blank again. Its sealed draft goes: the journal seals its own from here
   const openInJournal = () => {
-    const quickDraft = { topicId, fields: typedFields, content: typedContent };
+    handOverQuickDraft({ topicId, fields: typedFields, content: typedContent });
     reset();
     draftRef.current.clear();
     useUIStore.getState().setSelectedEntryId(null);
     useUIStore.getState().setShowMobileEditor(true);
-    navigate('/journal', { state: { quickDraft, from: '/dashboard' } });
+    navigate('/journal', { state: { quickDraft: true, from: '/dashboard' } });
   };
 
   return (

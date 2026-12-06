@@ -16,7 +16,6 @@ import { useUIStore } from '../../stores/uiStore.js';
 import { useEntriesStore } from '../../stores/entriesStore.js';
 import { usePrivateSettings } from '../../services/privateSettings.js';
 import type { UserFieldDef } from '../../types/userFields.js';
-import { DEFAULT_ACCENT_COLOR } from '../../styles/accent.js';
 
 const Pane = styled.div<{ $hidden?: boolean }>`
   width: 300px;
@@ -229,7 +228,7 @@ const AddSubmitBtn = styled.button<{ $accentColor?: string }>`
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: #fff;
-  background: ${({ $accentColor }) => $accentColor || DEFAULT_ACCENT_COLOR};
+  background: ${({ $accentColor }) => $accentColor || 'var(--color-accent)'};
   border: none;
   border-radius: ${({ theme }) => theme.borderRadius.sm}px;
   cursor: pointer;

@@ -110,8 +110,7 @@ const STANDARD_HEIGHT = `${HEADER_HEIGHT}px`;
  *  own (a full-height overflow box), not the element the photo sits in, so the
  *  photo follows that panel's scroll (smaller scrolling boxes — tables, the
  *  menu grid — are ignored). The journal passes false: its title row stays put. */
-/** `solid` / `footFade` are no longer used (the photo is always the header strip); kept so older callers compile */
-type LayerProps = { height?: string; follow?: boolean; solid?: number; footFade?: boolean };
+type LayerProps = { height?: string; follow?: boolean };
 
 export function Wallpaper(props: LayerProps = {}) {
   const choice = useUIStore(s => shownWallpaper(s.wallpaper, s.themeMode));

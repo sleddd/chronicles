@@ -21,7 +21,6 @@ import { TickMark } from '../components/atoms/TickMark.js';
 import { Icon } from '../components/atoms/core/Icon.jsx';
 import { Checkbox } from '../components/atoms/core/Checkbox.jsx';
 import { Toggle } from '../components/atoms/Toggle.js';
-import { PillButton } from '../components/atoms/PillButton.js';
 import { WellnessCheckIn } from '../components/organisms/WellnessCheckIn.js';
 import { FocusSounds } from '../components/organisms/FocusSounds.js';
 import { QuickEntry } from '../components/organisms/QuickEntry.js';
@@ -35,12 +34,9 @@ import { useInitializeData } from '../hooks/useInitializeData.js';
 import { useMediaQuery } from '../hooks/useMediaQuery.js';
 import { NAV_COMPACT, NAV_COMPACT_QUERY } from '../styles/breakpoints.js';
 import { TopBarAction } from '../components/organisms/TopBarAction.js';
-import { goalCategoryOf } from '../utils/goalCategories.js';
 import { HabitsToday } from '../components/organisms/HabitsToday.js';
-import { plannerFacts, tasksByDay, parsePlannerOrder, type PlannerOrder } from '../utils/planner.js';
 import { showFlash } from '../services/flashNotice.js';
 import { useEncryptedSetting } from '../hooks/useEncryptedSetting.js';
-import { useFinance } from '../hooks/useFinance.js';
 import { useOpenInJournal } from '../hooks/useOpenInJournal.js';
 import { useDecryptedImage } from '../hooks/useDecryptedImage.js';
 import { useImagesReady } from '../hooks/useImagesReady.js';
@@ -50,9 +46,8 @@ import { TopicIcon } from '../components/molecules/IconPicker.js';
 import { NotificationBell, BellDot } from '../components/organisms/NotificationBell.js';
 import { ErrorBoundary } from '../components/atoms/ErrorBoundary.js';
 import { useSaveFields } from '../hooks/useSaveFields.js';
-import { useTodayDoses, DOSES_CHANGED } from '../hooks/useTodayDoses.js';
+import { DOSES_CHANGED } from '../hooks/useTodayDoses.js';
 import { QuickLog } from '../components/organisms/HealthQuickLog.js';
-import { occurrencesBetween, repeatRuleOf } from '../utils/recurrence.js';
 import { useEncryption } from '../contexts/EncryptionContext.js';
 import { useAuth } from '../contexts/AuthContext.js';
 import { useEntriesStore } from '../stores/entriesStore.js';
@@ -60,7 +55,6 @@ import { Shortcuts } from '../components/organisms/Shortcuts.js';
 import { useUIStore } from '../stores/uiStore.js';
 import { entries as entriesApi, topics as topicsApi, settings as settingsApi, doses as dosesApi } from '../services/api.js';
 import { dashboardStats, type StatsPeriod, type StatsDose } from '../utils/dashboardStats.js';
-import { FilterTabs } from '../components/molecules/FilterTabs.js';
 import { useTimeStore } from '../stores/timeStore.js';
 import { deleteEntryWithImages } from '../utils/entryActions.js';
 import { useNow } from '../hooks/useTimeTracking.js';
@@ -71,7 +65,6 @@ import {
 import { stripHtml, builtinEntryName } from '../utils/stripHtml.js';
 import { entryTitleText } from '../utils/entryTitle.js';
 import { toDateStr } from '../utils/dateUtils.js';
-import { addDays, billOccurrences, formatCents } from '../utils/finance.js';
 import { MENU_SLOTS, defaultShoppingListTitle, latestOpenList, menuDays } from '../utils/kitchen.js';
 import { getOrCreateTopic } from '../utils/getOrCreateJournalTopic.js';
 import { prioritiesTitle } from '../utils/entrySave.js';
@@ -84,14 +77,6 @@ import type { DecryptedPost } from '@shared/crypto/types';
 import type { ShoppingItem } from '../types/fields.js';
 import type { PriorityItem } from '../components/molecules/fields/PrioritiesFields.js';
 import { AutoTextarea } from '../components/molecules/fields/AutoTextarea.js';
-import { parseSavedViews, searchAndSort, type SavedPlanView, type PlanRow } from '../utils/planningView.js';
-import { taskTypeOf, taskTypeRank, taskTypeList } from '../utils/taskTypes.js';
-import {
-  isTodoList, checklistOf, checklistProgress, addChecklistItem, newTodoListFields, filterOfView, taskPassesFilter,
-  type ChecklistItem,
-} from '../utils/taskLists.js';
-import { PLAN_TAB_PATHS } from '../utils/planningView.js';
-import { MANTRA_TOPIC, MANTRA_ICON, isMantraTopic, dailyMantraIndex, stepIndex } from '../utils/mantras.js';
 import { topicEntries } from '../utils/topicIndex.js';
 
 /* The home dashboard (/dashboard — not the default page; the journal is home):
@@ -194,10 +179,21 @@ const BESIDE_PLAN: SectionKey[] = ['habits', 'progress', 'noDay'];
 const interleave = (a: SectionKey[], b: SectionKey[]) =>
   Array.from({ length: Math.max(a.length, b.length) }, (_, i) => [a[i], b[i]]).flat().filter((k): k is SectionKey => !!k);
 
+/** The default arrangement (the user's own, 2026-12-06): a two-thirds column of the wide cards
+    beside a one-third column of the small ones. In the page's order, which is the order on phones */
+const DEFAULT_WIDE: SectionKey[] = ['glance', 'wins', 'shopping', 'quote', 'recent', 'menu', 'stats'];
+const DEFAULT_NARROW: SectionKey[] = ['shortcuts', 'wellness', 'priorities', 'quickLog', 'habits', 'clocks', 'time'];
+/** A card's default width and first column: the narrow ones a third wide in the third column,
+    every other card two thirds wide from the first */
+const defaultPlace = (k: SectionKey): { w: 1 | 2; col: number } => (DEFAULT_NARROW.includes(k) ? { w: 1, col: 3 } : { w: 2, col: 1 });
+
 /** The cards that can be dragged, and where they start */
 const DEFAULT_LAYOUT: FullLayout = {
-  // One layout: every card — Today's Plan ('glance') too
-  top: [...FIRST_ROW, 'glance', ...BESIDE_PLAN, 'clocks', 'shortcuts', 'quote', 'menu', 'focus', ...interleave(DEFAULT_LEFT, DEFAULT_RIGHT), 'stats'],
+  // One layout: every card — Today's Plan ('glance') too. The cards that no longer show come last
+  top: [
+    'glance', 'shortcuts', 'wellness', 'priorities', 'quickLog', 'habits', 'wins', 'shopping', 'clocks', 'quote', 'recent', 'time', 'menu', 'stats',
+    'focus', ...BESIDE_PLAN.filter(k => k !== 'habits'), ...DEFAULT_LEFT, ...DEFAULT_RIGHT.filter(k => !DEFAULT_WIDE.includes(k) && !DEFAULT_NARROW.includes(k)),
+  ],
 };
 
 /** An older layout's column cards (or the default ones), in turn left / right: dealt three across */
@@ -226,50 +222,34 @@ function fullLayout(saved?: Layout): FullLayout {
   return out;
 }
 
-/** The cards' saved rows. With none saved: Today's Focus | Wellness Check-in | Quick log a third each;
-    then the agenda two thirds wide beside a column stacking Habits, Week at a glance and the tasks with
-    no day; then the rest three across. (Cards that aren't showing drop out, and their row closes up) */
-function savedGrid(grids: DashboardConfig['grids'], keys: SectionKey[]): unknown {
-  // An older layout's first area (`head`) comes first, then the rest (anything it doesn't hold is
-  // added at the end by gridFrom)
-  if (grids?.top || grids?.head) return [...(grids.head ?? []), ...(grids.top ?? [])];
-  const has = (k: SectionKey) => keys.includes(k);
-  const rows: GridRow[] = [
-    FIRST_ROW.filter(has).map(k => ({ w: 1, keys: [k] })),
-    [{ w: 2, keys: (['glance'] as SectionKey[]).filter(has) }, { w: 1, keys: BESIDE_PLAN.filter(has) }],
-  ];
-  const placed = new Set<SectionKey>([...FIRST_ROW, 'glance', ...BESIDE_PLAN]);
-  const rest = keys.filter(k => !placed.has(k));
-  // The wide strips (the clocks) a row of their own, the others three across
-  const wide = rest.filter(k => k === 'clocks');
-  for (const k of wide) rows.push([{ w: 3, keys: [k] }]);
-  const cards = rest.filter(k => k !== 'clocks');
-  for (let i = 0; i < cards.length; i += 3) rows.push(cards.slice(i, i + 3).map(k => ({ w: 1, keys: [k] })));
-  return rows;
+/** An older layout's saved rows: its first area (`head`), then the rest (anything they don't hold is
+    added at the end by gridFrom) */
+function savedGrid(grids: NonNullable<DashboardConfig['grids']>): unknown {
+  return [...(grids.head ?? []), ...(grids.top ?? [])];
 }
 
-/** The one masonry area: the cards' order and each one's width (a third, two thirds, full). An older
-    layout's rows give both the first time — row by row, its columns' cards taken in turn so the
-    packing keeps them roughly where they were */
-function masonryFrom(config: DashboardConfig, keys: SectionKey[]): { order: SectionKey[]; widths: Map<SectionKey, 1 | 2 | 3>; cols: Map<SectionKey, number> } {
-  const rows = gridFrom(savedGrid(config.grids, keys), keys, columnKeys(config.layout));
+/** The one masonry area: the cards' order, and each one's width (a third, two thirds, full) and
+    first column. Nothing saved = the default arrangement; an older layout's rows are read once */
+export function masonryFrom(config: DashboardConfig, keys: SectionKey[]): { order: SectionKey[]; widths: Map<SectionKey, 1 | 2 | 3>; cols: Map<SectionKey, number> } {
   const widths = new Map<SectionKey, 1 | 2 | 3>();
   const cols = new Map<SectionKey, number>();
-  for (const row of rows) {
-    let start = 1;
-    for (const cell of row) {
-      for (const k of cell.keys) { widths.set(k as SectionKey, cell.w as 1 | 2 | 3); cols.set(k as SectionKey, start); }
-      start += cell.w;
-    }
-  }
-  let order: SectionKey[];
+  // Every card starts from its default place…
+  for (const k of keys) { const d = defaultPlace(k); widths.set(k, d.w); cols.set(k, d.col); }
+  let order = keys;
   if (config.cardWidths) {
+    // …then takes the width and column it was dragged to
     for (const [k, w] of Object.entries(config.cardWidths)) if (w === 1 || w === 2 || w === 3) widths.set(k as SectionKey, w);
     for (const [k, c] of Object.entries(config.cardCols ?? {})) if (c === 1 || c === 2 || c === 3) cols.set(k as SectionKey, c);
-    order = keys;
-  } else {
+  } else if (config.grids?.top || config.grids?.head) {
+    // An older layout's rows, read once: row by row, its columns' cards taken in turn
+    const rows = gridFrom(savedGrid(config.grids), keys, columnKeys(config.layout));
     order = [];
     for (const row of rows) {
+      let start = 1;
+      for (const cell of row) {
+        for (const k of cell.keys) { widths.set(k as SectionKey, cell.w as 1 | 2 | 3); cols.set(k as SectionKey, start); }
+        start += cell.w;
+      }
       const depth = Math.max(...row.map(c => c.keys.length));
       for (let d = 0; d < depth; d++) for (const c of row) if (c.keys[d]) order.push(c.keys[d] as SectionKey);
     }
@@ -279,13 +259,59 @@ function masonryFrom(config: DashboardConfig, keys: SectionKey[]): { order: Sect
   return { order, widths, cols };
 }
 
+/** The arrangement as the widget area takes it. Worked out again only when the saved dashboard or
+    the cards showing change (the page redraws every minute, and on every save elsewhere) */
+let lastMasonry: { config: DashboardConfig; shown: string; masonry: Masonry } | null = null;
+function masonryOf(config: DashboardConfig, keys: SectionKey[]): Masonry {
+  const shown = keys.join(' ');
+  if (lastMasonry?.config === config && lastMasonry.shown === shown) return lastMasonry.masonry;
+  const from = masonryFrom(config, keys);
+  const masonry: Masonry = { order: from.order, widths: Object.fromEntries(from.widths), cols: Object.fromEntries(from.cols) };
+  lastMasonry = { config, shown, masonry };
+  return masonry;
+}
+
 const DEFAULT_CONFIG: DashboardConfig = { hidden: [], places: [] };
+
+/**
+ * The one-time changes an older saved dashboard still needs, made together (null when it needs
+ * none). Each is marked done in the setting, so it happens once:
+ * - `rowsLayoutSetup` (2026-12): Today's Focus, the wellness check-in, the Quick log and Habits
+ *   switched on and unfolded;
+ * - `agendaCardsSetup`: Priorities, Wins and the Shopping list switched back on (an earlier
+ *   version had switched them off);
+ * - `masonrySetup`: the saved arrangement gives way to the default one. The arrangement before
+ *   it is kept in `layoutBefore`.
+ */
+export function migratedDashboard(config: DashboardConfig): DashboardConfig | null {
+  if (config.rowsLayoutSetup && config.agendaCardsSetup && config.masonrySetup) return null;
+  const next = { ...config };
+  const showAgain = (keys: SectionKey[]) => { next.hidden = (next.hidden ?? []).filter(k => !keys.includes(k)); };
+  if (!next.rowsLayoutSetup) {
+    const lead: SectionKey[] = [...FIRST_ROW, 'habits', 'progress'];
+    showAgain(lead);
+    next.collapsed = (next.collapsed ?? []).filter(k => !lead.includes(k));
+    next.rowsLayoutSetup = true;
+    next.agendaCardsSetup = true;
+  }
+  if (!next.agendaCardsSetup) {
+    showAgain(['priorities', 'wins', 'comingUp', 'shopping']);
+    next.agendaCardsSetup = true;
+  }
+  if (!next.masonrySetup) {
+    next.layoutBefore ??= next.layout || next.grids ? { layout: next.layout, grids: next.grids } : undefined;
+    next.layout = undefined;
+    next.grids = undefined;
+    next.masonrySetup = true;
+  }
+  return next;
+}
 
 /* ── Layout ── */
 
 const Page = styled.div`
   /* Light: the widget cards' edge is the palette's border colour */
-  --edge-widget-light: #d6dfe8;
+  --edge-widget-light: var(--border-card);
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -510,45 +536,6 @@ const EntryGuide = styled.div`
   p { margin: 0; flex: 1; }
   button { flex: none; padding: 0; border: none; background: none; font-family: var(--font-sans); font-size: 14px; font-weight: 500; color: var(--color-accent-link); cursor: pointer; }
   button:hover { text-decoration: underline; }
-`;
-
-/* Next up and the daily quote: their words inside a widget card (the card is the panel) */
-const NextCard = styled.section`
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  font-family: var(--font-sans);
-  /* Its card title ("Next up · tomorrow") a little smaller than the other widgets' 22px
-     (the extra & out-ranks the card's own title rule) */
-  &&& > :first-child h2 { font-size: 19px; }
-  /* …and less room between it and the divider under it (the other cards have 22px) */
-  &&& > :first-child { padding-bottom: 12px; }
-`;
-
-const NextTitle = styled.h2`
-  margin: 6px 0 0; /* room above the appointment's name */
-  font-family: var(--font-display);
-  font-size: 30px;
-  font-weight: 300;
-  line-height: 1.2;
-  color: var(--text-primary);
-`;
-
-const NextList = styled.p`
-  margin: 9px 0 0; /* close under the title */
-  font-size: 15px;
-  font-style: italic;
-  line-height: 1.5;
-  color: var(--text-soft);
-`;
-
-const NextActions = styled.div`
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: auto;
-  padding-top: 40px; /* room above the buttons */
-  padding-bottom: 12px; /* and a little under them */
 `;
 
 /* The daily quote and the world clocks on one line straight on the page, no
@@ -999,9 +986,6 @@ const AddPlace = styled.form`
 
 /* ── Helpers ── */
 
-const NO_TASK_TYPES: string[] = [];
-const NO_PLANNER_ORDER: PlannerOrder = {};
-
 function escapeHtml(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
@@ -1013,13 +997,6 @@ function topicIdByName(topics: { id: number; name: string }[], ...names: string[
 function cfOf(e: DecryptedPost): Record<string, unknown> {
   return ((e.metadata as Record<string, unknown> | undefined)?._customFields as Record<string, unknown>) ?? {};
 }
-
-function time12(hhmm: string): string {
-  const [h, m] = hhmm.split(':').map(Number);
-  if (Number.isNaN(h)) return '';
-  return `${h % 12 || 12}:${String(m || 0).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`;
-}
-
 
 /* ── Sections ── */
 
@@ -1122,91 +1099,8 @@ function WorldClocks({ places, now, open, onToggle, strip }: { places: Place[]; 
 
 /* Next up: the next event or meeting (repeats included) — when it starts
    ("in 25 min", "Tomorrow", "Thu, Oct 29") with its time across, the title,
-   its kind and where, and an Open button. One still under way today shows as now. */
-function minutesOf(hhmm: string): number {
-  const [h, m] = hhmm.split(':').map(Number);
-  return (h || 0) * 60 + (m || 0);
-}
-
-function spanLabel(mins: number): string {
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
-  return h ? (m ? `${h} h ${m} min` : `${h} h`) : `${m} min`;
-}
 
 interface NextItem { id: number; day: string; time: string; allDay: boolean; title: string; detail: string }
-
-function NextUp({ now }: { now: Date }) {
-  const navigate = useNavigate();
-  const openInJournal = useOpenInJournal();
-  const entries = useEntriesStore(s => s.decryptedEntries);
-  const allTopics = useEntriesStore(s => s.allTopics);
-  const today = toDateStr(now);
-  const nowMin = now.getHours() * 60 + now.getMinutes();
-
-  const next = useMemo<NextItem | null>(() => {
-    const kinds = new Map<number, string>();
-    for (const t of allTopics) {
-      const n = t.name.toLowerCase();
-      if (n === 'event' || n === 'events') kinds.set(t.id, 'Event');
-      if (n === 'meeting' || n === 'meetings') kinds.set(t.id, 'Meeting');
-    }
-    const until = addDays(today, 90);
-    let best: (NextItem & { sort: string }) | null = null;
-    for (const e of entries) {
-      const tid = (e.metadata as Record<string, unknown>)?._taxonomyId as number | undefined;
-      const kind = tid !== undefined ? kinds.get(tid) : undefined;
-      if (!kind) continue;
-      const cf = cfOf(e);
-      const allDay = !!cf.allDay;
-      const time = allDay ? '' : String(cf.startTime ?? '');
-      const end = allDay ? '' : String(cf.endTime ?? '');
-      for (const day of occurrencesBetween(String(cf.startDate ?? ''), repeatRuleOf(cf), today, until, 3)) {
-        // Today: skip one that's over (past its end, or its start when it has no end)
-        if (day === today && time && minutesOf(end || time) < nowMin) continue;
-        const sort = `${day} ${time || '00:00'}`;
-        if (!best || sort < best.sort) {
-          const title = (builtinEntryName(cf) || stripHtml(e.content).trim()).slice(0, 80) || 'Untitled';
-          const where = [kind === 'Meeting' ? cf.meetingTopic : undefined, cf.location].find(v => typeof v === 'string' && v.trim()) as string | undefined;
-          best = { id: e.id, day, time, allDay, title, detail: where ? `${kind} · ${where}` : kind, sort };
-        }
-        break;
-      }
-    }
-    return best;
-  }, [entries, allTopics, today, nowMin]);
-
-  if (!next) return (
-    <NextCard aria-label="Next up">
-      <SectionHead><h2>Next up</h2></SectionHead>
-      <NextTitle>Nothing coming up</NextTitle>
-      <NextList>No events or meetings in the next three months.</NextList>
-      <NextActions><PillButton type="button" $variant="neutral" onClick={() => navigate('/calendar')}>Calendar</PillButton></NextActions>
-    </NextCard>
-  );
-
-  const tomorrow = addDays(today, 1);
-  let when: string;
-  if (next.day === today) {
-    const diff = next.time ? minutesOf(next.time) - nowMin : 0;
-    when = !next.time ? 'Next up · today' : diff <= 0 ? 'Now' : `Next up · in ${spanLabel(diff)}`;
-  } else if (next.day === tomorrow) {
-    when = 'Next up · tomorrow';
-  } else {
-    when = `Next up · ${new Date(`${next.day}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}`;
-  }
-  return (
-    <NextCard aria-label="Next up">
-      <SectionHead><h2>{when}</h2><span>{next.time ? time12(next.time) : 'All day'}</span></SectionHead>
-      <NextTitle>{next.title}</NextTitle>
-      <NextList>{next.detail}</NextList>
-      <NextActions>
-        <PillButton type="button" onClick={() => openInJournal(next.id)}>Open</PillButton>
-        <PillButton type="button" $variant="neutral" onClick={() => navigate('/calendar')}>Calendar</PillButton>
-      </NextActions>
-    </NextCard>
-  );
-}
 
 /* Log a symptom: the Health quick symptom form (symptom chips, severity,
    notes) as a flat section */
@@ -1304,18 +1198,6 @@ const CompactNum = styled(PNum)`
 `;
 const CompactText = styled(PText)`
   && { padding: 12px 0; font-size: 15px; }
-`;
-
-/* Under Priorities and Wins: these lists don't clear themselves at midnight
-   (a list can run across several days), so say how a fresh one is started */
-const NEW_LIST_NOTE = 'To start a new day or list, use the New list option at the top.';
-const ListNote = styled.p`
-  margin: 0;
-  padding: 18px 0 10px;
-  font-family: var(--font-sans);
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--text-muted);
 `;
 
 /** One priority's text: edited in place, saved on Enter or leaving the field;
@@ -1712,35 +1594,6 @@ const LabelPick = styled.label<{ $wrap?: boolean }>`
 /** The "start a new list" choice at the foot of a card's picker */
 const NEW_LIST = '__new';
 
-/* A task's title: opens it in the journal (or a todo list in this card) */
-const TaskTitle = styled.button<{ $done?: boolean }>`
-  && {
-    flex: 1;
-    min-width: 0;
-    padding: 0;
-    border: none;
-    background: none;
-    text-align: left;
-    font-family: var(--font-sans);
-    font-size: 16px;
-    font-weight: 400;
-    color: ${({ $done }) => ($done ? 'var(--text-muted)' : 'var(--text-secondary)')};
-    text-decoration: ${({ $done }) => ($done ? 'line-through' : 'none')};
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-  &&:hover { text-decoration: underline; }
-`;
-
-const TaskMeta = styled.span`
-  flex: none;
-  font-family: var(--font-sans);
-  font-size: 14px;
-  color: var(--text-muted);
-`;
-
 const MoreLink = styled.button`
   display: inline-flex;
   align-items: center;
@@ -1757,224 +1610,12 @@ const MoreLink = styled.button`
   &:hover { text-decoration: underline; }
 `;
 
-/** How many tasks the card lists before "N more in Planning" */
-const TASKS_SHOWN = 8;
-
-function shortDue(ymd: unknown): string {
-  if (typeof ymd !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return '';
-  return new Date(`${ymd}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-}
-
 /** A card's picker choice (which list, which view): shown at once, then saved — the card never
  *  waits on the dashboard setting's save, and a save that's turned away doesn't undo the pick */
 function useCardChoice(saved: string, save: (next: string) => void): [string, (next: string) => void] {
   const [local, setLocal] = useState(saved);
   useEffect(() => { setLocal(saved); }, [saved]);
   return [local, next => { setLocal(next); save(next); }];
-}
-
-function Tasks({ show: savedShow, onShow: saveShow }: { show: string; onShow: (next: string) => void }) {
-  const [show, onShow] = useCardChoice(savedShow, saveShow);
-  const navigate = useNavigate();
-  const openInJournal = useOpenInJournal();
-  const entries = useEntriesStore(s => s.decryptedEntries);
-  const allTopics = useEntriesStore(s => s.allTopics);
-  const addDecryptedEntry = useEntriesStore(s => s.addDecryptedEntry);
-  const { encryptNewPost } = useEncryption();
-  const save = useSaveFields();
-  const { loadPrivateSettings } = usePrivateSettings();
-  const [savedTaskTypes] = useEncryptedSetting<string[]>('taskTypes', NO_TASK_TYPES);
-  const [plannerOrder] = useEncryptedSetting<PlannerOrder>('plannerOrder', NO_PLANNER_ORDER);
-  const [views, setViews] = useState<SavedPlanView[]>([]);
-  const [draft, setDraft] = useState('');
-  const [naming, setNaming] = useState(false);
-  const [newName, setNewName] = useState('');
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    loadPrivateSettings()
-      .then(map => setViews(parseSavedViews(map.planningViews).filter(v => v.tab === 'tasks' || v.tab === 'todos')))
-      .catch(() => {});
-  }, [loadPrivateSettings]);
-
-  const tid = topicIdByName(allTopics, 'task');
-  const tasks = useMemo(() => (tid === undefined ? [] : [...topicEntries(entries, tid)]
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())), [entries, tid]);
-  const milestoneGoal = useMemo(() => {
-    const mid = topicIdByName(allTopics, 'milestone');
-    return new Map(topicEntries(entries, mid)
-      .map(e => [e.id, (cfOf(e).parentGoalId as number) || null] as [number, number | null]));
-  }, [entries, allTopics]);
-  // A saved view's Category filter: a task takes its goal's category
-  const goalCategory = useMemo(() => {
-    const gid = topicIdByName(allTopics, 'goal');
-    return new Map(topicEntries(entries, gid)
-      .map(e => [e.id, goalCategoryOf(cfOf(e))] as [number, string]));
-  }, [entries, allTopics]);
-  const lists = tasks.filter(t => isTodoList(cfOf(t)));
-  const titleOf = (e: DecryptedPost) => entryTitleText(e.content) || builtinEntryName(cfOf(e)) || 'Untitled';
-
-  // What's chosen — a missing view or list falls back to open tasks
-  const view = show.startsWith('view:') ? views.find(v => v.id === show.slice(5)) : undefined;
-  const list = show.startsWith('list:') ? lists.find(l => String(l.id) === show.slice(5)) : undefined;
-  // 'today' = what the planner has on today (Planning → Planner), done ones included
-  const mode: 'open' | 'view' | 'list' | 'today' = list ? 'list' : view ? 'view' : show === 'today' ? 'today' : 'open';
-
-  const rows = useMemo(() => {
-    if (mode === 'list') return [];
-    const types = taskTypeList(Array.isArray(savedTaskTypes) ? savedTaskTypes : []);
-    const row = (e: DecryptedPost): PlanRow => {
-      const cf = cfOf(e);
-      const title = titleOf(e);
-      return { title, text: `${title} ${taskTypeOf(cf)}`, due: typeof cf.deadline === 'string' ? cf.deadline : '',
-        priority: (cf.priority as string) || 'none', typeRank: taskTypeRank(taskTypeOf(cf), types),
-        created: new Date(e.createdAt).getTime() };
-    };
-    if (mode === 'today') {
-      const day = toDateStr(new Date());
-      const facts = tasks.map(t => ({ ...plannerFacts(t.id, cfOf(t), new Date(t.createdAt).getTime()), entry: t }));
-      return (tasksByDay(facts, [day], day, parsePlannerOrder(plannerOrder)).get(day) ?? []).map(f => f.entry);
-    }
-    if (view) {
-      // Done ones only when the view asks for them
-      const passing = tasks.filter(t => taskPassesFilter(cfOf(t), filterOfView(view), milestoneGoal, goalCategory)
-        && (view.status === 'done' || !cfOf(t).isCompleted));
-      return searchAndSort(passing, row, view.query, view.sort);
-    }
-    return searchAndSort(tasks.filter(t => !cfOf(t).isCompleted), row, '', 'due');
-  }, [mode, view, tasks, milestoneGoal, goalCategory, savedTaskTypes, plannerOrder]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const items = list ? checklistOf(cfOf(list)) : [];
-  const writeItems = (next: ChecklistItem[]) => list && save(list, { ...cfOf(list), checklist: next });
-  const addItem = () => {
-    if (!list || !draft.trim()) return;
-    const next = addChecklistItem(items, draft, crypto.randomUUID());
-    setDraft('');
-    void writeItems(next);
-  };
-
-  // A new todo list, named in place — shown here straight away
-  const createList = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const name = newName.trim()
-      || `To-do list, ${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
-    setError('');
-    try {
-      const topicId = await getOrCreateTopic('Task', 'circle-check');
-      const content = `<p>${escapeHtml(name)}</p>`;
-      const metadata = { _taxonomyId: topicId, _customFields: newTodoListFields(name) };
-      const enc = await encryptNewPost(content, metadata);
-      const res = await entriesApi.create({ id: enc.id,
-        contentEncrypted: enc.contentEncrypted, contentIv: enc.contentIv,
-        metadataEncrypted: enc.metadataEncrypted, metadataIv: enc.metadataIv,
-        isEncrypted: true, taxonomyIds: [topicId],
-      });
-      addDecryptedEntry({ id: res.id as number, content, metadata, isEncrypted: true,
-        createdAt: new Date(res.createdAt as string), updatedAt: new Date((res.updatedAt || res.createdAt) as string) });
-      setNaming(false);
-      setNewName('');
-      onShow(`list:${res.id}`);
-    } catch (err) {
-      console.error('New todo list failed:', err);
-      setError('That list didn’t save. Try again.');
-    }
-  };
-
-  const toggleTask = (e: DecryptedPost) => {
-    const cf = cfOf(e);
-    void save(e, { ...cf, isCompleted: !cf.isCompleted, isInProgress: false, isInReview: false });
-  };
-  const pickValue = mode === 'list' ? `list:${list!.id}` : mode === 'view' ? `view:${view!.id}` : mode;
-  const pickLabel = mode === 'list' ? titleOf(list!) : mode === 'view' ? view!.name : mode === 'today' ? 'Today’s plan' : 'Open tasks';
-  const morePath = view ? PLAN_TAB_PATHS[view.tab] : mode === 'today' ? '/goals/planner' : '/goals/tasks';
-
-  return (
-    <section aria-label="Tasks">
-      <SectionHead>
-        <LabelPick>
-          <span>{naming ? 'New to-do list' : pickLabel}</span>
-          <Icon name="chevron-down" size={14} strokeWidth={2} aria-hidden="true" />
-          <select aria-label="What the Tasks card shows" value={naming ? NEW_LIST : pickValue}
-            onChange={e => {
-              const v = e.target.value;
-              setNewName(''); setDraft(''); setError('');
-              if (v === NEW_LIST) { setNaming(true); return; }
-              setNaming(false);
-              onShow(v);
-            }}>
-            <option value="open">Open tasks</option>
-            <option value="today">Today’s plan</option>
-            {views.length > 0 && (
-              <optgroup label="Saved views">
-                {views.map(v => <option key={v.id} value={`view:${v.id}`}>{v.name}</option>)}
-              </optgroup>
-            )}
-            {lists.length > 0 && (
-              <optgroup label="To-do lists">
-                {lists.map(l => <option key={l.id} value={`list:${l.id}`}>{titleOf(l)}</option>)}
-              </optgroup>
-            )}
-            <option value={NEW_LIST}>New to-do list…</option>
-          </select>
-        </LabelPick>
-        {naming ? <button type="button" onClick={() => { setNaming(false); setNewName(''); }}>Cancel</button>
-          : mode === 'list' && list ? <button type="button" onClick={() => openInJournal(list.id)}>Open list</button>
-          : mode === 'today' ? <button type="button" onClick={() => navigate(morePath)}>Open planner</button>
-          : <button type="button" onClick={() => navigate(morePath)}>{rows.length > TASKS_SHOWN ? `${rows.length - TASKS_SHOWN} more in Planning` : 'Planning'}</button>}
-      </SectionHead>
-
-      {naming && (
-        <AddItem onSubmit={e => void createList(e)}>
-          <Icon name="plus" size={18} strokeWidth={1.8} aria-hidden="true" />
-          <BareInput autoFocus value={newName} onChange={e => setNewName(e.target.value)} maxLength={120}
-            placeholder="Name the list, e.g. First week of October" aria-label="New to-do list name"
-            onKeyDown={e => { if (e.key === 'Escape') { setNaming(false); setNewName(''); } }} />
-        </AddItem>
-      )}
-      {error && <Muted role="alert" style={{ color: 'var(--color-danger)' }}>{error}</Muted>}
-
-      {!naming && mode === 'list' && list && (<>
-        {items.length === 0 && <Muted>Nothing on this list yet.</Muted>}
-        {items.map(i => (
-          <Row key={i.id}>
-            <Checkbox checked={i.done} aria-label={i.done ? `Mark "${i.text}" not done` : `Mark "${i.text}" done`}
-              onChange={() => void writeItems(items.map(x => (x.id === i.id ? { ...x, done: !x.done } : x)))} />
-            <PriorityText item={i} label="To-do"
-              onCommit={text => void writeItems(text ? items.map(x => (x.id === i.id ? { ...x, text } : x)) : items.filter(x => x.id !== i.id))} />
-            <PRemove type="button" aria-label={`Remove "${i.text}"`} title="Remove"
-              onClick={() => void writeItems(items.filter(x => x.id !== i.id))}>
-              <Icon name="x" size={14} strokeWidth={2} />
-            </PRemove>
-          </Row>
-        ))}
-        <AddItem onSubmit={e => { e.preventDefault(); addItem(); }}>
-          <Icon name="plus" size={18} strokeWidth={1.8} aria-hidden="true" />
-          <BareArea value={draft} placeholder="Add a to-do" aria-label={`Add a to-do to ${titleOf(list)}`}
-            onChange={e => setDraft(e.target.value)} onEnter={el => el.form?.requestSubmit()} />
-        </AddItem>
-      </>)}
-
-      {!naming && mode !== 'list' && (<>
-        {rows.length === 0 && <Muted>{mode === 'view' ? 'Nothing matches this view.' : mode === 'today' ? 'Nothing planned for today.' : 'No open tasks.'}</Muted>}
-        {rows.slice(0, TASKS_SHOWN).map(t => {
-          const cf = cfOf(t);
-          const progress = checklistProgress(cf);
-          const meta = progress ? `${progress.done} of ${progress.total}` : shortDue(cf.deadline);
-          return (
-            <Row key={t.id}>
-              <Checkbox checked={!!cf.isCompleted} aria-label={cf.isCompleted ? `Mark "${titleOf(t)}" not done` : `Mark "${titleOf(t)}" done`}
-                onChange={() => toggleTask(t)} />
-              <TaskTitle type="button" $done={!!cf.isCompleted}
-                onClick={() => (isTodoList(cf) ? onShow(`list:${t.id}`) : openInJournal(t.id))}>
-                {titleOf(t)}
-              </TaskTitle>
-              {meta && <TaskMeta>{meta}</TaskMeta>}
-            </Row>
-          );
-        })}
-      </>)}
-    </section>
-  );
 }
 
 const MealRow = styled(Row)`
@@ -2007,135 +1648,8 @@ function Menu() {
 /* Coming up: events, meetings and bills over the next two weeks (doses live
    in Next up and Medications, not here). The kind is a plain muted label — no
    colour, fill or outline. */
-type UpKind = 'event' | 'meeting' | 'bill' | 'task';
-const KindPill = styled.span`
-  flex: none;
-  padding: 3px 0 3px 10px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-muted);
-`;
-const KIND_LABEL: Record<UpKind, string> = { event: 'Event', meeting: 'Meeting', bill: 'Bill', task: 'Task' };
-/* Day at a glance's Coming up: a dot in the kind's colour before the title (the schedule's colours) */
-const KIND_DOT: Record<UpKind, string> = { event: 'var(--chart-violet)', meeting: 'var(--chart-blue)', bill: 'var(--chart-amber)', task: 'var(--chart-green)' };
-const UpCompact = styled.div`
-  display: flex;
-  align-items: flex-start;
-  gap: 14px;
-  padding: 14px 0;
-  & + & { border-top: 1px solid var(--border-subtle); }
-  font-family: var(--font-sans);
-  & > .when { width: 54px; flex: none; padding-top: 1px; font-size: 13px; color: var(--text-muted); }
-  /* The title over its time — no coloured mark */
-  & > .what { flex: 1; min-width: 0; display: block;
-    padding: 0; border: none; background: none; text-align: left; font: inherit; font-size: 15px; color: var(--text-secondary); cursor: pointer; }
-  & > .what small { display: block; margin-top: 4px; font-size: 13px; color: var(--text-muted); }
-  & > .what:hover { color: var(--text-primary); }
-`;
-
-const UpRow = styled(Row)`
-  align-items: flex-start;
-  padding: 14px 0;
-  & > .when { width: 130px; flex: none; padding-top: 2px; font-size: 14px; color: var(--text-muted); }
-  & > .what { flex: 1; min-width: 0; cursor: pointer; }
-  & > .what small { display: block; margin-top: 4px; font-size: 14px; color: var(--text-muted); }
-  @media (max-width: 480px) { & > .when { width: 86px; } }
-`;
-
-function whenLabel(day: string, time: string | undefined, today: string): string {
-  const t = time ? time12(time) : '';
-  if (day === today) return t || 'Today';
-  if (day === toDateStr(addDaysLocal(1))) return t ? `Tomorrow ${t}` : 'Tomorrow';
-  const d = new Date(day + 'T12:00:00');
-  const wd = d.toLocaleDateString('en-US', { weekday: 'short' });
-  return t ? `${wd} ${t}` : wd;
-}
 
 function addDaysLocal(n: number): Date { const d = new Date(); d.setDate(d.getDate() + n); return d; }
-
-/** `compact`: the Day at a glance look — from tomorrow (today is on the schedule), task deadlines too, a coloured dot per kind */
-function ComingUp({ financeOn, showBills, compact }: { financeOn: boolean; showBills: boolean; compact?: boolean }) {
-  const navigate = useNavigate();
-  const openInJournal = useOpenInJournal();
-  const entries = useEntriesStore(s => s.decryptedEntries);
-  const allTopics = useEntriesStore(s => s.allTopics);
-  // Bills: only with Finance on and not hidden in Theme and layout (then they aren't loaded either)
-  const withBills = financeOn && showBills;
-  const bills = useFinance('bills', { enabled: withBills });
-  const today = toDateStr(new Date());
-  const end = addDays(today, 14);
-  const from = compact ? addDays(today, 1) : today;
-
-  const items = useMemo(() => {
-    const eventIds = new Set(allTopics.filter(t => ['event', 'events'].includes(t.name.toLowerCase())).map(t => t.id));
-    const meetingIds = new Set(allTopics.filter(t => ['meeting', 'meetings'].includes(t.name.toLowerCase())).map(t => t.id));
-    const out: { key: string; day: string; time?: string; title: string; sub?: string; kind: UpKind; open: () => void }[] = [];
-    for (const e of entries) {
-      const tid = (e.metadata as Record<string, unknown>)?._taxonomyId as number | undefined;
-      const kind = tid !== undefined && eventIds.has(tid) ? 'event' : tid !== undefined && meetingIds.has(tid) ? 'meeting' : null;
-      if (!kind) continue;
-      const cf = cfOf(e);
-      // Each day it lands on in the next two weeks (just its start day unless it repeats)
-      const days = occurrencesBetween(String(cf.startDate ?? ''), repeatRuleOf(cf), from, end);
-      if (!days.length) continue;
-      const title = (builtinEntryName(cf) || stripHtml(e.content).trim()).slice(0, 80) || 'Untitled';
-      const sub = [cf.location, kind === 'meeting' ? cf.meetingTopic : undefined].filter(v => typeof v === 'string' && v.trim()).join(' · ');
-      for (const day of days) {
-        out.push({ key: `e${e.id}-${day}`, day, time: cf.allDay ? undefined : (cf.startTime as string | undefined) || undefined, title, sub: sub || undefined, kind, open: () => openInJournal(e.id) });
-      }
-    }
-    if (withBills) {
-      for (const { bill, date } of billOccurrences(bills.records, from, end)) {
-        out.push({ key: `b${bill.id}${date}`, day: date, title: bill.name, sub: `${formatCents(bill.amountCents)} due`, kind: 'bill', open: () => navigate('/finance') });
-      }
-    }
-    // Day at a glance also lists unfinished tasks' deadlines
-    if (compact) {
-      const taskIds = new Set(allTopics.filter(t => ['task', 'tasks'].includes(t.name.toLowerCase())).map(t => t.id));
-      for (const e of entries) {
-        if (!taskIds.has((e.metadata as Record<string, unknown>)?._taxonomyId as number)) continue;
-        const cf = cfOf(e);
-        const due = typeof cf.deadline === 'string' ? cf.deadline.slice(0, 10) : '';
-        if (!due || cf.isCompleted || due < from || due > end) continue;
-        out.push({ key: `t${e.id}`, day: due, title: (builtinEntryName(cf) || stripHtml(e.content).trim()).slice(0, 80) || 'Untitled', sub: 'Task deadline', kind: 'task', open: () => openInJournal(e.id) });
-      }
-    }
-    return out.sort((a, b) => a.day.localeCompare(b.day) || (a.time ?? '99').localeCompare(b.time ?? '99')).slice(0, 8);
-  }, [entries, allTopics, bills.records, withBills, from, end, compact, openInJournal, navigate]);
-
-  if (compact) return (
-    <section aria-label="Coming up">
-      <SectionHead><h2>Coming up</h2><button type="button" onClick={() => navigate('/calendar')}>Calendar</button></SectionHead>
-      {items.length === 0 ? <Muted>Nothing in the next two weeks.</Muted> : items.map(it => {
-        const d = new Date(`${it.day}T12:00:00`);
-        return (
-          <UpCompact key={it.key}>
-            <span className="when">{d.toLocaleDateString('en-US', { weekday: 'short' })} {d.getDate()}</span>
-            <button type="button" className="what" onClick={it.open}>
-              {it.title}
-              <small>{it.time ? time12(it.time) : it.sub ?? (it.kind === 'event' || it.kind === 'meeting' ? 'All day' : '')}</small>
-            </button>
-          </UpCompact>
-        );
-      })}
-    </section>
-  );
-
-  return (
-    <section aria-label="Coming up">
-      <SectionHead><h2>Coming up</h2><button type="button" onClick={() => navigate('/calendar')}>Calendar</button></SectionHead>
-      {items.length === 0 ? <Muted>Nothing in the next two weeks.</Muted> : items.map(it => (
-        <UpRow key={it.key}>
-          <span className="when">{whenLabel(it.day, it.time, today)}</span>
-          <span className="what" role="button" tabIndex={0} onClick={it.open} onKeyDown={e => { if (e.key === 'Enter') it.open(); }}>
-            {it.title}{it.sub && <small>{it.sub}</small>}
-          </span>
-          <KindPill>{KIND_LABEL[it.kind]}</KindPill>
-        </UpRow>
-      ))}
-    </section>
-  );
-}
 
 /* Recent entries: the last five Journal entries (topic Journal, or none) —
    the title, its date muted on the right, opening it in the journal; a
@@ -2157,121 +1671,13 @@ const RecentRow = styled(Row)`
 
 /* ── Mantra: one of your mantras a day, in turn ── */
 
-/* The mantra in the daily quote's voice: thin italic Work Sans; tap to edit */
-const MantraText = styled.button`
-  display: block;
-  width: 100%;
-  margin: 18px 0 0;
-  padding: 0;
-  border: none;
-  background: none;
-  text-align: left;
-  font-family: var(--font-display);
-  font-size: 22px;
-  font-weight: 300;
-  font-style: italic;
-  line-height: 1.35;
-  color: var(--text-primary);
-  white-space: pre-line;
-  cursor: pointer;
-  &:hover { text-decoration: underline; text-decoration-thickness: 1px; }
-  &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; border-radius: 4px; }
-  @media (max-width: 480px) { font-size: 19px; }
-`;
-
-/* ‹ › to look at the others (today's comes back tomorrow) */
-const MantraNav = styled.div`
-  display: flex;
-  gap: 8px;
-  margin-top: 16px;
-  button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border: 1px solid var(--border-card);
-    border-radius: 999px;
-    background: transparent;
-    color: var(--text-muted);
-    cursor: pointer;
-  }
-  button:hover { color: var(--text-primary); border-color: var(--control-border); }
-  button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-`;
-
-/** Saves a new mantra to the Mantra topic (made on first use) */
-function useAddMantra() {
-  const addDecryptedEntry = useEntriesStore(s => s.addDecryptedEntry);
-  const { encryptNewPost } = useEncryption();
-  return async (text: string) => {
-    const tid = await getOrCreateTopic(MANTRA_TOPIC, MANTRA_ICON);
-    const content = `<p>${escapeHtml(text)}</p>`;
-    const metadata = { _taxonomyId: tid };
-    const enc = await encryptNewPost(content, metadata);
-    const res = await entriesApi.create({ id: enc.id,
-      contentEncrypted: enc.contentEncrypted, contentIv: enc.contentIv,
-      metadataEncrypted: enc.metadataEncrypted, metadataIv: enc.metadataIv,
-      isEncrypted: true, taxonomyIds: [tid],
-    });
-    addDecryptedEntry({ id: res.id as number, content, metadata, isEncrypted: true,
-      createdAt: new Date(res.createdAt as string), updatedAt: new Date((res.updatedAt || res.createdAt) as string) });
-  };
-}
-
-function Mantra() {
-  const navigate = useNavigate();
-  const openInJournal = useOpenInJournal();
-  const entries = useEntriesStore(s => s.decryptedEntries);
-  const allTopics = useEntriesStore(s => s.allTopics);
-  const [step, setStep] = useState(0);
-  const addMantra = useAddMantra();
-
-  const topicId = allTopics.find(t => isMantraTopic(t.name))?.id;
-  // Oldest first, so the daily turn is stable as new ones are added
-  const mantras = useMemo(() => (topicId === undefined ? [] : topicEntries(entries, topicId)
-    .map(e => ({ id: e.id, text: stripHtml(e.content).trim() }))
-    .filter(m => m.text)
-    .sort((a, b) => a.id - b.id)), [entries, topicId]);
-  const shown = mantras[stepIndex(dailyMantraIndex(mantras.length), step, mantras.length)];
-
-  // One just written (in Write a mantra) shows: it's last in the list
-  const count = useRef(mantras.length);
-  useEffect(() => {
-    if (mantras.length > count.current) setStep(mantras.length - 1 - dailyMantraIndex(mantras.length));
-    count.current = mantras.length;
-  }, [mantras.length]);
-
-  return (
-    <section aria-label="Mantra">
-      <SectionHead>
-        <h2>Mantra</h2>
-        {topicId !== undefined && <button type="button" onClick={() => navigate(`/topics/${topicId}`)}>All mantras</button>}
-      </SectionHead>
-      {shown ? (<>
-        <MantraText type="button" title="Edit this mantra" onClick={() => openInJournal(shown.id)}>{shown.text}</MantraText>
-        {mantras.length > 1 && (
-          <MantraNav>
-            <button type="button" aria-label="Previous mantra" onClick={() => setStep(s => s - 1)}>
-              <Icon name="chevron-left" size={16} strokeWidth={2} />
-            </button>
-            <button type="button" aria-label="Next mantra" onClick={() => setStep(s => s + 1)}>
-              <Icon name="chevron-right" size={16} strokeWidth={2} />
-            </button>
-          </MantraNav>
-        )}
-      </>) : <Muted>No mantras yet. Write your first one below.</Muted>}
-      <CardAdd label="Write a mantra" failed="That mantra didn’t save. Try again." run={addMantra} gap={20} />
-    </section>
-  );
-}
-
 /** An entry's own photo, small, at the row's right (the encrypted thumbnail, opened like a board card's) */
 function RecentThumb({ image }: { image: NonNullable<ReturnType<typeof entryImageRef>> }) {
   const { url } = useDecryptedImage(image.key, image.iv, image.mimeType);
   return url ? <img src={url} alt="" style={{ objectPosition: focusPosition(image) }} /> : null;
 }
+
+const RECENT_SHOWN = 5;
 
 /** "10:24 AM" today, "Yesterday", else "Dec 3" */
 function recentWhen(at: Date, today: string): string {
@@ -2294,14 +1700,20 @@ function RecentEntries() {
 
   const recent = useMemo(() => {
     const topics = new Map(allTopics.map(t => [t.id, t]));
-    return entries
-      .filter(e => {
-        const meta = (e.metadata as Record<string, unknown> | undefined) ?? {};
-        return !meta._widgetType && !meta._doseLink;
-      })
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-      .slice(0, 5)
-      .map(e => {
+    // One pass keeping the newest five (never a sort of the whole journal on every save)
+    const newest: { e: typeof entries[number]; at: number }[] = [];
+    for (const e of entries) {
+      const meta = (e.metadata as Record<string, unknown> | undefined) ?? {};
+      // Not the app's own records: check-ins and saved chats, rows made by ticking a dose or a session
+      if (meta._widgetType || meta._doseLink || meta._routineLink) continue;
+      const at = new Date(e.createdAt).getTime();
+      if (newest.length === RECENT_SHOWN && at <= newest[RECENT_SHOWN - 1].at) continue;
+      newest.push({ e, at });
+      newest.sort((a, b) => b.at - a.at);
+      if (newest.length > RECENT_SHOWN) newest.pop();
+    }
+    return newest
+      .map(({ e }) => {
         const meta = (e.metadata as Record<string, unknown> | undefined) ?? {};
         const topic = topics.get(meta._taxonomyId as number);
         return { e, topic: topic?.name ?? 'Journal', icon: topic?.icon ?? null, image: entryImageRef(meta) };
@@ -2422,11 +1834,11 @@ const StatFig = styled.div`
   span { font-family: var(--font-sans); font-size: 15px; color: var(--text-muted); }
   @media (max-width: 480px) { b { font-size: 32px; } span { font-size: 14px; } }
   /* Light: grey, so the figures sit quietly (not near-black), the labels a step lighter */
-  html[data-theme='light'] & b { color: #7e8b9a; }
-  html[data-theme='light'] & span { color: #a4afbc; }
+  html[data-theme='light'] & b { color: var(--text-hint); }
+  html[data-theme='light'] & span { color: var(--text-faint); }
   /* Dark: grey too, so the figures sit quietly */
-  html[data-theme='dark'] & b { color: #a0a8b2; }
-  html[data-theme='dark'] & span { color: #89939f; }
+  html[data-theme='dark'] & b { color: var(--text-soft); }
+  html[data-theme='dark'] & span { color: var(--text-hint); }
 `;
 
 const STAT_PERIODS: { value: StatsPeriod; label: string }[] = [
@@ -2770,11 +2182,10 @@ const SHOP_ROWS = 8;
 /** `compact`: the Day at a glance look — the items as a numbered checklist like Priorities */
 export function Shopping({ show: savedShow, onShow: saveShow, compact }: { show: string; onShow: (next: string) => void; compact?: boolean }) {
   const [show, onShow] = useCardChoice(savedShow, saveShow);
-  const openInJournal = useOpenInJournal();
   const entries = useEntriesStore(s => s.decryptedEntries);
   const allTopics = useEntriesStore(s => s.allTopics);
   const addDecryptedEntry = useEntriesStore(s => s.addDecryptedEntry);
-  const { encryptPost, encryptNewPost } = useEncryption();
+  const { encryptNewPost } = useEncryption();
   const save = useSaveFields();
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
@@ -3006,11 +2417,9 @@ export function DashboardView() {
   };
   const [placeQuery, setPlaceQuery] = useState('');
   const [placeError, setPlaceError] = useState('');
-  const [homeWeather, setHomeWeather] = useState<CurrentWeather | null>(null);
   const [now, setNow] = useState(() => new Date());
   useEffect(() => { const id = setInterval(() => setNow(new Date()), 30_000); return () => clearInterval(id); }, []);
   const medsOn = ff.medicationEnabled !== false;
-  const doses = useTodayDoses(isReady && medsOn);
 
   /* ── Onboarding: the welcome tour on a new account's first visit, then the
      Getting started checklist (utils/onboarding; the encrypted `onboarding` setting) ── */
@@ -3056,49 +2465,14 @@ export function DashboardView() {
   };
 
   const places = config.places ?? NO_PLACES;
-  const home = places[0];
-  useEffect(() => {
-    if (!home) { setHomeWeather(null); return; }
-    let live = true;
-    currentWeather(home).then(w => { if (live) setHomeWeather(w); }).catch(() => {});
-    return () => { live = false; };
-  }, [home]);
 
 
-  // Priorities, Wins, Coming up and the Shopping list are cards again (Your Agenda's right column
-  // and the widgets): an earlier version switched them off, so they're switched back on once
+  // An older saved dashboard is brought up to date once (see migratedDashboard)
   useEffect(() => {
-    if (!configLoaded || !config.rowsLayoutSetup || config.agendaCardsSetup) return;
-    const back: SectionKey[] = ['priorities', 'wins', 'comingUp', 'shopping'];
-    const hidden = (config.hidden ?? []).filter(k => !back.includes(k));
-    void saveConfig({ ...config, hidden, agendaCardsSetup: true }).catch(() => {});
-  }, [configLoaded, config.agendaCardsSetup]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // The 2026-12 layout: Priorities | Wellness check-in | Quick log in a row over Your Agenda, Habits and
-  // Progress beside its schedule. Put in place once (those cards switched on and unfolded); the
-  // arrangement before it is kept in the setting, and cards drag wherever they're wanted afterwards
-  useEffect(() => {
-    if (!configLoaded || config.rowsLayoutSetup) return;
-    const lead: SectionKey[] = [...FIRST_ROW, 'habits', 'progress'];
-    void saveConfig({
-      ...config,
-      hidden: (config.hidden ?? []).filter(k => !lead.includes(k)),
-      collapsed: (config.collapsed ?? []).filter(k => !lead.includes(k)),
-      layoutBefore: config.layout || config.grids ? { layout: config.layout, grids: config.grids } : undefined,
-      layout: undefined, grids: undefined, rowsLayoutSetup: true, agendaCardsSetup: true,
-    }).catch(() => {});
-  }, [configLoaded, config.rowsLayoutSetup]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // The masonry layout: once, the saved arrangement gives way to the default columns (the one before
-  // it is kept in `layoutBefore` when none is there yet)
-  useEffect(() => {
-    if (!configLoaded || !config.rowsLayoutSetup || config.masonrySetup) return;
-    void saveConfig({
-      ...config,
-      layoutBefore: config.layoutBefore ?? (config.layout || config.grids ? { layout: config.layout, grids: config.grids } : undefined),
-      layout: undefined, grids: undefined, masonrySetup: true,
-    }).catch(() => {});
-  }, [configLoaded, config.rowsLayoutSetup, config.masonrySetup]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!configLoaded) return;
+    const next = migratedDashboard(config);
+    if (next) void saveConfig(next).catch(err => console.warn('Couldn’t bring the saved dashboard up to date:', err instanceof Error ? err.message : err));
+  }, [configLoaded, config.rowsLayoutSetup, config.agendaCardsSetup, config.masonrySetup]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A passkey is offered only where this browser can open the journal with one.
   // Every hook sits above the early return below: these two once came after
@@ -3159,7 +2533,6 @@ export function DashboardView() {
     }
     else if (key === 'recovery' && !(onboardingState.ticked ?? []).includes('recovery')) markOnboarding({ ticked: toggleTicked(onboardingState, 'recovery') });
   };
-  const hd = homeWeather ? describeWeather(homeWeather.code, homeWeather.isDay) : null;
   const financeOn = ff.financeEnabled === true;
   // "Good evening, Alex" — the display name, else the username
   const helloName = displayName.trim() || user?.username?.trim() || '';
@@ -3233,7 +2606,7 @@ export function DashboardView() {
     // The wellness check-in sits full width above Day at a glance, not in the columns
     // One row — Water, Sleep, Mood, each opening its choices across the row — over Your day's bar
     // (the four-cell check-in is the Health dashboard's and the journal's)
-    wellness: { label: 'wellness check-in', on: shown('wellness'), node: <WellnessCheckIn title="Wellness Check-in" strip titled summary /> },
+    wellness: { label: 'wellness check-in', on: shown('wellness'), node: <WellnessCheckIn title="Wellness Check-in" variant="summary" /> },
     // Next up, Wins and Tasks are no longer cards on the home dashboard (Wins lives in Day at a glance)
     nextUp: { label: 'next up', on: false, node: null },
     // Priorities and Wins: Your Agenda's right column to start (compact there), or anywhere
@@ -3245,8 +2618,7 @@ export function DashboardView() {
     // The agenda (Today's Plan): a card among the others, in its own panel — always on
     glance: {
       label: 'today’s plan', on: true,
-      node: <DayGlance financeOn={financeOn} medsOn={medsOn} exerciseOn={ff.exerciseEnabled !== false}
-        weather={homeWeather && hd ? `${homeWeather.tempF}° and ${hd.label.toLowerCase()}${home ? ` in ${home.name}` : ''}` : undefined} />,
+      node: <DayGlance financeOn={financeOn} medsOn={medsOn} exerciseOn={ff.exerciseEnabled !== false} />,
     },
     stats: {
       label: 'stats', on: shown('stats'),
@@ -3267,7 +2639,7 @@ export function DashboardView() {
       // Meal | Exercise | Symptom (the Log a symptom card is its Symptom tab now)
       on: shown('quickLog'),
       // Meal | Exercise | Symptom here: no Medication tab (as-needed doses are taken from the agenda's Meds list)
-      node: <QuickLog bare symptom meal={ff.foodEnabled !== false} exercise={ff.exerciseEnabled !== false} medication={false} />,
+      node: <QuickLog variant="home" meal={ff.foodEnabled !== false} exercise={ff.exerciseEnabled !== false} medication={false} />,
     },
     recent: { label: 'recent entries', on: shown('recent'), node: <RecentEntries /> },
     time: { label: 'time tracked', on: shown('time'), node: <TimeTracked /> },
@@ -3289,8 +2661,7 @@ export function DashboardView() {
   const placed = fullLayout(config.layout);
   const shownCards = placed.top.filter(visible);
   // The one widget area: the cards showing, in order, each with its width and column
-  const from = masonryFrom(config, shownCards);
-  const masonry: Masonry = { order: from.order, widths: Object.fromEntries(from.widths), cols: Object.fromEntries(from.cols) };
+  const masonry = masonryOf(config, shownCards);
   /** A card was dropped somewhere or its width changed: saved as the cards' order, widths and columns
    *  (cards that aren't showing keep their places at the end, and their own widths and columns) */
   const saveMasonry = (next: Masonry) => {
@@ -3298,11 +2669,11 @@ export function DashboardView() {
     void saveDash({ ...config, layout: { top }, cardWidths: { ...config.cardWidths, ...next.widths }, cardCols: { ...config.cardCols, ...next.cols } });
   };
   /** One card. `w`: its width (a third, two thirds, full) */
-  const card = (k: SectionKey, w = 3, fullRow = true, node?: ReactNode) => {
+  const card = (k: SectionKey, w = 3) => {
     const wd = widgets[k]!;
     // Your Agenda's own lists keep its look there: Priorities and Wins compact, no card of their own
     const narrow = w === 1;
-    const body = node ?? (narrow && k === 'priorities' ? <Priorities compact />
+    const body = (narrow && k === 'priorities' ? <Priorities compact />
       : narrow && k === 'wins' ? <Wins compact />
       // The clocks as a list of cities in a column (the strip is for a wide row)
       : k === 'clocks' && w === 1 ? <WorldClocks places={places} now={now} open={!!config.clocksExpanded} onToggle={() => void saveDash({ ...config, clocksExpanded: !config.clocksExpanded })} />
@@ -3325,7 +2696,7 @@ export function DashboardView() {
   };
 
   // Every card in the one widget area (masonry: no rows or sections)
-  const widgetColumns = <DashboardMasonry masonry={masonry} render={(k, w) => card(k as SectionKey, w, w === 3)}
+  const widgetColumns = <DashboardMasonry masonry={masonry} render={(k, w) => card(k as SectionKey, w)}
     label={k => widgets[k as SectionKey]?.label ?? 'card'} onChange={saveMasonry} />;
 
 

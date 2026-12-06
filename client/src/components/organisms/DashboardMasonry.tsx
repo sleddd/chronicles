@@ -11,10 +11,13 @@ import { MASONRY_GAP, placeCard, resizeCard, type Masonry } from '../../utils/da
    phones) over small row units, each card in its own column (--col) and width (--w), spanning the
    units its measured height needs. With the dense flow a card sits at the first free place from the
    top of its column, so a column is a stack in the cards' order and no rows or sections form.
-   A card dragged by its grip (the card itself calls useSortable) goes wherever it is let go; an
-   edge dragged sideways changes its width. All the maths is in utils/dashboardMasonry (pure). */
+   A card dragged by its grip (the card itself calls useSortable) goes wherever it is let go and
+   takes the width of the space it lands in; an edge dragged sideways (or double-clicked) changes
+   its width. All the maths is in utils/dashboardMasonry (pure). */
 
 const MASONRY_ROW = 4;
+/** About where a card's grip is, in from its top-right corner (px) */
+const GRIP_INSET = 36;
 
 const Grid = styled.div`
   display: grid;
@@ -33,17 +36,22 @@ const Cell = styled.div`
   @media (max-width: 760px) { grid-column: 1 / -1; }
 `;
 
-/* A card's edge: drag it sideways to change the width. Nothing shows until the pointer is on it —
-   then the resize cursor and a faint accent line */
+/* A card's edge: drag it sideways to change the width, or double-click it for the next width
+   (a third → two thirds → full → a third). It fills most of the gap beside the card, so it is easy
+   to catch; a quiet line shows where it is while the pointer is anywhere on the card, and turns
+   accent on the edge itself */
 const Edge = styled.div`
   position: absolute;
   top: 0;
-  width: 12px;
+  width: 24px;
   cursor: col-resize;
   touch-action: none;
   z-index: 3;
-  &::after { content: ''; position: absolute; top: 12px; bottom: 12px; left: 5px; width: 2px; border-radius: 1px; background: transparent; transition: background 120ms; }
-  &:hover::after, &[data-active]::after, &:focus-visible::after { background: var(--color-accent-line, var(--color-accent)); }
+  /* At the page's edge it sits inside the card: narrower, clear of the card's own buttons */
+  &[data-inside] { width: 12px; }
+  &::after { content: ''; position: absolute; top: 12px; bottom: 12px; left: calc(50% - 1.5px); width: 3px; border-radius: 2px; background: transparent; transition: background 120ms; }
+  ${Cell}:hover > &::after { background: var(--border-strong); }
+  && { &:hover::after, &[data-active]::after, &:focus-visible::after { background: var(--color-accent-line, var(--color-accent)); } }
   &:focus-visible { outline: none; }
   @media (max-width: 760px) { display: none; }
 `;
@@ -116,6 +124,7 @@ function Item({ id, w, col, label, onResize, children }: { id: string; w: number
   };
   // Arrow keys: the right edge widens / narrows to the right, the left edge to the left
   const onKey = (side: Side) => (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter') { e.preventDefault(); nextWidth(); return; }
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     e.preventDefault();
     const d = e.key === 'ArrowRight' ? 1 : -1;
@@ -127,13 +136,21 @@ function Item({ id, w, col, label, onResize, children }: { id: string; w: number
       if (first !== col) onResize(id, end - first + 1, first);
     }
   };
-  const edge = (side: Side) => (
-    <Edge role="separator" aria-orientation="vertical" tabIndex={0} aria-valuemin={1} aria-valuemax={3} aria-valuenow={w}
-      // In the gap beside the card; just inside it where the page's edge is (the third column's right, the first column's left)
-      style={{ bottom: MASONRY_GAP, ...(side === 'left' ? { left: col === 1 ? 0 : -22 } : { right: end >= 3 ? 0 : -22 }) }}
-      aria-label={`Width of ${label}: ${w} of 3, from its ${side} edge. Arrow keys change it`} data-active={preview ? '' : undefined}
-      onPointerDown={onDown(side)} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={stop} onLostPointerCapture={stop} onKeyDown={onKey(side)} />
-  );
+  // Double-click (or Enter): the next width — a third, two thirds, full, then a third again —
+  // moved left when it would otherwise run past the third column
+  const nextWidth = () => { const n = (w % 3) + 1; onResize(id, n, Math.min(col, 4 - n)); };
+  const edge = (side: Side) => {
+    // In the gap beside the card; just inside it where the page's edge is (the third column's right, the first column's left)
+    const inside = side === 'left' ? col === 1 : end >= 3;
+    return (
+      <Edge role="separator" aria-orientation="vertical" tabIndex={0} aria-valuemin={1} aria-valuemax={3} aria-valuenow={w}
+        data-inside={inside ? '' : undefined} style={{ bottom: MASONRY_GAP, [side]: inside ? 0 : -28 }}
+        title="Drag to change the width. Double-click for the next width"
+        aria-label={`Width of ${label}: ${w} of 3, from its ${side} edge. Arrow keys change it, Enter gives the next width`} data-active={preview ? '' : undefined}
+        onPointerDown={onDown(side)} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={stop} onLostPointerCapture={stop}
+        onDoubleClick={nextWidth} onKeyDown={onKey(side)} />
+    );
+  };
   return (
     <Cell ref={boxRef} style={{ gridRowEnd: `span ${span}`, '--col': col, '--w': w } as CSSProperties} data-card-key={id}>
       <div ref={innerRef}>{children}</div>
@@ -172,18 +189,22 @@ export function DashboardMasonry({ masonry, render, label, onChange }: {
   const onDragEnd = ({ active }: DragEndEvent) => {
     const grid = gridRef.current;
     const key = String(active.id);
-    // Where the dragged card itself ended up (its own box, moved) — never where the pointer is:
-    // the grip is at a card's right, so a wide card could not reach the first column
+    // Where the pointer let go, read from the dragged card's own box as moved (which follows the
+    // page's scrolling): the grip is near the card's top-right corner
     const moved = active.rect.current.translated;
     if (!grid || !moved) return;
+    const pointer = { x: moved.left + moved.width - GRIP_INSET, y: moved.top + GRIP_INSET };
     const g = grid.getBoundingClientRect();
     const rects = new Map<string, { top: number; height: number }>();
     for (const el of grid.querySelectorAll<HTMLElement>(':scope > [data-card-key]')) {
       const r = el.getBoundingClientRect();
       rects.set(el.dataset.cardKey!, { top: r.top, height: r.height });
     }
-    const next = placeCard(masonry, key, { left: moved.left, top: moved.top },
-      { left: g.left, width: g.width, gap: parseFloat(getComputedStyle(grid).columnGap) || 0 }, rects);
+    const style = getComputedStyle(grid);
+    // Phones draw every card in one column: the drop is then among all of them, columns untouched
+    const stacked = style.gridTemplateColumns.trim().split(/\s+/).length === 1;
+    const next = placeCard(masonry, key, pointer,
+      { left: g.left, width: g.width, gap: parseFloat(style.columnGap) || 0 }, rects, stacked);
     if (next) onChange(next);
   };
   return (

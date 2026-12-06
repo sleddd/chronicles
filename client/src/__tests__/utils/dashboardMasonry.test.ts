@@ -14,22 +14,37 @@ const rects = new Map([
 ]);
 
 describe('the dashboard masonry', () => {
-  it('puts a dropped card in the column its own left edge is nearest', () => {
-    const next = placeCard(m, 'a', { left: 700, top: 0 }, GRID, rects)!;
-    expect(next.cols.a).toBe(3);
-    // Let go level with the top of the third column: above the card there
-    expect(next.order.indexOf('a')).toBeLessThan(next.order.indexOf('c'));
+  it('a card let go on a one-column card becomes one column there, above or below it', () => {
+    // "plan" (two thirds) onto the upper half of "c" (the third column)
+    const above = placeCard(m, 'plan', { x: 800, y: 50 }, GRID, rects)!;
+    expect([above.widths.plan, above.cols.plan]).toEqual([1, 3]);
+    expect(above.order.indexOf('plan')).toBeLessThan(above.order.indexOf('c'));
+    // …and onto its lower half: under it, above the next card in that column
+    const below = placeCard(m, 'plan', { x: 800, y: 300 }, GRID, rects)!;
+    expect(below.order).toEqual(['a', 'b', 'c', 'plan', 'h']);
   });
 
-  it('puts it at the foot of a column when let go under its cards', () => {
-    const next = placeCard(m, 'b', { left: 690, top: 900 }, GRID, rects)!;
-    expect(next.cols.b).toBe(3);
-    expect(next.order).toEqual(['a', 'c', 'plan', 'h', 'b']);
+  it('a card let go on the middle of a two-column card becomes two columns', () => {
+    const next = placeCard(m, 'c', { x: 330, y: 300 }, GRID, rects)!;
+    expect([next.widths.c, next.cols.c]).toEqual([2, 1]);
+    expect(next.order.indexOf('c')).toBeLessThan(next.order.indexOf('plan'));
   });
 
-  it('lets a wide card reach the first column, and keeps it inside the three columns', () => {
-    expect(placeCard(m, 'plan', { left: 10, top: 0 }, GRID, rects)!.cols.plan).toBe(1);
-    expect(placeCard(m, 'plan', { left: 900, top: 0 }, GRID, rects)!.cols.plan).toBe(2);
+  it('let go at the far side of a two-column card, it is a third there, leaving room beside it', () => {
+    const right = placeCard(m, 'c', { x: 640, y: 300 }, GRID, rects)!;
+    expect([right.widths.c, right.cols.c]).toEqual([1, 2]);
+    const left = placeCard(m, 'c', { x: 20, y: 300 }, GRID, rects)!;
+    expect([left.widths.c, left.cols.c]).toEqual([1, 1]);
+  });
+
+  it('let go on free space, it is as wide as the space', () => {
+    // Under "b" (132px tall) in the second column, level with "a" and "c": one column free
+    const one = placeCard(m, 'h', { x: 500, y: 180 }, GRID, rects)!;
+    expect([one.widths.h, one.cols.h]).toEqual([1, 2]);
+    // Under the two-thirds card at the foot of the page: as wide as the card above it
+    const two = placeCard(m, 'h', { x: 100, y: 900 }, GRID, rects)!;
+    expect([two.widths.h, two.cols.h]).toEqual([2, 1]);
+    expect(two.order[two.order.length - 1]).toBe('h');
   });
 
   it('changes a width from either edge and keeps the card inside the columns', () => {
@@ -42,9 +57,20 @@ describe('the dashboard masonry', () => {
   });
 
   it('ignores a card it does not hold and tidies odd saved values', () => {
-    expect(placeCard(m, 'nope', { left: 0, top: 0 }, GRID, rects)).toBeNull();
+    expect(placeCard(m, 'nope', { x: 0, y: 0 }, GRID, rects)).toBeNull();
     const t = tidyMasonry({ order: ['a'], widths: { a: 9 }, cols: { a: 7 } });
     expect(t.widths.a).toBe(1);
     expect(t.cols.a).toBe(3);
+  });
+
+  it('on phones (one column) places a card among all the cards and keeps its column', () => {
+    const stackedRects = new Map([
+      ['a', { top: 0, height: 100 }], ['b', { top: 132, height: 100 }], ['c', { top: 264, height: 100 }],
+      ['plan', { top: 396, height: 100 }], ['h', { top: 528, height: 100 }],
+    ]);
+    // "a" (first column) let go just above "c" (third column)
+    const next = placeCard(m, 'a', { x: 0, y: 300 }, GRID, stackedRects, true)!;
+    expect(next.order).toEqual(['b', 'a', 'c', 'plan', 'h']);
+    expect(next.cols.a).toBe(1);
   });
 });

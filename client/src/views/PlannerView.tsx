@@ -120,7 +120,7 @@ export function PlannerView() {
   const lanes: PlannerLane[] = baseLanes.map(l => ({
     ...l,
     // The day view also lists the habits due that day, to tick off with the tasks
-    extra: mode === 'day' ? <HabitsToday day={l.day} plain /> : undefined,
+    extra: mode === 'day' ? <HabitsToday day={l.day} variant="plain" /> : undefined,
   }));
 
   // Month: each day's tasks in the day's order, then its events (all-day first, then by time)

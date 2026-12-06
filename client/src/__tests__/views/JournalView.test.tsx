@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { handOverQuickDraft } from '@/services/quickDraftHandoff';
 import { screen, fireEvent, waitFor } from '@testing-library/react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { JournalView } from '@/views/JournalView';
@@ -149,8 +150,8 @@ vi.mock('@/components/organisms/EntryList', () => ({
 vi.mock('@/components/organisms/EntryForm', () => ({
   FIELDS_ROW_MAX: '896px',
   TASK_ROW_MAX: '816px',
-  EntryForm: ({ onContentChange, onSave, onNew, onClose, onDelete, topicId }: any) => (
-    <div data-testid="entry-form" data-topic={String(topicId)}>
+  EntryForm: ({ onContentChange, onSave, onNew, onClose, onDelete, topicId, content }: any) => (
+    <div data-testid="entry-form" data-topic={String(topicId)} data-content={content}>
       {onDelete && <button onClick={onDelete}>delete</button>}
       {onClose && <button title="Close" onClick={onClose}>close</button>}
       <button onClick={onNew}>new</button>
@@ -387,6 +388,20 @@ describe('JournalView (new entry from a list page)', () => {
     vi.mocked(useLocation).mockReturnValue({ pathname: '/journal', state: { newEntryTopicId: 4, from: '/topics/4' }, key: 'n1' } as any);
     renderWithTheme(<JournalView />);
     expect(screen.getByTestId('entry-form')).toHaveAttribute('data-topic', '4');
+  });
+});
+
+describe('JournalView (opened from the Quick entry)', () => {
+  for (const topicId of [null, 4]) it(`keeps the text typed there (topic ${topicId})`, () => {
+    (useEncryption as any).mockReturnValue({
+      isUnlocked: true, unlock: vi.fn(), decryptPosts: vi.fn().mockResolvedValue([]), encryptPost: vi.fn(),
+    });
+    handOverQuickDraft({ topicId, fields: {}, content: '<p>Typed</p>' });
+    vi.mocked(useLocation).mockReturnValue({ pathname: '/journal', state: { quickDraft: true, from: '/dashboard' }, key: `q${topicId}` } as any);
+    renderWithTheme(<JournalView />);
+    const form = screen.getByTestId('entry-form');
+    expect(form).toHaveAttribute('data-topic', String(topicId));
+    expect(form).toHaveAttribute('data-content', '<p>Typed</p>');
   });
 });
 

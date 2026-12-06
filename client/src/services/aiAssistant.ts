@@ -421,10 +421,18 @@ export function isOpenAIReasoning(model: string): boolean {
   return (/^gpt-5/.test(m) && !m.includes('chat')) || /^o\d/.test(m);
 }
 
+/** How hard an OpenAI reasoning model thinks about a JSON answer: an estimate is a simple task
+ *  (low); a planning or insights answer — the ones given their own room — gets medium.
+ *  Undefined for everything else (the model's own default). */
+function openAIEffort(model: string, opts: CompleteOptions): 'low' | 'medium' | undefined {
+  if (opts.mode !== 'json' || !isOpenAIReasoning(model)) return undefined;
+  return opts.maxTokens === undefined ? 'low' : 'medium';
+}
+
 // No token limit is sent to OpenAI: without one a model may write up to its own
 // maximum, which is the most room there is (`opts.maxTokens` is for the others)
 async function completeOpenAI(cfg: AiConfig, system: string, turns: ChatTurn[], opts: CompleteOptions, userId: string): Promise<string> {
-  const res = await fetch('https://api.openai.com/v1/chat/completions', {
+  const send = (effort: 'low' | 'medium' | undefined) => fetch('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey.trim()}` },
     body: JSON.stringify({
@@ -434,14 +442,22 @@ async function completeOpenAI(cfg: AiConfig, system: string, turns: ChatTurn[], 
       safety_identifier: userId,
       ...(opts.mode === 'json' ? { response_format: { type: 'json_object' } } : {}),
       // Reasoning models (GPT-5, o-series) think at medium effort by default, which
-      // made a several-item meal estimate take a minute or more. An estimate is a
-      // simple task — low effort; a planning or insights answer (own room) gets medium
-      ...(opts.mode === 'json' && isOpenAIReasoning(cfg.model) ? { reasoning_effort: opts.maxTokens === undefined ? 'low' : 'medium' } : {}),
+      // made a several-item meal estimate take a minute or more
+      ...(effort ? { reasoning_effort: effort } : {}),
     }),
   });
+  const errorDetail = async (r: Response): Promise<string> => {
+    try { return ((await r.json()) as { error?: { message?: string } }).error?.message ?? ''; } catch { return ''; /* non-JSON body */ }
+  };
+  const effort = openAIEffort(cfg.model, opts);
+  let res = await send(effort);
+  let detail = res.ok ? '' : await errorDetail(res);
+  // A model that doesn't take this effort (or the setting at all): once more, at its own default
+  if (effort && res.status === 400 && /reasoning[_ ]effort/i.test(detail)) {
+    res = await send(undefined);
+    detail = res.ok ? '' : await errorDetail(res);
+  }
   if (!res.ok) {
-    let detail = '';
-    try { detail = ((await res.json()) as { error?: { message?: string } }).error?.message ?? ''; } catch { /* non-JSON body */ }
     if (res.status === 401) throw new Error('OpenAI rejected the API key');
     throw new Error(`OpenAI error ${res.status}${detail ? `: ${detail}` : ''}`);
   }

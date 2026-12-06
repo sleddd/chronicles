@@ -32,35 +32,67 @@ export function tidyMasonry(m: Masonry): Masonry {
 }
 
 /**
- * A card let go with its own top-left corner at `at` (page px). It goes to the column its left
- * edge is nearest and, among the cards sharing any of its columns, above the first whose top is at
- * or below its own (with a little slack) — else at the foot. `rects`: where each card is now.
- * Null when the card isn't one of them.
+ * A card let go with the pointer at `at` (page px): it takes the width of the space it is let go in.
+ * - On another card: that card's width and column, and it goes above it (the card's upper half) or
+ *   below it. On the outer quarter of a card wider than a column, it becomes one column wide at
+ *   that side instead — a third inside the two-thirds space, with room for another beside it.
+ * - On free space: the columns that are free there (as wide as the card above it in that column,
+ *   when there is one).
+ * `rects`: where each card is now. `stacked`: the cards are drawn in one column (phones), so the
+ * card keeps its own width and column and is placed among all of them. Null when the card isn't
+ * one of them.
  */
 export function placeCard(
   m: Masonry, key: string,
-  at: { left: number; top: number },
+  at: { x: number; y: number },
   grid: { left: number; width: number; gap: number },
   rects: Map<string, { top: number; height: number }>,
+  stacked = false,
 ): Masonry | null {
   if (!m.order.includes(key)) return null;
   const t = tidyMasonry(m);
-  const w = t.widths[key];
+  const others = t.order.filter(k => k !== key && rects.has(k));
   const unit = (grid.width - 2 * grid.gap) / 3;
-  const col = unit > 0
-    ? Math.max(1, Math.min(4 - w, Math.round((at.left - grid.left) / (unit + grid.gap)) + 1))
-    : t.cols[key];
+  const step = unit + grid.gap;
+  let w = t.widths[key];
+  let col = t.cols[key];
+  if (!stacked && unit > 0) {
+    // The column under the pointer (a gap counts with the column nearer to it)
+    const under = Math.max(1, Math.min(3, Math.floor((at.x - grid.left + grid.gap / 2) / step) + 1));
+    const covers = (k: string, c: number) => t.cols[k] <= c && c <= t.cols[k] + t.widths[k] - 1;
+    const levelWith = (k: string) => { const r = rects.get(k)!; return r.top <= at.y && at.y <= r.top + r.height; };
+    const target = others.find(k => covers(k, under) && levelWith(k));
+    if (target) {
+      const tc = t.cols[target], tw = t.widths[target];
+      const left = grid.left + (tc - 1) * step;
+      const part = (at.x - left) / (tw * unit + (tw - 1) * grid.gap);
+      if (tw > 1 && part < 0.25) { w = 1; col = tc; }
+      else if (tw > 1 && part > 0.75) { w = 1; col = tc + tw - 1; }
+      else { w = tw; col = tc; }
+    } else {
+      // Free space: the run of columns with no card level with the pointer
+      const free = (c: number) => !others.some(k => covers(k, c) && levelWith(k));
+      let first = under, last = under;
+      while (first > 1 && free(first - 1)) first--;
+      while (last < 3 && free(last + 1)) last++;
+      // Under a column's cards: as wide as the last card above, where that fits the free run
+      const above = others.filter(k => covers(k, under) && rects.get(k)!.top + rects.get(k)!.height < at.y)
+        .sort((a, b) => rects.get(b)!.top - rects.get(a)!.top)[0];
+      if (above && t.cols[above] >= first && t.cols[above] + t.widths[above] - 1 <= last) { w = t.widths[above]; col = t.cols[above]; }
+      else { w = last - first + 1; col = first; }
+    }
+  }
   const list = t.order.filter(k => k !== key);
+  // Above the first card sharing its columns whose middle is below the pointer — else at the foot
   const below = list.find(k => {
     const c = t.cols[k], cw = t.widths[k];
-    if (c + cw - 1 < col || c > col + w - 1) return false; // shares none of its columns
+    if (!stacked && (c + cw - 1 < col || c > col + w - 1)) return false; // shares none of its columns
     const r = rects.get(k);
-    if (!r) return false;
-    return at.top < r.top + Math.min(60, Math.max(0, r.height - MASONRY_GAP) / 2);
+    return !!r && at.y < r.top + r.height / 2;
   });
   if (below) list.splice(list.indexOf(below), 0, key);
   else list.push(key);
-  return { order: list, widths: t.widths, cols: { ...t.cols, [key]: col } };
+  return { order: list, widths: { ...t.widths, [key]: w }, cols: { ...t.cols, [key]: col } };
 }
 
 /** A card's width (and, from its left edge, its first column) changed */

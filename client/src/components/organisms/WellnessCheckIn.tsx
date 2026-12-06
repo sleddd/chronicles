@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import styled from 'styled-components';
 import { WellnessPanel, WATER_GOAL, SLEEP_GOAL, MOODS, type FlowIntensity } from '../molecules/WellnessPanel.js';
 import { MoodFace } from '../atoms/MoodFace.js';
@@ -34,24 +34,6 @@ function isTodaysCheckIn(meta: Record<string, unknown>, day: string): boolean {
  * (debounced 600ms, optimistic store updates), so values stay in sync both
  * ways.
  */
-/* The home dashboard's title row (the widget card styles its h2 and draws its fold arrow and grip) */
-const TitleRow = styled.div`
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--border-subtle);
-  h2 { margin: 0; }
-`;
-
-/* The titled card: the widget card's own padding is the room under it — Your day's bar (its last
-   row) adds none of its own */
-const Titled = styled.section`
-  /* …and less of the card's padding under it, too */
-  margin-bottom: -16px;
-  & [role='region'][aria-label='Your day'] > button:first-child { padding-bottom: 0; }
-`;
 
 /* The home dashboard's wellness card: one row of three — Water, Sleep, Mood — each an icon over its word
    (or what's logged), rules between. Tapping one opens it over the whole row with its choices (the
@@ -115,8 +97,9 @@ function Glass({ full }: { full: boolean }) {
 
 /** `titled` (home dashboard): a section with its title row, the strip flat under it — the widget card
  *  around it is the panel */
-/** `summary` (with `titled`, the home dashboard's card): one row — Water, Sleep, Mood, each stretching across it with its choices — over Your day's bar */
-export function WellnessCheckIn({ title, quad, bare, strip, foldable, titled, summary }: { title?: string; quad?: boolean; bare?: boolean; strip?: boolean; foldable?: boolean; titled?: boolean; summary?: boolean } = {}) {
+/** `summary`: the home dashboard's card — one row (Water, Sleep, Mood, Cycle), each stretching across it with
+ *  its choices, over the Daily questions. `panel`: the Health dashboard's — the four-cell strip in a foldable panel */
+export function WellnessCheckIn({ title, variant }: { title?: string; variant: 'summary' | 'panel' }) {
   const { encryptPost, encryptNewPost } = useEncryption();
   const decryptedEntries = useEntriesStore(s => s.decryptedEntries);
   const allTopics = useEntriesStore(s => s.allTopics);
@@ -126,6 +109,21 @@ export function WellnessCheckIn({ title, quad, bare, strip, foldable, titled, su
   const today = toDateStr(new Date());
   // Folded: which of the three is open (its choices under the row)
   const [picking, setPicking] = useState<'water' | 'sleep' | 'mood' | 'cycle' | null>(null);
+  // Keyboard focus follows it: into the choices when one opens, back to its item once a choice closes it
+  // (the item's button is replaced by its choices, so focus would otherwise be dropped)
+  const summaryRowRef = useRef<HTMLDivElement>(null);
+  const lastPickingRef = useRef<typeof picking>(null);
+  useEffect(() => {
+    const row = summaryRowRef.current;
+    if (!row) return;
+    if (picking) {
+      lastPickingRef.current = picking;
+      row.querySelector<HTMLElement>('.open button')?.focus();
+    } else if (lastPickingRef.current) {
+      row.querySelector<HTMLElement>(`[data-item="${lastPickingRef.current}"]`)?.focus();
+      lastPickingRef.current = null;
+    }
+  }, [picking]);
 
   // Derived from the store — reactive to journal edits
   const entry = useMemo(
@@ -303,164 +301,123 @@ export function WellnessCheckIn({ title, quad, bare, strip, foldable, titled, su
   };
 
   const nextPeriod = prediction
-    ? (strip
-      // The strip (both dashboards): short, beside the word Cycle
-      ? `Estimated: ${new Date(`${prediction.next}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}${prediction.next < today ? ' (late)' : ''}`
-      : `Next period est. ${new Date(`${prediction.next}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}${prediction.next < today ? ' (late)' : ''}`)
+    ? `Estimated: ${new Date(`${prediction.next}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}${prediction.next < today ? ' (late)' : ''}`
     : 'Log a period day to estimate the next';
 
   // Settings → Features → Cycle tracking: off hides the Cycle cell
   const cycleTracking = useUIStore(s => s.cycleTrackingEnabled);
-  const panel = (
-    <WellnessPanel
-      water={water} sleep={sleep} mood={mood} flow={flow}
-      onWater={setWater} onSleep={setSleep} onMood={setMood} onFlow={setFlow}
-      cycleNote={nextPeriod}
-      showCycle={cycleTracking}
-      compact={!quad && !strip}
-      strip={strip}
-      flat={strip && (foldable || titled)}
-      quad={!strip && quad && (bare || foldable || !title)}
-      row={!strip && !!title && !bare && !foldable}
-      smallFaces={bare}
-      footer={<DayInventory values={day} onChange={setDay} inside />}
-    />
-  );
-  // Titled (the home dashboard's widget card): its title row, then the strip
-  if (titled && summary) {
-    const goal = Math.max(WATER_GOAL, water);
-    const face = MOODS.find(m => m.value === mood);
-    const flowWord = flow ? flow[0].toUpperCase() + flow.slice(1) : '';
-    return (
-      <section aria-label={title ?? 'Wellness check-in'}>
-        <WidgetHead>
-          <div className="title">
-            <MaterialIcon $size={24} aria-hidden="true">favorite</MaterialIcon>
-            <h2>{title ?? 'Wellness check-in'}</h2>
-          </div>
-        </WidgetHead>
-        <Summary>
-          <div className="row" data-open={picking ? '' : undefined}>
-            {picking === 'water' ? (
-              <div className="open" role="group" aria-label="Glasses of water">
-                <div>
-                  {/* A glass counts up to it; the last one counted takes it back. Choosing closes it */}
-                  <div className="choices">
-                    {Array.from({ length: goal }, (_, i) => i + 1).map(n => (
-                      <button key={n} type="button" className="glass" aria-pressed={n <= water}
-                        aria-label={n === water ? `Take back glass ${n}` : `${n} glass${n === 1 ? '' : 'es'} of water`}
-                        onClick={() => { setWater(n === water ? n - 1 : n); setPicking(null); }}>
-                        <Glass full={n <= water} />
-                      </button>
-                    ))}
-                  </div>
-                  <p className="note">{water} of {WATER_GOAL} glasses</p>
-                </div>
-              </div>
-            ) : (
-              <button type="button" className="item" data-set={water > 0 ? '' : undefined} aria-expanded={false}
-                aria-label={`Water: ${water} of ${WATER_GOAL} glasses`} onClick={() => setPicking('water')}>
-                <span><Glass full={water > 0} /></span>{water > 0 ? `${water} of ${WATER_GOAL}` : 'Water'}
-              </button>
-            )}
-            {picking === 'sleep' ? (
-              <div className="open" role="group" aria-label="Hours of sleep">
-                <div>
-                  <div className="choices">
-                    {/* A moon an hour: tap one to count up to it, the last one counted to take it back */}
-                    {Array.from({ length: Math.max(SLEEP_MOONS, Math.ceil(sleep)) }, (_, i) => i + 1).map(h => (
-                      <button key={h} type="button" className="moon" aria-pressed={h <= sleep}
-                        aria-label={h === sleep ? `Take back hour ${h}` : `${h} hour${h === 1 ? '' : 's'} of sleep`} title={`${h} h`}
-                        onClick={() => { setSleep(h === sleep ? h - 1 : h); setPicking(null); }}>
-                        <MaterialIcon $size={20} aria-hidden="true">bedtime</MaterialIcon>
-                      </button>
-                    ))}
-                  </div>
-                  <p className="note">{sleep} of {SLEEP_GOAL} hours</p>
-                </div>
-              </div>
-            ) : (
-              <button type="button" className="item" data-set={sleep > 0 ? '' : undefined} aria-expanded={false}
-                aria-label={sleep > 0 ? `Sleep: ${sleep} hours` : 'Sleep'} onClick={() => setPicking('sleep')}>
-                <MaterialIcon $size={22} aria-hidden="true">bed</MaterialIcon>{sleep > 0 ? `${sleep} h` : 'Sleep'}
-              </button>
-            )}
-            {picking === 'mood' ? (
-              <div className="open" role="group" aria-label="Mood">
-                <div>
-                  <div className="choices">
-                    {MOODS.map(m => (
-                      <button key={m.value} type="button" className="face" aria-pressed={mood === m.value} aria-label={m.label} title={m.label}
-                        onClick={() => { setMood(m.value); setPicking(null); }}>
-                        <MoodFace name={m.icon} />
-                      </button>
-                    ))}
-                  </div>
-                  <p className="note">{face ? face.label : 'How are you feeling?'}</p>
-                </div>
-              </div>
-            ) : (
-              <button type="button" className="item" data-set={face ? '' : undefined} aria-expanded={false}
-                aria-label={face ? `Mood: ${face.label}` : 'Mood'} onClick={() => setPicking('mood')}>
-                <span><MoodFace name={face?.icon ?? 'sentiment_satisfied'} /></span>{face ? face.label : 'Mood'}
-              </button>
-            )}
-            {/* Cycle (while cycle tracking is on in Settings → Features) */}
-            {cycleTracking && (picking === 'cycle' ? (
-              <div className="open" role="group" aria-label="Cycle">
-                <div>
-                  <div className="choices">
-                    {FLOW_CHOICES.map(f => {
-                      const on = flow === f.value || (f.value === 'light' && flow === 'spotting');
-                      return (
-                        <button key={f.value || 'none'} type="button" className="flow" aria-pressed={on} aria-label={`Cycle: ${f.label}`} title={f.label}
-                          onClick={() => { setFlow(f.value); setPicking(null); }}>
-                          {f.drops === 0
-                            ? <MaterialIcon $size={20} aria-hidden="true">format_color_reset</MaterialIcon>
-                            : Array.from({ length: f.drops }, (_, i) => <MaterialIcon key={i} $size={18} aria-hidden="true">water_drop</MaterialIcon>)}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <p className="note">{nextPeriod}</p>
-                </div>
-              </div>
-            ) : (
-              <button type="button" className="item" data-set={flow ? '' : undefined} aria-expanded={false}
-                aria-label={flow ? `Cycle: ${flowWord}` : 'Cycle'} onClick={() => setPicking('cycle')}>
-                <MaterialIcon $size={22} aria-hidden="true">water_drop</MaterialIcon>{flow ? flowWord : 'Cycle'}
-              </button>
-            ))}
-          </div>
-          {/* The day's questions stay under the row, in their own bar */}
-          <div className="day"><DayInventory values={day} onChange={setDay} inside accordion /></div>
-        </Summary>
-      </section>
-    );
-  }
-  if (titled) return (
-    <Titled aria-label={title ?? 'Wellness check-in'}>
-      <TitleRow><h2>{title ?? 'Wellness check-in'}</h2></TitleRow>
-      {panel}
-    </Titled>
-  );
-  // Foldable (the Health dashboard): the four squares in a panel with its title, folded by its chevron
-  if (foldable) return (
-    <DashPanel aria-label={title ?? 'Wellness check-in'}>
-      <DashPanelHead title={title ?? 'Wellness check-in'} />
-      {panel}
+  const heading = title ?? 'Wellness check-in';
+
+  // The Health dashboard: the strip in a panel with its title, folded by its chevron
+  if (variant === 'panel') return (
+    <DashPanel aria-label={heading}>
+      <DashPanelHead title={heading} />
+      <WellnessPanel
+        water={water} sleep={sleep} mood={mood} flow={flow}
+        onWater={setWater} onSleep={setSleep} onMood={setMood} onFlow={setFlow}
+        cycleNote={nextPeriod}
+        showCycle={cycleTracking}
+        strip flat
+        footer={<DayInventory values={day} onChange={setDay} inside />}
+      />
     </DashPanel>
   );
-  // Bare (home dashboard): no panel or heading; a grid so the card stretches
-  // to the height of the card beside it
-  if (bare) return (
-    <section aria-label={title ?? 'Wellness check-in'} style={{ display: 'grid' }}>{panel}</section>
-  );
-  if (!title) return panel;
+
+  // The home dashboard's card: one row of items, each opening its choices across the row
+  const face = MOODS.find(m => m.value === mood);
+  const flowWord = flow ? flow[0].toUpperCase() + flow.slice(1) : '';
+  /** A choice was made: saved, and the row closes again */
+  const choose = (save: () => void) => () => { save(); setPicking(null); };
+  type SummaryItem = {
+    key: NonNullable<typeof picking>;
+    /** Closed: its icon over its word (or what's logged), and how a screen reader names it */
+    icon: ReactNode; word: string; name: string; set: boolean;
+    /** Open: the group's name, its choices in one line and the line of text under them */
+    group: string; choices: ReactNode; note: string;
+  };
+  const items: SummaryItem[] = [
+    {
+      key: 'water', set: water > 0, icon: <span><Glass full={water > 0} /></span>,
+      word: water > 0 ? `${water} of ${WATER_GOAL}` : 'Water', name: `Water: ${water} of ${WATER_GOAL} glasses`,
+      group: 'Glasses of water', note: `${water} of ${WATER_GOAL} glasses`,
+      // A glass counts up to it; the last one counted takes it back
+      choices: Array.from({ length: Math.max(WATER_GOAL, water) }, (_, i) => i + 1).map(n => (
+        <button key={n} type="button" className="glass" aria-pressed={n <= water}
+          aria-label={n === water ? `Take back glass ${n}` : `${n} glass${n === 1 ? '' : 'es'} of water`}
+          onClick={choose(() => setWater(n === water ? n - 1 : n))}>
+          <Glass full={n <= water} />
+        </button>
+      )),
+    },
+    {
+      key: 'sleep', set: sleep > 0, icon: <MaterialIcon $size={22} aria-hidden="true">bed</MaterialIcon>,
+      word: sleep > 0 ? `${sleep} h` : 'Sleep', name: sleep > 0 ? `Sleep: ${sleep} hours` : 'Sleep',
+      group: 'Hours of sleep', note: `${sleep} of ${SLEEP_GOAL} hours`,
+      // A moon an hour: tap one to count up to it, the last one counted to take it back
+      choices: Array.from({ length: Math.max(SLEEP_MOONS, Math.ceil(sleep)) }, (_, i) => i + 1).map(h => (
+        <button key={h} type="button" className="moon" aria-pressed={h <= sleep}
+          aria-label={h === sleep ? `Take back hour ${h}` : `${h} hour${h === 1 ? '' : 's'} of sleep`} title={`${h} h`}
+          onClick={choose(() => setSleep(h === sleep ? h - 1 : h))}>
+          <MaterialIcon $size={20} aria-hidden="true">bedtime</MaterialIcon>
+        </button>
+      )),
+    },
+    {
+      key: 'mood', set: !!face, icon: <span><MoodFace name={face?.icon ?? 'sentiment_satisfied'} /></span>,
+      word: face ? face.label : 'Mood', name: face ? `Mood: ${face.label}` : 'Mood',
+      group: 'Mood', note: face ? face.label : 'How are you feeling?',
+      choices: MOODS.map(m => (
+        <button key={m.value} type="button" className="face" aria-pressed={mood === m.value} aria-label={m.label} title={m.label}
+          onClick={choose(() => setMood(m.value))}>
+          <MoodFace name={m.icon} />
+        </button>
+      )),
+    },
+    // Cycle (while cycle tracking is on in Settings → Features)
+    ...(cycleTracking ? [{
+      key: 'cycle' as const, set: !!flow, icon: <MaterialIcon $size={22} aria-hidden="true">water_drop</MaterialIcon>,
+      word: flow ? flowWord : 'Cycle', name: flow ? `Cycle: ${flowWord}` : 'Cycle',
+      group: 'Cycle', note: nextPeriod,
+      choices: FLOW_CHOICES.map(f => (
+        <button key={f.value || 'none'} type="button" className="flow" aria-label={`Cycle: ${f.label}`} title={f.label}
+          aria-pressed={flow === f.value || (f.value === 'light' && flow === 'spotting')}
+          onClick={choose(() => setFlow(f.value))}>
+          {f.drops === 0
+            ? <MaterialIcon $size={20} aria-hidden="true">format_color_reset</MaterialIcon>
+            : Array.from({ length: f.drops }, (_, i) => <MaterialIcon key={i} $size={18} aria-hidden="true">water_drop</MaterialIcon>)}
+        </button>
+      )),
+    }] : []),
+  ];
   return (
-    <DashPanel aria-label={title}>
-      <DashPanelHead title={title} />
-      {panel}
-    </DashPanel>
+    <section aria-label={heading}>
+      <WidgetHead>
+        <div className="title">
+          <MaterialIcon $size={24} aria-hidden="true">favorite</MaterialIcon>
+          <h2>{heading}</h2>
+        </div>
+      </WidgetHead>
+      <Summary>
+        {/* Choosing closes the open item; so does Escape */}
+        <div className="row" ref={summaryRowRef} data-open={picking ? '' : undefined}
+          onKeyDown={e => { if (e.key === 'Escape' && picking) { e.preventDefault(); setPicking(null); } }}>
+          {items.map(it => (picking === it.key ? (
+            <div key={it.key} className="open" role="group" aria-label={it.group}>
+              <div>
+                <div className="choices">{it.choices}</div>
+                <p className="note">{it.note}</p>
+              </div>
+            </div>
+          ) : (
+            <button key={it.key} type="button" className="item" data-item={it.key} data-set={it.set ? '' : undefined}
+              aria-label={it.name} onClick={() => setPicking(it.key)}>
+              {it.icon}{it.word}
+            </button>
+          )))}
+        </div>
+        {/* The day's questions stay under the row, in their own bar */}
+        <div className="day"><DayInventory values={day} onChange={setDay} inside accordion /></div>
+      </Summary>
+    </section>
   );
 }
