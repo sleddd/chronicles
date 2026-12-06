@@ -1,11 +1,10 @@
 /*
- * The dashboard's zones in thirds: rows, each laid out on its own — one card full width, two cards
- * two thirds / one third, three a third each (a card's column width can also be dragged by its
- * right edge, and a row may leave room empty). Where a dragged card is let go decides it: on a
- * card's left / right side beside it in its row (a row already three across sends its last card
- * to a row under it); on its top / bottom half a row of its own above / below that row; on the
- * strip between two rows, a full-width row there. One card a cell — older stacked columns are
- * unstacked into rows. Pure.
+ * The dashboard's cards, like masonry: rows of up to three columns ("cells"), each column a stack of
+ * cards one under another — a column a third, two thirds or the full width (dragged by its right
+ * edge; a row may leave room empty). Where a dragged card is let go decides it: on a card's upper /
+ * lower half above / below it in its column; on its left / right edge a new column beside it (into
+ * that column once the row has three); in the room under a column, at that column's foot; on the
+ * strip between two rows, a full-width row there. Pure.
  */
 import { topRowSpans, rowsOf } from './dashboardRows.js';
 
@@ -29,23 +28,15 @@ function fixRow(row: GridRow): GridRow {
   return [{ ...a, w: wideA ? 2 : 1 }, { ...b, w: wideA ? 1 : 2 }];
 }
 
-/** No empty cells or rows, no more than three cells a row, and one card a cell: a column of stacked
- *  cards (from older layouts) is unstacked into rows — its first cards stay in the row at their
- *  widths, the ones under them make rows of their own (shared out again), so every row can be
- *  laid out on its own (a row of two thirds / one third over a row of three, say) */
+/** No empty cells or rows and no more than three columns a row (a fourth and on get rows of their
+ *  own under it). A column keeps its stack of cards */
 function tidy(rows: GridRow[]): GridRow[] {
   const out: GridRow[] = [];
   for (const raw of rows) {
     const cells = raw.filter(c => c.keys.length > 0);
     if (!cells.length) continue;
-    const depth = Math.max(...cells.map(c => c.keys.length));
-    for (let i = 0; i < depth; i++) {
-      const level = cells.filter(c => c.keys[i] !== undefined).map(c => ({ w: c.w, keys: [c.keys[i]] }));
-      // A fourth cell and on: rows of their own under it
-      const kept = level.slice(0, 3);
-      out.push(i === 0 ? fixRow(kept) : spread(kept));
-      for (const c of level.slice(3)) out.push([{ w: 3, keys: c.keys }]);
-    }
+    out.push(fixRow(cells.slice(0, 3)));
+    for (const c of cells.slice(3)) out.push([{ w: 3, keys: c.keys }]);
   }
   return out;
 }
@@ -125,31 +116,29 @@ export function dropOnGap(rows: GridRow[], key: string, index: number): GridRow[
   return swapIn(without(placed, key), key);
 }
 
-/** Dropped on `target`: beside it in its row ('before' / 'after' — left / right), or a row of its own
- *  above / below the target's row ('above' / 'below'; 'rowAbove' / 'rowBelow' the same) */
+/** Dropped on `target`: 'above' / 'below' — into its column, over / under it; 'before' / 'after' — a
+ *  new column to its left / right (into its column, under it, once the row has three columns);
+ *  'rowAbove' / 'rowBelow' — a full-width row of its own over / under the target's row */
 export function dropOnCard(rows: GridRow[], key: string, target: string, place: 'before' | 'after' | 'above' | 'below' | 'rowAbove' | 'rowBelow'): GridRow[] {
   if (key === target) return rows;
   const placed = rows.map(r => r.map(c => ({ ...c, keys: [...c.keys] })));
   const r = placed.findIndex(row => row.some(c => c.keys.includes(target)));
   if (r < 0) return dropOnGap(rows, key, rows.length);
-  if (place === 'rowAbove') place = 'above';
-  if (place === 'rowBelow') place = 'below';
   const row = placed[r];
   const c = row.findIndex(cell => cell.keys.includes(target));
-  if (place === 'before' || place === 'after') {
-    // Beside it, in its row: beside a lone card two thirds / one third, else a third each
-    const others = row.filter(x => !(x.keys.length === 1 && x.keys[0] === key));
-    if (row.length === 1) row[0].w = WIDE.has(key) ? 1 : 2;
+  const cell = row[c];
+  const i = cell.keys.indexOf(target);
+  // The row's columns once the dragged card has left its own (a column it was alone in goes)
+  const columns = row.filter(x => !(x.keys.length === 1 && x.keys[0] === key)).length;
+  if (place === 'rowAbove' || place === 'rowBelow') {
+    placed.splice(place === 'rowAbove' ? r : r + 1, 0, [{ w: 3, keys: [PLACEHOLDER] }]);
+  } else if ((place === 'before' || place === 'after') && columns < 3) {
+    // Beside a lone column two thirds / one third, else a third each
+    if (row.length === 1) cell.w = WIDE.has(key) ? 1 : 2;
     row.splice(place === 'before' ? c : c + 1, 0, { w: row.length === 1 ? (WIDE.has(key) ? 2 : 1) : 1, keys: [PLACEHOLDER] });
-    // A row already three across: its last card (not the one dropped on) moves to a row under it
-    if (others.length >= 3) {
-      const last = [...row].reverse().find(x => !x.keys.includes(PLACEHOLDER) && !x.keys.includes(target) && !x.keys.includes(key))!;
-      row.splice(row.indexOf(last), 1);
-      placed.splice(r + 1, 0, [{ w: 3, keys: last.keys }]);
-    }
   } else {
-    // Above / below it: a row of its own there (drag cards beside it to share the row)
-    placed.splice(place === 'above' ? r : r + 1, 0, [{ w: 3, keys: [PLACEHOLDER] }]);
+    // Into the target's column: over it ('above', 'before'), else under it
+    cell.keys.splice(place === 'above' || place === 'before' ? i : i + 1, 0, PLACEHOLDER);
   }
   return swapIn(without(placed, key), key);
 }

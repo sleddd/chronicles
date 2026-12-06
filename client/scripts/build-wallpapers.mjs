@@ -6,20 +6,20 @@
  *
  * Originals: src/assets/wallpaper/<name>-<11-char id>-unsplash.jpg
  * (not committed), with Unsplash's metadata.txt beside them for the credits.
- * Each one missing from public/wallpapers gets a 2,400px copy and a
- * 480 × 300 thumbnail. A photo already in public/wallpapers stays, whether or
+ * Each one missing from public/wallpapers (or whose original changed since) gets a 2,400px
+ * copy and a 480 × 160 header-strip thumbnail, cropped from the top. A photo already in public/wallpapers stays, whether or
  * not its original is still here. To drop one, add its 11-character id to
  * scripts/wallpapers-removed.txt and run this again: its copies are deleted
  * and it is never built again. Needs ImageMagick (`magick`).
  *
- * Our own photos: any other .jpg / .jpeg / .png in that folder (IMG_0456.jpeg)
+ * Our own photos: any other .jpg / .jpeg / .png / .webp in that folder (IMG_0456.jpeg)
  * is built the same way under the id own-<file name> and listed with no
  * credit or link. To drop one, add that id to wallpapers-removed.txt. To put some first in the
  * picker, list their ids in wallpapers-first.txt (in that order); the rest follow A–Z, and
  * any in wallpapers-last.txt go at the very end.
  */
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,6 +31,7 @@ const SRC = join(root, 'src/assets/wallpaper');
 const OUT = join(root, 'public/wallpapers');
 const THUMBS = join(OUT, 'thumbs');
 const LIST = join(root, 'src/utils/wallpapers.ts');
+const THUMB_W = 480, THUMB_H = 160;
 
 const ID = /^(.+)-([A-Za-z0-9_-]{11})$/;
 
@@ -70,20 +71,40 @@ const originals = existsSync(SRC)
   : [];
 
 const own = existsSync(SRC)
-  ? readdirSync(SRC).filter(f => /\.(jpe?g|png)$/i.test(f) && !f.endsWith('-unsplash.jpg')).map(f => ({ id: ownId(f), file: f })).filter(o => !removed.has(o.id))
+  ? readdirSync(SRC).filter(f => /\.(jpe?g|png|webp)$/i.test(f) && !f.endsWith('-unsplash.jpg')).map(f => ({ id: ownId(f), file: f })).filter(o => !removed.has(o.id))
   : [];
 
 const todo = [
   ...originals.map(id => ({ id, file: `${id}-unsplash.jpg` })),
   ...own,
-].filter(({ id }) => !existsSync(join(OUT, `${id}.jpg`)) || !existsSync(join(THUMBS, `${id}.jpg`)));
+].filter(({ id, file }) => {
+  const out = join(OUT, `${id}.jpg`), thumb = join(THUMBS, `${id}.jpg`);
+  if (!existsSync(out) || !existsSync(thumb)) return true;
+  // An original edited since it was built (re-cropped, retouched) is built again
+  const from = statSync(join(SRC, file)).mtimeMs;
+  if (from > statSync(out).mtimeMs || from > statSync(thumb).mtimeMs) return true;
+  // …and a thumbnail from before thumbnails were header-shaped
+  return thumbStale(thumb);
+});
 let done = 0;
+/* Thumbnails are header strips (THUMB_W × THUMB_H, 3:1), cropped from the top like the page does */
+function thumbStale(thumb) {
+  // JPEG SOF0/SOF2 marker: height then width
+  const b = readFileSync(thumb);
+  for (let i = 2; i < b.length - 9; ) {
+    if (b[i] !== 0xff) return true;
+    const m = b[i + 1];
+    if (m === 0xc0 || m === 0xc2) return b.readUInt16BE(i + 5) !== THUMB_H || b.readUInt16BE(i + 7) !== THUMB_W;
+    i += 2 + b.readUInt16BE(i + 2);
+  }
+  return true;
+}
 async function worker() {
   for (let next = todo.pop(); next; next = todo.pop()) {
     const { id } = next;
     const from = join(SRC, next.file);
     await run('magick', [from, '-auto-orient', '-resize', '2400x2400>', '-strip', '-interlace', 'JPEG', '-quality', '76', join(OUT, `${id}.jpg`)]);
-    await run('magick', [from, '-auto-orient', '-resize', '480x300^', '-gravity', 'center', '-extent', '480x300', '-strip', '-quality', '72', join(THUMBS, `${id}.jpg`)]);
+    await run('magick', [from, '-auto-orient', '-resize', `${THUMB_W}x${THUMB_H}^`, '-gravity', 'north', '-extent', `${THUMB_W}x${THUMB_H}`, '-strip', '-quality', '72', join(THUMBS, `${id}.jpg`)]);
     done += 1;
   }
 }

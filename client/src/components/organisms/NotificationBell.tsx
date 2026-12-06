@@ -198,8 +198,9 @@ const CornerBell = styled(BarBell)`
   background: var(--bg-panel);
   box-shadow: 0 1px 3px rgba(20, 24, 32, 0.08);
   ${glassPill}
-  html[data-wallpaper] &:hover { background: rgba(18, 20, 26, 0.66); }
-  html[data-wallpaper][data-theme='light'] &:hover { background: rgba(254, 249, 245, 0.92); }
+  html[data-wallpaper] &:hover { background: rgba(20, 21, 25, 0.66); }
+  html[data-wallpaper][data-theme='dark'] &:hover { background: var(--bg-hover); }
+  html[data-wallpaper][data-theme='light'] &:hover { background: rgba(255, 255, 255, 0.26); }
 `;
 
 export interface BellTriggerProps {

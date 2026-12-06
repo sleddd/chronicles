@@ -68,6 +68,14 @@ const Body = styled.div`
   container-type: inline-size;
   padding: 0 var(--cell-x, 22px) 4px;
   border-top: 1px solid var(--border-subtle);
+  /* The answer groups: just their outline — no fill behind the numbers or words, with a background
+     photo too (over its frosted-glass rule). The chosen answer keeps its own fill */
+  &&& ${JoinedGroup} {
+    background: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-color: var(--border-control, var(--border-card));
+  }
 `;
 
 const Grid = styled.div`
@@ -93,6 +101,13 @@ const Item = styled.div`
   font-family: var(--font-sans);
   > span { flex: 0 0 166px; font-size: 16px; color: var(--text-secondary); }
   @media (max-width: 480px) { flex-wrap: wrap; > span { flex-basis: 100%; } }
+  /* A narrow card (a third of the dashboard's row): the answers go under the question, by the
+     box's own width, and never run past its edge */
+  @container (max-width: 520px) {
+    flex-wrap: wrap;
+    > span { flex-basis: 100%; }
+    > :not(span) { max-width: 100%; }
+  }
 `;
 
 /** 1–5 as a joined group (the word for each as its label); tapping the chosen one again clears it */
@@ -113,6 +128,60 @@ export function RatingRow({ value, onChange, words, label }: {
     </JoinedGroup>
   );
 }
+
+/* ── The accordion (the home dashboard's wellness card) ── */
+
+/* A small chevron: down when shut, up when open */
+const Chevron = styled.i<{ $open: boolean }>`
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin: 0 4px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: ${({ $open }) => ($open ? 'translateY(2px) rotate(-135deg)' : 'translateY(-2px) rotate(45deg)')};
+  transition: transform 0.15s ease;
+`;
+
+/* "Daily questions (2 of 8) ⌃" */
+const AccHead = styled.button`
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 16px 0 4px;
+  border: none;
+  background: none;
+  font-family: var(--font-sans);
+  font-size: 16px;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  small { font-size: inherit; color: var(--text-muted); }
+  i { color: var(--text-muted); }
+  &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+`;
+
+/* The questions: a row each — the question, its answer once given, a chevron — hairlines between;
+   an open one shows its answers under it */
+const AccList = styled.ul`
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  font-family: var(--font-sans);
+  & > li { border-bottom: 1px solid var(--border-subtle); }
+  & > li:last-child { border-bottom: none; }
+  & > li > button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 50px; padding: 8px 0; border: none; background: none; font: inherit; font-size: 15px; color: var(--text-secondary); text-align: left; cursor: pointer; }
+  & > li > button > span { flex: 1; min-width: 0; }
+  & > li > button > em { flex: none; font-style: normal; font-size: 14px; color: var(--color-accent-soft); }
+  & > li > button > i { color: var(--text-muted); }
+  & > li > button:hover { color: var(--text-primary); }
+  & > li > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  .answer { display: flex; padding: 2px 0 16px; }
+  .answer > * { max-width: 100%; }
+  /* The answer groups: just their outline, no fill (on a background photo too) */
+  &&& ${JoinedGroup} { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; border-color: var(--border-control, var(--border-card)); }
+`;
 
 /* Notes: full width under the questions, for anything they don't ask */
 const NotesRow = styled.label`
@@ -135,9 +204,11 @@ interface DayInventoryProps {
   onChange: (patch: Partial<DayInventoryValues>) => void;
   /** As the last row inside the wellness box (WellnessPanel footer): no outline of its own */
   inside?: boolean;
+  /** The home dashboard's wellness card: "Daily questions", each question a row that opens to its answers */
+  accordion?: boolean;
 }
 
-export function DayInventory({ values, onChange, inside = false }: DayInventoryProps) {
+export function DayInventory({ values, onChange, inside = false, accordion = false }: DayInventoryProps) {
   const [open, setOpen] = useState(false);
   const bodyId = useId();
   const woke = values.wokeAtNight;
@@ -146,40 +217,79 @@ export function DayInventory({ values, onChange, inside = false }: DayInventoryP
     !!values.sleepQuality, typeof woke === 'boolean', typeof dreamed === 'boolean', !!values.eating,
     !!values.workDay, !!values.social, !!values.procrastination, !!values.stress,
   ].filter(Boolean).length;
-  const questions: [string, ReactNode][] = [
+  // The accordion (the home dashboard's wellness card): one question open at a time; answering closes it
+  const [openQ, setOpenQ] = useState<string | null>(null);
+  const change = (patch: Partial<DayInventoryValues>) => { onChange(patch); if (accordion) setOpenQ(null); };
+  const yesNo = (v: boolean | null | undefined) => (v === true ? 'Yes' : v === false ? 'No' : '');
+  const word = (n: number | undefined, words: string[]) => (n ? words[n - 1] ?? String(n) : '');
+  /** [the question, its answer buttons, the answer in words ('' = not answered)] */
+  const questions: [string, ReactNode, string][] = [
     ['Rested when you woke', <RatingRow label="How rested you felt" value={values.sleepQuality || 0} words={RESTED_WORDS}
-      onChange={v => onChange({ sleepQuality: v })} />],
+      onChange={v => change({ sleepQuality: v })} />, word(values.sleepQuality, RESTED_WORDS)],
     ['Woke in the night', (
       <JoinedGroup role="radiogroup" aria-label="Woke in the night">
         {([[true, 'Yes'], [false, 'No']] as const).map(([v, label]) => (
           <JoinedBtn key={label} type="button" role="radio" aria-checked={woke === v} $fill $active={woke === v}
-            onClick={() => onChange({ wokeAtNight: woke === v ? null : v })}>{label}</JoinedBtn>
+            onClick={() => change({ wokeAtNight: woke === v ? null : v })}>{label}</JoinedBtn>
         ))}
       </JoinedGroup>
-    )],
+    ), yesNo(woke)],
     ['Did you dream?', (
       <JoinedGroup role="radiogroup" aria-label="Did you dream?">
         {([[true, 'Yes'], [false, 'No']] as const).map(([v, label]) => (
           <JoinedBtn key={label} type="button" role="radio" aria-checked={dreamed === v} $fill $active={dreamed === v}
-            onClick={() => onChange({ dreamed: dreamed === v ? null : v })}>{label}</JoinedBtn>
+            onClick={() => change({ dreamed: dreamed === v ? null : v })}>{label}</JoinedBtn>
         ))}
       </JoinedGroup>
-    )],
+    ), yesNo(dreamed)],
     ['Ate today', (
       <JoinedGroup role="radiogroup" aria-label="Ate today">
         {EATING.map(e => (
           <JoinedBtn key={e.value} type="button" role="radio" aria-checked={values.eating === e.value} $fill $active={values.eating === e.value}
-            onClick={() => onChange({ eating: values.eating === e.value ? '' : e.value })}>{e.label}</JoinedBtn>
+            onClick={() => change({ eating: values.eating === e.value ? '' : e.value })}>{e.label}</JoinedBtn>
         ))}
       </JoinedGroup>
-    )],
-    ['Work day', <RatingRow label="Work day" value={values.workDay || 0} words={QUALITY_WORDS} onChange={v => onChange({ workDay: v })} />],
-    ['Social time', <RatingRow label="Social time" value={values.social || 0} words={QUALITY_WORDS} onChange={v => onChange({ social: v })} />],
+    ), EATING.find(e => e.value === values.eating)?.label ?? ''],
+    ['Work day', <RatingRow label="Work day" value={values.workDay || 0} words={QUALITY_WORDS} onChange={v => change({ workDay: v })} />, word(values.workDay, QUALITY_WORDS)],
+    ['Social time', <RatingRow label="Social time" value={values.social || 0} words={QUALITY_WORDS} onChange={v => change({ social: v })} />, word(values.social, QUALITY_WORDS)],
     ['Procrastinated', <RatingRow label="How much you procrastinated" value={values.procrastination || 0} words={PROCRASTINATION_WORDS}
-      onChange={v => onChange({ procrastination: v })} />],
-    ['Stress level', <RatingRow label="Stress level" value={values.stress || 0} words={STRESS_WORDS} onChange={v => onChange({ stress: v })} />],
+      onChange={v => change({ procrastination: v })} />, word(values.procrastination, PROCRASTINATION_WORDS)],
+    ['Stress level', <RatingRow label="Stress level" value={values.stress || 0} words={STRESS_WORDS} onChange={v => change({ stress: v })} />, word(values.stress, STRESS_WORDS)],
   ];
   const notes = <NotesBox value={values.notes || ''} onCommit={v => onChange({ notes: v })} />;
+
+  /* The accordion: "Daily questions (2 of 8)" opens the list; each question is a row of its own that
+     opens to its answers, shows the answer at its right once given, and closes when one is chosen */
+  if (accordion) return (
+    <Box role="region" aria-label="Your day" $inside>
+      <AccHead type="button" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen(o => !o)}>
+        <span>Daily questions <small>({answered} of 8)</small></span>
+        <Chevron $open={open} />
+      </AccHead>
+      {open && (
+        <AccList id={bodyId}>
+          {questions.map(([label, answer, said]) => (
+            <li key={label}>
+              <button type="button" aria-expanded={openQ === label} onClick={() => setOpenQ(q => (q === label ? null : label))}>
+                <span>{label}</span>
+                {said && <em>{said}</em>}
+                <Chevron $open={openQ === label} />
+              </button>
+              {openQ === label && <div className="answer">{answer}</div>}
+            </li>
+          ))}
+          <li>
+            <button type="button" aria-expanded={openQ === 'notes'} onClick={() => setOpenQ(q => (q === 'notes' ? null : 'notes'))}>
+              <span>Notes</span>
+              {values.notes?.trim() && <em>Added</em>}
+              <Chevron $open={openQ === 'notes'} />
+            </button>
+            {openQ === 'notes' && <div className="answer" style={{ display: 'block' }}>{notes}</div>}
+          </li>
+        </AccList>
+      )}
+    </Box>
+  );
 
   return (
     <Box role="region" aria-label="Your day" $inside={inside}>

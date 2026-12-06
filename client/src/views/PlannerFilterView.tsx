@@ -26,7 +26,7 @@ import type { MilestoneEntryData, TaskEntryData } from '../types/goals.js';
 import type { PlannerFilterConfig, SavedPlannerFilter } from '../types/planner.js';
 import { EMPTY_PLANNER_FILTER, isFilterEmpty, filtersEqual, encodePlannerFilter, decodePlannerFilter } from '../types/planner.js';
 import { useSearchParams } from 'react-router-dom';
-import { DEFAULT_ACCENT_COLOR } from '../styles/accent.js';
+import { DEFAULT_ACCENT_COLOR, accentFor } from '../styles/accent.js';
 import { topicEntries } from '../utils/topicIndex.js';
 
 /* ── Styled components ── */
@@ -312,7 +312,7 @@ export function PlannerFilterView() {
   const allTopics = useEntriesStore(s => s.allTopics);
   const updateDecryptedEntry = useEntriesStore(s => s.updateDecryptedEntry);
   const openInJournal = useOpenInJournal();
-  const accentColor = useUIStore(s => s.accentColor) || DEFAULT_ACCENT_COLOR;
+  const accentColor = useUIStore(s => accentFor(s.accentColor || DEFAULT_ACCENT_COLOR, s.themeMode));
   const { encryptPost } = useEncryption();
   const { savePrivateSetting, loadPrivateSettings } = usePrivateSettings();
 
@@ -601,7 +601,7 @@ export function PlannerFilterView() {
   };
 
   if (isLoading || !isReady) {
-    return (<ContentTemplate><div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 1 }}><Spinner size={40} /></div></ContentTemplate>);
+    return (<ContentTemplate surface="canvas"><div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 1 }}><Spinner size={40} /></div></ContentTemplate>);
   }
 
   const goalTopic = allTopics.find(t => t.name.toLowerCase() === 'goal');
@@ -609,7 +609,7 @@ export function PlannerFilterView() {
   const taskTopic = allTopics.find(t => t.name.toLowerCase() === 'task');
 
   return (
-    <ContentTemplate>
+    <ContentTemplate surface="canvas">
       <Page>
         <Inner>
           <Head>

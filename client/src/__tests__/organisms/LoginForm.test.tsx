@@ -11,7 +11,7 @@ function renderWithTheme(ui: React.ReactElement) {
 describe('LoginForm', () => {
   it('renders email and password fields', () => {
     renderWithTheme(<LoginForm onSubmit={vi.fn()} />);
-    expect(screen.getByPlaceholderText('Email')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Email address')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('Password')).toBeInTheDocument();
   });
 
@@ -24,7 +24,7 @@ describe('LoginForm', () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     renderWithTheme(<LoginForm onSubmit={onSubmit} />);
 
-    fireEvent.change(screen.getByPlaceholderText('Email'), {
+    fireEvent.change(screen.getByPlaceholderText('Email address'), {
       target: { value: 'test@example.com' },
     });
     fireEvent.change(screen.getByPlaceholderText('Password'), {
@@ -41,7 +41,7 @@ describe('LoginForm', () => {
     const onSubmit = vi.fn().mockRejectedValue(new Error('Invalid credentials'));
     renderWithTheme(<LoginForm onSubmit={onSubmit} />);
 
-    fireEvent.change(screen.getByPlaceholderText('Email'), {
+    fireEvent.change(screen.getByPlaceholderText('Email address'), {
       target: { value: 'test@example.com' },
     });
     fireEvent.change(screen.getByPlaceholderText('Password'), {
@@ -77,17 +77,17 @@ describe('LoginForm', () => {
   it('offers the passkey button only when the browser can use one', async () => {
     const onPasskey = vi.fn().mockResolvedValue(undefined);
     const { unmount } = renderWithTheme(<LoginForm onSubmit={vi.fn()} />);
-    expect(screen.queryByRole('button', { name: 'Sign in with a passkey' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Use a passkey' })).toBeNull();
     unmount();
     renderWithTheme(<LoginForm onSubmit={vi.fn()} onPasskey={onPasskey} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in with a passkey' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use a passkey' }));
     await waitFor(() => expect(onPasskey).toHaveBeenCalledTimes(1));
   });
 
   it('shows why a passkey sign-in failed', async () => {
     const onPasskey = vi.fn().mockRejectedValue(new Error('That passkey didn’t work. Try again, or sign in with your password.'));
     renderWithTheme(<LoginForm onSubmit={vi.fn()} onPasskey={onPasskey} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in with a passkey' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use a passkey' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('That passkey didn’t work');
   });
 });

@@ -252,7 +252,7 @@ describe('SettingsView', () => {
   it('renders the theme mode and accent presets', () => {
     renderWithTheme(<SettingsView />);
     expect(screen.getByText('Accent Color')).toBeInTheDocument();
-    for (const name of ['Teal', 'Ink', 'Rose', 'Amber', 'Sage']) {
+    for (const name of ['Classic teal', 'Teal', 'Rosewood', 'Amber', 'Sage', 'Graphite']) {
       expect(screen.getByTitle(name)).toBeInTheDocument();
     }
   });

@@ -106,7 +106,7 @@ export function ShoppingListsView() {
 
 
   if (isLoading || !isReady) return (
-    <ContentTemplate>
+    <ContentTemplate surface="canvas">
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 1 }}>
         <Spinner size={40} />
       </div>
@@ -114,7 +114,7 @@ export function ShoppingListsView() {
   );
 
   return (
-    <ContentTemplate>
+    <ContentTemplate surface="canvas">
       <Page>
         <Inner>
           <Head>

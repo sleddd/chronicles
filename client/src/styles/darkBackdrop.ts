@@ -8,26 +8,18 @@ export const onBackdrop = css`
   html[data-theme='dark'] &, html[data-theme='light'] & { background: transparent; }
 `;
 
-/* The dark theme's page: one solid colour, a touch lighter than the nav rail (#12141a) —
+/* The dark theme's page: one solid colour, a touch lighter than the nav rail (#111317) —
    no lighting or grain (the lit sheet before it, a soft light from the bottom-right corner
    over a paper grain, is in git history). Painted by body and by the fixed canvas layer
    behind every app layout (organisms/Background). */
 export const litSheet = css`
-  background-color: #15171d;
+  background-color: #131519;
   background-image: none;
 `;
 
-/* The light theme's page: the same idea on white — one soft light from off the
-   bottom-right corner (white there), easing down to the page colour (#fef9f5) at the
-   far corner, with a very faint paper grain. It only ever brightens: nothing is darker
-   than the page colour. */
+/* The light theme's page: the Workspace surface, one flat colour (the lit sheet with its paper
+   grain before it is in git history). A Canvas page paints white over it (ContentTemplate). */
 export const litSheetLight = css`
-  background-color: #fdf8f4;
-  background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0.05 0 0 0 -0.02'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E"),
-    radial-gradient(ellipse 150% 190% at 106% 92%,
-      #fffdfb 0%, #fffbf8 22%, #fefaf6 46%, #fef9f5 72%, #fdf8f4 94%);
-  background-size: 220px 220px, 100% 100%;
-  background-repeat: repeat, no-repeat;
-  background-attachment: fixed;
+  background-color: #f5f7fa;
+  background-image: none;
 `;

@@ -50,40 +50,24 @@ export const MediaToolBox = styled.div<{ $phone: boolean }>`
   ${glassControl}
   /* The glass mixin brings its own firmer outline on the photo; this box keeps a soft one */
   html[data-wallpaper] & { border-color: rgba(255, 255, 255, 0.5); }
-  html[data-wallpaper][data-theme='dark'] & { border-color: rgba(255, 255, 255, 0.14); }
-  /* Light, on the photo: smoked glass like the page's buttons and the section tabs — a dark
-     see-through fill with a blur, white text */
+  /* Light, on the photo: the standard card colour, solid, with the controls' outline and the
+     theme's own text colours — nothing see-through, no blur */
   html[data-wallpaper][data-theme='light'] & {
-    /* No fill — just the blur of the photo (as the section tabs) — and the theme's own
-       text colours, no shadow: a filter that's set reads in the standard text colour too, not the accent */
-    --color-accent-soft: var(--text-primary);
-    background: transparent;
-    border-color: transparent;
-    -webkit-backdrop-filter: blur(14px);
-    backdrop-filter: blur(14px);
+    background: var(--bg-panel);
+    border-color: var(--border-control);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 
   /* No photo: just the outline, no fill (either theme) */
   html:not([data-wallpaper]) & { background: transparent; }
-  /* Dark, on the photo: clear glass — just the blur and a whisper of dark fill, white text,
-     its faint light outline */
-  html[data-wallpaper][data-theme='dark'] & {
-    /* Mostly see-through: little more than the blur */
-    background: rgba(18, 20, 26, 0.14);
-    border-color: rgba(255, 255, 255, 0.14);
-    -webkit-backdrop-filter: blur(14px);
-    backdrop-filter: blur(14px);
-    --text-primary: #fff;
-    --text-secondary: rgba(255, 255, 255, 0.9);
-    --text-muted: rgba(255, 255, 255, 0.78);
-    --text-hint: rgba(255, 255, 255, 0.72);
-    --text-placeholder: rgba(255, 255, 255, 0.72);
-    --border-subtle: rgba(255, 255, 255, 0.18);
-    --border-card: rgba(255, 255, 255, 0.18);
-    --bg-tab-active: rgba(255, 255, 255, 0.16);
-    color: #fff;
-    & input, & select { color: #fff; }
-    & input::placeholder { color: rgba(255, 255, 255, 0.72); }
+  /* Dark: the controls' one solid colour (the widget surface, --bg-panel) and a faint outline, on the photo and off it —
+     nothing see-through, no blur (the user's rule), the theme's own text colours */
+  html[data-theme='dark'] &, html[data-wallpaper][data-theme='dark'] &, html[data-theme='dark']:not([data-wallpaper]) & {
+    background: var(--bg-panel);
+    border-color: var(--border-subtle);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 `;
 
@@ -182,6 +166,8 @@ const Views = styled.div`
   padding: 2px;
   border: 1px solid var(--border-card);
   border-radius: 8px;
+  /* Dark: the controls' solid colour and faint outline */
+  html[data-theme='dark'] & { background: var(--bg-panel); border-color: var(--border-control, var(--border-subtle)); }
 `;
 
 const ViewBtn = styled.button<{ $active: boolean }>`

@@ -82,17 +82,19 @@ interface PlanningShellProps {
   actions?: ReactNode;
   /** The whole page width, as every Planning page is (Health → Habits keeps the usual column) */
   wide?: boolean;
+  /** The page's ground in light theme: 'canvas' (white — the Roadmap) or the default Workspace */
+  surface?: 'canvas' | 'workspace';
   children: ReactNode;
 }
 
-export function PlanningShell({ title = 'Planning', tabs, actions, wide, children }: PlanningShellProps) {
+export function PlanningShell({ title = 'Planning', tabs, actions, wide, surface, children }: PlanningShellProps) {
   const { isReady, isLoading } = useInitializeData();
 
   if (isLoading || !isReady) {
-    return (<ContentTemplate><div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 1 }}><Spinner size={40} /></div></ContentTemplate>);
+    return (<ContentTemplate surface={surface}><div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 1 }}><Spinner size={40} /></div></ContentTemplate>);
   }
   return (
-    <ContentTemplate>
+    <ContentTemplate surface={surface}>
       <Page>
         <Inner $wide={wide}>
           <Head>

@@ -20,7 +20,7 @@ import { builtinEntryName, stripHtml } from '../utils/stripHtml.js';
 import { toDateStr, startOfWeek, startOfMonth } from '../utils/dateUtils.js';
 import type { DateFilter } from '../types/health.js';
 import { entryTopicIds, hasMixedTopics } from '../utils/mixedTopics.js';
-import { DEFAULT_ACCENT_COLOR } from '../styles/accent.js';
+import { DEFAULT_ACCENT_COLOR, accentFor } from '../styles/accent.js';
 import { tableColumnRules } from '../styles/columnRules.js';
 import { TopBarAction } from '../components/organisms/TopBarAction.js';
 import { EntryTableList, type EntryTableColumn } from '../components/organisms/EntryTableList.js';
@@ -220,7 +220,7 @@ export function HealthView({ topicNames, metaFields = [], showDateFilter = true,
   const { isReady, isLoading } = useInitializeData();
   const entries = useEntriesStore(s => s.decryptedEntries);
   const allTopics = useEntriesStore(s => s.allTopics);
-  const accentColor = useUIStore(s => s.accentColor) || DEFAULT_ACCENT_COLOR;
+  const accentColor = useUIStore(s => accentFor(s.accentColor || DEFAULT_ACCENT_COLOR, s.themeMode));
   const openInJournal = useOpenInJournal();
 
   const [dateFilter, setDateFilter] = useState<DateFilter>('all');
@@ -289,7 +289,7 @@ export function HealthView({ topicNames, metaFields = [], showDateFilter = true,
 
 
   if (isLoading || !isReady) return (
-    <ContentTemplate>
+    <ContentTemplate surface="canvas">
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 1 }}>
         <Spinner size={40} />
       </div>
@@ -297,7 +297,7 @@ export function HealthView({ topicNames, metaFields = [], showDateFilter = true,
   );
 
   return (
-    <ContentTemplate>
+    <ContentTemplate surface="canvas">
       <Page>
         <Inner>
           <Head data-print-hide={printable || undefined}>

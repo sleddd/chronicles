@@ -51,8 +51,14 @@ type View = 'board' | 'list';
 const BlurSwitch = styled.div`
   display: contents;
   html[data-wallpaper][data-theme='light'] & > * {
-    background: rgba(254, 249, 245, 0.74) !important;
-    border-color: transparent !important;
+    /* Clear glass that sinks into the photo: a faint white veil over the blur, a light outline,
+       white words (the bright frosted fill stood out too much) */
+    background: rgba(255, 255, 255, 0.16) !important;
+    border-color: rgba(255, 255, 255, 0.3) !important;
+    --text-primary: #fff;
+    --text-muted: rgba(255, 255, 255, 0.78);
+    --bg-tab-active: rgba(255, 255, 255, 0.24);
+    --bg-active: rgba(255, 255, 255, 0.24);
     -webkit-backdrop-filter: blur(14px);
     backdrop-filter: blur(14px);
   }
@@ -132,13 +138,13 @@ const PhotoBtn = styled.button<{ $onPhoto: boolean }>`
   height: 42px;
   border: 1px solid ${({ $onPhoto }) => ($onPhoto ? 'rgba(255, 255, 255, 0.35)' : 'var(--border-card)')};
   border-radius: 50%;
-  background: ${({ $onPhoto }) => ($onPhoto ? 'rgba(18, 20, 26, 0.45)' : 'transparent')};
+  background: ${({ $onPhoto }) => ($onPhoto ? 'var(--bg-panel)' : 'transparent')};
   color: ${({ $onPhoto }) => ($onPhoto ? '#fff' : 'var(--text-muted)')};
   cursor: pointer;
   &:hover { border-color: ${({ $onPhoto }) => ($onPhoto ? 'rgba(255, 255, 255, 0.7)' : 'var(--border-strong)')}; }
   /* Light: on a photo, light frosted glass with a dark icon (never the dark smoked fill) */
   ${({ $onPhoto }) => ($onPhoto ? `html[data-theme='light'] & {
-    background: rgba(254, 249, 245, 0.74);
+    background: rgba(252, 253, 255, 0.74);
     border-color: transparent;
     color: var(--text-primary);
     -webkit-backdrop-filter: blur(10px);

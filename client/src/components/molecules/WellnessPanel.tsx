@@ -20,7 +20,7 @@ const SLEEP_MAX = 12;
 /* Shown worst to happiest. `value` is what the picker reports: 1–5 the scale,
    6–8 the moods beside it, saved as words (utils/moodFields) — the order shown
    never changes what's saved */
-const MOODS: { value: number; icon: MoodFaceName; label: string }[] = [
+export const MOODS: { value: number; icon: MoodFaceName; label: string }[] = [
   { value: 8, icon: 'sick', label: 'Sick' },
   { value: 1, icon: 'sentiment_sad', label: 'Very low' },
   { value: 7, icon: 'sentiment_stressed', label: 'Stressed' },
@@ -560,8 +560,8 @@ const Quad = styled.div`
   @container (max-width: 360px) { grid-template-columns: minmax(0, 1fr); & > * { padding: 20px; } }
   /* Cycle tracking off: Mood takes the whole second row */
   &[data-no-cycle] > :nth-child(3) { grid-column: 1 / -1; }
-  /* Light: no fill, just the edge (--shadow-card's ring) */
-  html[data-theme='light'] & { background: transparent; }
+  /* Light: the card colour */
+  html[data-theme='light'] & { background: var(--bg-panel); }
 `;
 
 /* Strip (home dashboard): Water | Sleep | Mood | Cycle as four equal cells
@@ -629,8 +629,8 @@ const Strip = styled.div<{ $flat?: boolean }>`
   /* Cycle tracking off: Water | Sleep | Mood across */
   &[data-no-cycle] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   @container (max-width: 860px) { &[data-no-cycle] { grid-template-columns: repeat(2, minmax(0, 1fr)); } &[data-no-cycle] > :nth-child(3) { grid-column: 1 / -1; } }
-  /* Light: no fill, just the edge (--shadow-card's ring) */
-  html[data-theme='light'] & { background: transparent; }
+  /* Light: the card colour */
+  html[data-theme='light'] & { background: var(--bg-panel); }
 `;
 
 interface MeterProps {

@@ -19,7 +19,7 @@ import { topics as topicsApi } from '../services/api.js';
 import { usePrivateSettings } from '../services/privateSettings.js';
 import type { Topic } from '../types/topics.js';
 import type { UserFieldDef } from '../types/userFields.js';
-import { DEFAULT_ACCENT_COLOR } from '../styles/accent.js';
+import { DEFAULT_ACCENT_COLOR, accentFor } from '../styles/accent.js';
 import { TopBarAction } from '../components/organisms/TopBarAction.js';
 
 /* ── Layout ── */
@@ -155,7 +155,7 @@ export function TopicsView() {
   }, [sortedTopics, query]);
   const entries = useEntriesStore(s => s.decryptedEntries);
   const setTopics = useEntriesStore(s => s.setTopics);
-  const accentColor = useUIStore(s => s.accentColor) || DEFAULT_ACCENT_COLOR;
+  const accentColor = useUIStore(s => accentFor(s.accentColor || DEFAULT_ACCENT_COLOR, s.themeMode));
   const topicCustomFields = useUIStore(s => s.topicCustomFields);
   const updateTopicFields = useUIStore(s => s.updateTopicFields);
   const { savePrivateSetting } = usePrivateSettings();
@@ -224,7 +224,7 @@ export function TopicsView() {
 
 
   if (isLoading || !isReady) return (
-    <ContentTemplate>
+    <ContentTemplate surface="canvas">
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 1 }}>
         <Spinner size={40} />
       </div>
@@ -232,7 +232,7 @@ export function TopicsView() {
   );
 
   return (
-    <ContentTemplate>
+    <ContentTemplate surface="canvas">
       <Page>
         <Inner>
           <Head>

@@ -28,9 +28,13 @@ describe('safeAccent', () => {
 
   it('opens a retuned preset saved in its old shade as the new one (Taupe)', async () => {
     const { safeAccent } = await import('../../styles/accent.js');
-    expect(safeAccent('#8a7564')).toBe('#a39080');
-    expect(safeAccent('#8A7564')).toBe('#a39080');
-    expect(safeAccent('#9c8877')).toBe('#a39080');
+    // The presets before the 2026-12-06 palette map to the nearest identity (its light shade)
+    expect(safeAccent('#8a7564')).toBe('#98532f');
+    expect(safeAccent('#8A7564')).toBe('#98532f');
+    // An identity's dark shade is saved as its light one (the original Teal is Classic teal's dark shade)
+    expect(safeAccent('#34a5a2')).toBe('#23706e');
+    expect(safeAccent('#65B5A4')).toBe('#347d70');
+    expect(safeAccent('#9c8877')).toBe('#98532f');
   });
 });
 

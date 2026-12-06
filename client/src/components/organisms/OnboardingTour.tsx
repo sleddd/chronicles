@@ -32,7 +32,7 @@ const Card = styled.div`
   overflow-y: auto;
   padding: 36px 36px 24px;
   background: var(--bg-tile);
-  html[data-theme='light'] & { background: #fef9f5; }
+  html[data-theme='light'] & { background: #fcfdff; }
   border: 1px solid var(--border-pop);
   border-radius: 16px;
   box-shadow: var(--shadow-xl);

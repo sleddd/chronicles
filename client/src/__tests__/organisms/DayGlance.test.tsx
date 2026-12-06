@@ -44,6 +44,7 @@ const renderGlance = (medsOn = false) => render(
 
 describe('Your Agenda', () => {
   beforeEach(() => {
+    localStorage.removeItem('glance-schedule-mode-v2');
     createEntry.mockClear();
     doseGroups = [];
     saveFields.mockClear();
@@ -75,10 +76,10 @@ describe('Your Agenda', () => {
       task(3, 'Buy paint', {}),
     ] as never });
     renderGlance();
-    const card = screen.getByTitle(/^Paint the hall · /);
+    const card = screen.getByTitle('Blocked by Buy paint');
     expect(card).toHaveAttribute('data-blocked');
     expect(card).toHaveTextContent('Blocked');
-    expect(card.querySelector('[title="Blocked by Buy paint"]')).not.toBeNull();
+    expect(card).toHaveTextContent('Paint the hall');
   });
 
   it('a done task stays on the schedule, ticked, so it can be undone', () => {
@@ -87,7 +88,8 @@ describe('Your Agenda', () => {
     expect(screen.getByRole('checkbox', { name: 'Mark “Write report” not done' })).toHaveAttribute('aria-checked', 'true');
   });
 
-  it('a task with no day can be dragged onto the schedule, which plans it at that time', () => {
+  // The Day view (the hours down the side) is no longer offered in the switch: its code is kept, unreachable
+  it.skip('a task with no day can be dragged onto the schedule, which plans it at that time', () => {
     useEntriesStore.setState({ decryptedEntries: [task(2, 'Tidy desk', {})] as never });
     renderGlance();
     expect(screen.getByRole('button', { name: 'Tidy desk' })).toBeInTheDocument();
@@ -102,7 +104,8 @@ describe('Your Agenda', () => {
       expect.objectContaining({ scheduledDate: today, scheduledTime: expect.stringMatching(/^\d{2}:\d{2}$/) }));
   });
 
-  it('a task dragged off the schedule onto the tasks with no day leaves its day', () => {
+  // The Day view (the hours down the side) is no longer offered in the switch: its code is kept, unreachable
+  it.skip('a task dragged off the schedule onto the tasks with no day leaves its day', () => {
     useEntriesStore.setState({ decryptedEntries: [task(1, 'Write report', { scheduledDate: today, scheduledTime: '09:00' })] as never });
     renderGlance();
     // Shown even with none to list, so there's somewhere to drop one
@@ -117,7 +120,8 @@ describe('Your Agenda', () => {
       expect.objectContaining({ scheduledDate: '', scheduledTime: '' }));
   });
 
-  it('from the keyboard, a task with no day is planned on the schedule at once', async () => {
+  // The Day view (the hours down the side) is no longer offered in the switch: its code is kept, unreachable
+  it.skip('from the keyboard, a task with no day is planned on the schedule at once', async () => {
     useEntriesStore.setState({ decryptedEntries: [task(2, 'Tidy desk', {})] as never });
     renderGlance();
     const grip = screen.getByRole('button', { name: /^Drag “Tidy desk” onto the schedule, or press Enter to plan it for/ });
@@ -127,12 +131,68 @@ describe('Your Agenda', () => {
       expect.objectContaining({ scheduledDate: today, scheduledTime: expect.stringMatching(/^\d{2}:(00|15|30|45)$/) })));
   });
 
-  it('arrow keys move a focused schedule card 5 minutes, as a drag does', () => {
+  // The Day view (the hours down the side) is no longer offered in the switch: its code is kept, unreachable
+  it.skip('arrow keys move a focused schedule card 5 minutes, as a drag does', () => {
     useEntriesStore.setState({ decryptedEntries: [task(1, 'Write report', { scheduledDate: today, scheduledTime: '09:00' })] as never });
     renderGlance();
     const card = screen.getByTitle(/^Write report · /);
     fireEvent.keyDown(card, { key: 'ArrowDown' });
     expect(saveFields).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }), expect.objectContaining({ scheduledTime: '09:05' }));
+  });
+
+  it('opens on Today: the day as a list, a task as a card with its times', () => {
+    localStorage.removeItem('glance-schedule-mode-v2');
+    useEntriesStore.setState({ decryptedEntries: [task(1, 'Write report', { scheduledDate: today, scheduledTime: '23:00', scheduledHours: 0.5 })] as never });
+    renderGlance();
+    expect(screen.getByRole('combobox', { name: 'Show' })).toHaveValue('today');
+    const list = screen.getByRole('list', { name: 'Today' });
+    expect(list).toHaveTextContent('11:00 PM – 11:30 PM');
+    expect(list).toHaveTextContent('Write report');
+    expect(screen.getByRole('button', { name: 'View full calendar' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Mark “Write report” done' }));
+    expect(saveFields).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }), expect.objectContaining({ isCompleted: true }));
+  });
+
+  it('Today shows only the chosen day: nothing from the days after it', () => {
+    localStorage.removeItem('glance-schedule-mode-v2');
+    const d = new Date(); d.setDate(d.getDate() + 1);
+    useEntriesStore.setState({ decryptedEntries: [task(1, 'Call the plumber', { scheduledDate: toDateStr(d), scheduledTime: '09:00' })] as never });
+    renderGlance();
+    const list = screen.getByRole('list', { name: 'Today' });
+    expect(list).not.toHaveTextContent('Call the plumber');
+    expect(list).not.toHaveTextContent('Coming up');
+  });
+
+  it('the Coming up tab lists the next two weeks, each day named once', () => {
+    localStorage.removeItem('glance-schedule-mode-v2');
+    const d = new Date(); d.setDate(d.getDate() + 1);
+    useEntriesStore.setState({ decryptedEntries: [task(1, 'Call the plumber', { scheduledDate: toDateStr(d), scheduledTime: '09:00' })] as never });
+    renderGlance();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Show' }), { target: { value: 'up' } });
+    const list = screen.getByRole('list', { name: 'Coming up' });
+    expect(list).toHaveTextContent('Tomorrow');
+    expect(screen.getByRole('button', { name: /Call the plumber/ })).toHaveTextContent('9:00 AM');
+  });
+
+  it('the date steps a day at a time with ‹ ›, and Today goes back to the current day', () => {
+    renderGlance();
+    const fmt = (d: Date) => d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+    const now = new Date();
+    expect(screen.getByText(fmt(now))).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Next day' }));
+    const next = new Date(now); next.setDate(now.getDate() + 1);
+    expect(screen.getByText(fmt(next))).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Show' }), { target: { value: 'today' } });
+    expect(screen.getByText(fmt(now))).toBeInTheDocument();
+  });
+
+  it('Today never lists free time between items', () => {
+    useEntriesStore.setState({ decryptedEntries: [
+      task(1, 'First', { scheduledDate: today, scheduledTime: '22:00', scheduledHours: 0.5 }),
+      task(2, 'Second', { scheduledDate: today, scheduledTime: '23:55', scheduledHours: 0.05 }),
+    ] as never });
+    renderGlance();
+    expect(screen.getByRole('list', { name: 'Today' })).not.toHaveTextContent('Free time');
   });
 
   it('a long medications list stays within the screen and scrolls, so the last dose can be ticked', () => {

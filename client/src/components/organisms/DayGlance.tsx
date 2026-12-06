@@ -62,21 +62,29 @@ function readMorningOpen(): boolean {
 const TASK_START = 8 * 60;
 /* The schedule shows one day (with doses, the small hours and the evening), or four days / the
    week as the Planner's board — remembered per browser */
-type ScheduleMode = 'day' | 'days' | 'week';
+type ScheduleMode = 'today' | 'day' | 'days' | 'week' | 'up' | 'none';
+/* Today (the default): the day as a short list down a line — doses, events and tasks at their times,
+   the free time between them */
 const SCHEDULE_MODES: { value: ScheduleMode; label: string }[] = [
-  { value: 'day', label: 'Day' }, { value: 'days', label: '4 days' }, { value: 'week', label: 'Week' },
+  { value: 'today', label: 'Today' }, { value: 'week', label: 'Week' },
+  // Coming up: what the calendar has over the two weeks after the chosen day, as a list
+  { value: 'up', label: 'Coming up' },
+  // Tasks: the unfinished tasks not planned for any day
+  { value: 'none', label: 'Tasks' },
 ];
-const MODE_KEY = 'glance-schedule-mode-v1';
-function readMode(): ScheduleMode {
-  try { const m = localStorage.getItem(MODE_KEY); return m === 'days' || m === 'week' ? m : 'day'; } catch { return 'day'; }
-}
 /* The board shows just the days here (no Unscheduled list: the right column lists the tasks with no day) */
 const NO_CARDS: PlannerCard[] = [];
+/** Coming up: the two weeks after the chosen day */
+const UP_DAYS = 14;
 /** The shortest a card is drawn (about 20 minutes), so even a 5-minute one can be read and grabbed */
 const MIN_CARD = 30;
 const hourName = (h: number) => (h === 0 || h === 24 ? '12 AM' : h === 12 ? '12 PM' : h < 12 ? `${h} AM` : `${h - 12} PM`);
 const WEEK_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const LONG_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+/** "December 6, 2026" */
+function longDate(day: string): string {
+  return new Date(`${day}T12:00:00`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+}
 const dow = (day: string) => new Date(`${day}T12:00:00`).getDay();
 
 /** "14:30" → minutes from midnight; anything else → undefined */
@@ -106,18 +114,29 @@ const BarePill = styled(PillButton)`
 `;
 
 /* A trial: Your Agenda in a container of its own (a --bg-panel card with the light card shadow) */
-const Panel = styled.section`
+/* Your Agenda (two thirds) beside the dashboard's own cards (a third) — each its own card; stacked ≤1200px */
+const Split = styled.div`
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
   margin-top: 20px;
-  padding: 40px 32px 48px;
+  @media (max-width: 1200px) { grid-template-columns: minmax(0, 1fr); }
+`;
+
+/* The agenda alone: a card among the dashboard's cards (no row of its own) */
+const Alone = styled.div`
+  display: contents;
+`;
+
+const Panel = styled.section`
+  min-width: 0;
+  padding: 24px 32px 48px;
   border-radius: 16px;
   background: var(--bg-panel);
   box-shadow: var(--shadow-card);
-  /* Light: the container is the tiles' own near-white, so its cards (events, tasks, all-day) take a
-     grey a step darker to show */
-  html[data-theme='light'] & { --bg-tile: #eee9e3; }
-  @media (max-width: 760px) { padding: 30px 18px 34px; }
-  /* Light: no fill, just the edge (--shadow-card's ring) */
-  html[data-theme='light'] & { background: transparent; }
+  @media (max-width: 760px) { padding: 20px 18px 34px; }
+  /* Light: the card colour on the cool page (it had no fill on the cream one) */
 `;
 
 /* The title, then the Meds / Move row under it (lined up with the title, a divider above and below) */
@@ -128,21 +147,24 @@ const Head = styled.div`
 const TitleRow = styled.div`
   display: flex;
   flex-wrap: wrap; /* narrow: Meds, Move and the button drop under the title */
-  align-items: baseline;
+  align-items: center;
   /* Room between the title and the Meds row when it wraps under it */
   gap: 14px 18px;
+  /* A grey calendar, then the name in 26px Work Sans Light */
+  .title { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .title > span { flex: none; font-size: 24px; color: var(--text-muted); }
   h2 {
     margin: 0;
     font-family: var(--font-display);
-    font-size: 40px;
-    font-weight: 200;
-    line-height: 1.1;
+    font-size: 26px;
+    font-weight: 300;
+    line-height: 34px;
     color: var(--text-primary);
   }
   /* Phones / tablets: the title on its own line with a hairline under it, Meds / Move below */
   ${NAV_COMPACT} {
     row-gap: 4px;
-    h2 { flex-basis: 100%; padding-bottom: 24px; border-bottom: 1px solid var(--border-subtle); }
+    .title { flex-basis: 100%; padding-bottom: 18px; border-bottom: 1px solid var(--border-subtle); }
   }
   /* Only its own spans: a broad span rule here turned the pills' icons into their names */
   > span { font-family: var(--font-sans); font-size: 16px; color: var(--text-muted); }
@@ -163,7 +185,7 @@ const HeadActions = styled.div`
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px 26px;
+  gap: 8px 24px;
   margin-left: auto;
   align-self: center;
   /* Phones and tablets: under the title, from the left, lined up with its text */
@@ -186,8 +208,8 @@ const HeadStat = styled.button<{ $due?: boolean }>`
   border: none;
   background: none;
   font-family: var(--font-sans);
-  font-size: 15px;
-  color: var(--text-secondary);
+  font-size: 17px;
+  color: var(--text-primary);
   cursor: pointer;
   & > span:first-child { color: ${({ $due }) => ($due ? 'var(--chart-amber)' : 'var(--color-accent)')}; }
   /* "· 5 PM due": quiet grey */
@@ -247,11 +269,11 @@ const Week = styled.div`
   align-items: center;
   gap: 6px;
   /* A line between the title and the row, and one under it (room under the title first) */
-  margin-top: 32px;
-  padding-top: 18px;
+  margin-top: 22px;
+  padding-top: 14px;
   border-top: 1px solid var(--border-subtle);
   container-type: inline-size;
-  padding-bottom: 18px;
+  padding-bottom: 14px;
   border-bottom: 1px solid var(--border-subtle);
   /* A band a shade darker than the container, edge to edge across it */
   margin-left: -32px;
@@ -266,8 +288,8 @@ const Week = styled.div`
   ${NAV_COMPACT} { margin-top: 16px; }
 `;
 
-/* The days: about four months back and eight ahead, seven in view, scrolled sideways (or a week at a
-   time with ‹ ›); each snaps to the left edge */
+/* The days: about four months back and eight ahead, scrolled sideways (or a day at a time with ‹ ›).
+   Each day is one fixed width — never scaled so that seven fit — and snaps to the left edge */
 const DayStrip = styled.div`
   display: flex;
   gap: 6px;
@@ -276,12 +298,10 @@ const DayStrip = styled.div`
   scroll-snap-type: x proximity;
   scrollbar-width: none;
   &::-webkit-scrollbar { display: none; }
-  container-type: inline-size;
-  & > * { flex: 0 0 calc((100cqw - 36px) / 7); scroll-snap-align: start; }
-  @media (max-width: 640px) { gap: 2px; & > * { flex-basis: calc((100cqw - 12px) / 7); } }
+  & > * { flex: 0 0 84px; scroll-snap-align: start; }
 `;
 
-/* ‹ › either side of the days: a week back or ahead */
+/* ‹ › either side of the days: one day back or ahead */
 const StripBtn = styled.button`
   display: grid;
   place-items: center;
@@ -306,39 +326,24 @@ const WeekDay = styled.button<{ $on: boolean; $today: boolean }>`
   padding: 16px 14px;
   border: none;
   border-radius: 10px;
-  /* The chosen day: a soft lifted fill */
-  background: ${({ $on }) => ($on ? 'var(--bg-hover, rgba(255, 255, 255, 0.05))' : 'transparent')};
-  /* Light: the chosen day on its own warm tone, a shade darker than the row's band */
-  html[data-theme='light'] & { background: ${({ $on }) => ($on ? '#ebe6e1' : 'transparent')}; }
+  /* The current date: a soft lifted fill, always. Another day picked: a thin outline round it */
+  background: ${({ $today }) => ($today ? 'var(--bg-hover, rgba(255, 255, 255, 0.05))' : 'transparent')};
+  box-shadow: ${({ $on, $today }) => ($on && !$today ? 'inset 0 0 0 1px var(--border-default)' : 'none')};
+  /* Light: the current date on its own warm tone, a shade darker than the row's band */
+  html[data-theme='light'] & { background: ${({ $today }) => ($today ? '#e3eaf1' : 'transparent')}; }
   text-align: left;
   cursor: pointer;
   /* The month, small, above the weekday and date */
-  /* The weekday (TODAY on today, in the accent) and the date on one line */
-  .day { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
-  .day > small { ${cardLabel} font-size: 14px; font-weight: 300; line-height: 1; color: ${({ $today }) => ($today ? 'var(--color-accent-soft)' : 'var(--text-muted)')}; white-space: nowrap; }
-  .day > span { font-family: var(--font-sans); font-size: 14px; font-weight: 400; line-height: 1; color: ${({ $on }) => ($on ? 'var(--text-primary)' : 'var(--text-secondary)')}; }
-  /* Today reads "Today"; on phones / tablets just its weekday (still in the accent) */
-  .today-day { display: none; }
-  ${NAV_COMPACT} { .today-word { display: none; } .today-day { display: inline; } }
+  /* The weekday (three letters), then the date's number (the chosen day is written out above the schedule); today's in the accent */
+  .day { display: flex; align-items: baseline; gap: 8px; min-width: 0; white-space: nowrap; }
+  /* (the same size as the number beside it) */
+  .day > small { ${cardLabel} font-size: 14px; font-weight: 400; letter-spacing: 0; line-height: 1; color: ${({ $today }) => ($today ? 'var(--color-accent-soft)' : 'var(--text-muted)')}; white-space: nowrap; }
+  .day > span { font-family: var(--font-sans); font-size: 14px; font-weight: 400; line-height: 1; color: ${({ $on, $today }) => ($today ? 'var(--color-accent-soft)' : $on ? 'var(--text-primary)' : 'var(--text-secondary)')}; }
   &:hover .day > span { color: var(--text-primary); }
   &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   /* Nothing ever spills out of a day's box into the next one's */
   overflow: hidden;
-  /* Phones / tablets: the weekday over the date, centred, with less padding — side by side they
-     needed more room than a seventh of the strip, and ran over the chosen day's fill */
-  ${NAV_COMPACT} {
-    align-items: center;
-    padding: 12px 4px;
-    .day { flex-direction: column; align-items: center; gap: 6px; }
-    .day > small { font-size: 12px; letter-spacing: 0.06em; }
-  }
-  /* Phones: a seventh of the strip is about 30px, so just the date — no weekday — with today's
-     date in the accent */
-  @media (max-width: 640px) {
-    padding: 10px 0;
-    .day > small { display: none; }
-    .day > span { font-size: 15px; ${({ $today }) => ($today ? 'color: var(--color-accent-soft);' : '')} }
-  }
+  @media (max-width: 640px) { padding: 12px 10px; }
 `;
 
 const Marks = styled.div`
@@ -349,40 +354,13 @@ const Marks = styled.div`
   @media (max-width: 640px) { i { width: 10px; } }
 `;
 
-/* The schedule across two of the three columns, then the third — priorities, tasks due, wins */
+/* The schedule: all of Your Agenda's card (the cards beside it are outside it, in Split) */
 const Body = styled.div`
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  gap: 36px 64px;
-  /* Room under the date row before the schedule and lists */
+  /* Room under the tabs' hairline before the list */
   margin-top: 24px;
-  align-items: start;
-  /* A hairline between the columns while they're side by side */
-  @media (min-width: 1201px) {
-    column-gap: 32px;
-    & > :nth-child(2) { align-self: stretch; padding-left: 32px; border-left: 1px solid var(--border-subtle); }
-  }
-  @media (max-width: 1200px) { grid-template-columns: minmax(0, 1fr); }
   /* Room under each heading's line (Schedule, Priorities, Tasks due, Coming up…) before its content */
-  & > section > :first-child,
-  & > div > section > :first-child { margin-bottom: 14px; }
 `;
 
-/* The schedule's head: the Day / 4 days / Week switch between the title and its + */
-const ModeSwitch = styled.div`
-  margin-left: auto;
-  margin-right: 12px;
-  align-self: center;
-  /* The group: no fill behind it, just its border (the chosen option keeps its own fill) */
-  &&& [role='tablist'] {
-    background: none;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    /* (over the photo's frosted-glass rule, which would also change its outline and text) */
-    border-color: var(--border-control, var(--border-card));
-    --text-muted: inherit;
-  }
-`;
 
 /* The dashboard's widgets, under the schedule and priorities: a divider, then two across */
 /* The dashboard's widgets, under Your Agenda's container (out of it, on the page) */
@@ -400,6 +378,179 @@ const Col = styled.div`
   flex-direction: column;
   gap: 34px;
   min-width: 0;
+`;
+
+/* The Today list: one line down the left with a dot for each item — a dose or free time as a line of
+   text ("8:00 AM · Medication"), an event or task as a tinted card (its times over its title) */
+const DayList = styled.ol`
+  position: relative;
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 4px 0 0 44px;
+  font-family: var(--font-sans);
+  &::before {
+    content: '';
+    position: absolute;
+    left: 6px;
+    top: 0;
+    bottom: 34px;
+    width: 2px;
+    border-radius: 1px;
+    background: color-mix(in srgb, var(--color-accent-fill, var(--color-accent)) 45%, transparent);
+  }
+  & > li { position: relative; padding: 14px 0; }
+  /* The dot, on the line, level with the item's first line (a card's: its times) */
+  & > li[data-dot]::before {
+    content: '';
+    position: absolute;
+    left: -44px;
+    top: 19px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--color-accent-fill, var(--color-accent));
+  }
+  & > li[data-card]::before { top: 33px; }
+  .line { display: block; width: 100%; padding: 0; border: none; background: none; text-align: left; font: inherit; font-size: 16px; line-height: 24px; color: var(--text-primary); }
+  button.line { cursor: pointer; }
+  button.line:hover { color: var(--color-accent-link); }
+  li[data-past] .line { color: var(--text-muted); }
+  /* A dose is not an event: just a small pill icon on the line at its place in the day — no text.
+     Grey; amber while it's due; the accent once taken. It opens that time's medications to tick */
+  & > li[data-dose] { height: 24px; padding: 0; }
+  & > li[data-dose]::before { content: none; }
+  /* A small circle on the line with the icon drawn filled in its centre, in the accent (amber while
+     it's due; faded once taken). The circle is a faint tint of that colour — never a bright fill */
+  .dose { --dose: var(--color-accent-soft); position: absolute; left: -46px; top: 2px; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: none; border-radius: 50%; background: color-mix(in srgb, var(--dose) 14%, var(--bg-panel)); color: var(--dose); cursor: pointer; }
+  html[data-theme='light'] & .dose { background: color-mix(in srgb, var(--dose) 12%, var(--bg-app)); }
+  .dose > span { font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 20; font-weight: 400; }
+  .dose[data-state='due'] { --dose: var(--chart-amber); }
+  /* Taken: the same, faded back */
+  .dose[data-state='taken'] { opacity: 0.5; }
+  .dose:hover { background: color-mix(in srgb, var(--dose) 28%, var(--bg-panel)); }
+  .dose:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  /* Coming up: no line or dots down the left — a line an item (the day once, its name, its time or
+     kind), with a hairline between one day and the next */
+  &[data-plain] { padding-left: 0; }
+  &[data-plain]::before, &[data-plain] > li::before { content: none; }
+  & > li.up { display: grid; grid-template-columns: 104px minmax(0, 1fr); column-gap: 12px; align-items: baseline; padding: 7px 0; }
+  & > li.up[data-first] { margin-top: 10px; padding-top: 17px; border-top: 1px solid var(--border-subtle); }
+  .up .when { font-size: 14px; color: var(--text-muted); white-space: nowrap; }
+  .up button { min-width: 0; padding: 0; border: none; background: none; text-align: left; font: inherit; font-size: 16px; line-height: 24px; color: var(--text-primary); cursor: pointer; }
+  .up button small { margin-left: 10px; font-size: 14px; color: var(--text-muted); }
+  .up button[data-done] { text-decoration: line-through; color: var(--text-muted); }
+  .up button:hover { color: var(--color-accent-link); }
+  .up button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  /* No day: a line a task, hairlines between */
+  & > li.nd { padding: 0; border-bottom: 1px solid var(--border-subtle); }
+  .nd button { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: 100%; padding: 12px 0; border: none; background: none; text-align: left; font: inherit; font-size: 16px; line-height: 24px; color: var(--text-primary); cursor: pointer; }
+  .nd button small { flex: 0 1 auto; min-width: 0; max-width: 55%; font-size: 14px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+  .nd button:hover { color: var(--color-accent-link); }
+  .nd button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  .card {
+    position: relative;
+    display: block;
+    /* The whole width of the list (no narrow column of cards with empty room beside them) */
+    width: calc(100% + 6px);
+    margin-left: -6px;
+    padding: 14px 20px 18px;
+    border: none;
+    border-radius: 12px;
+    background: var(--bg-tile);
+    text-align: left;
+    font: inherit;
+    cursor: pointer;
+  }
+  .card small { display: block; margin-bottom: 6px; font-size: 14px; color: var(--text-muted); }
+  .card span { display: block; font-size: 16px; line-height: 1.6; color: var(--text-primary); }
+  .card[data-done] span, .card[data-blocked] span { text-decoration: line-through; color: var(--text-muted); }
+  .card:hover span { color: var(--color-accent-link); }
+  .card:focus-visible, button.line:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  /* A task's tick, at the card's right */
+  .tick { position: absolute; top: 50%; right: 14px; transform: translateY(-50%); display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: none; border-radius: 50%; background: none; cursor: pointer; }
+  li:has(.tick) .card { padding-right: 52px; }
+  /* The link at the foot, clear of the line */
+  & > li.foot { padding: 18px 0 0; }
+  & > li.foot button { padding: 0; border: none; background: none; font: inherit; font-size: 16px; color: var(--color-accent-link); cursor: pointer; }
+  & > li.foot button:hover { text-decoration: underline; }
+  .none { margin: 0; font-size: 15px; color: var(--text-muted); }
+`;
+
+/* The chosen day written out above the schedule ("December 6th, 2026"): thin Work Sans */
+/* The date at the left, the Today / Day / 4 days / Week switch level with it at the right
+   (under it when the card is too narrow for both) */
+/* "‹ December 6, 2026 ›" at the left, "+ Add task" at the right, between two full-width hairlines */
+const DateNav = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  /* A hairline above and below it, running the card's full width (past its side padding) */
+  margin: 22px -32px 0;
+  padding: 14px 32px;
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  @media (max-width: 760px) { margin-left: -18px; margin-right: -18px; padding-left: 18px; padding-right: 18px; }
+  .nav { display: flex; align-items: center; gap: 12px; min-width: 0; }
+`;
+
+const NavArrow = styled.button`
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin: 0 -6px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  &:hover { color: var(--text-primary); }
+  &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+`;
+
+/* "Today ⌄": which view the schedule shows (Today / Week / Coming up / Tasks), a filled box with
+   its chevron, the real <select> invisible over it (like the dashboard's other pickers) */
+const ModePick = styled.label`
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  padding: 0 14px 0 16px;
+  border-radius: 10px;
+  background: var(--bg-tile);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  color: var(--text-primary);
+  cursor: pointer;
+  & > svg { color: var(--text-muted); }
+  &:hover > svg { color: var(--text-primary); }
+  /* No ring round the box while its list is open or after a choice (the user's call): focus shows
+     as the chevron brightening instead */
+  &&&:has(select:focus-visible) { outline: none; }
+  &:has(select:focus-visible) > svg { color: var(--text-primary); }
+  select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
+`;
+
+/* The right of the date row: the view picker, then + Add task */
+const DateTools = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-left: auto;
+`;
+
+const DayTitle = styled.p`
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 16px;
+  font-weight: 300;
+  line-height: 1.3;
+  color: var(--text-primary);
 `;
 
 /* A section's head inside the panel: the card label over a light rule, an aside on the right */
@@ -447,8 +598,7 @@ const AllDayTile = styled.button`
   border: none;
   border-radius: 8px;
   background: var(--bg-tile);
-  /* Dark: the agenda's cards a little lighter than the tiles' #1b1d25 */
-  html[data-theme='dark'] & { background: #21242d; }
+  /* Dark: the nested surface, like every tile */
   text-align: left;
   font-family: var(--font-sans);
   font-size: 15px;
@@ -508,8 +658,7 @@ const BlockBtn = styled.button<{ $kind: Kind }>`
   border: 1px solid transparent;
   border-radius: 8px;
   background: var(--bg-tile);
-  /* Dark: the agenda's cards a little lighter than the tiles' #1b1d25 */
-  html[data-theme='dark'] & { background: #21242d; }
+  /* Dark: the nested surface, like every tile */
   text-align: left;
   font-family: var(--font-sans);
   font-size: 15px;
@@ -553,22 +702,20 @@ const CardTick = styled.button`
 `;
 
 /* Schedule's +: just the plus in the accent (no circle), across from the heading */
-const AddBtn = styled.button`
-  align-self: center;
-  /* Taller than the label: pulled in, so this head's rule stays level with the columns' beside it */
-  margin: -8px -6px -8px 0;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
+/* "+ Add task", across from the date: a quiet accent link */
+const AddTask = styled.button`
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 0;
   border: none;
-  border-radius: 6px;
-  background: transparent;
+  background: none;
+  font-family: var(--font-sans);
+  font-size: 16px;
   color: var(--color-accent-soft, var(--color-accent));
   cursor: pointer;
-  &:hover { color: var(--color-accent); background: var(--bg-hover); }
-  &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  &:hover { color: var(--color-accent); }
+  &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
 `;
 
 /* The + opens this under the heading: one outlined box (what | time), then Add / Cancel */
@@ -837,9 +984,9 @@ const Pop = styled.div`
   h4 { flex: none; margin: 0 0 8px; padding-right: 28px; ${cardLabel} }
   /* Light: its own warm fill, and the lines between its rows a step darker so they show on it
      (set as --border-subtle here, so the as-needed rows inside follow too) */
-  html[data-theme='light'] & { background: #efeae5; --border-subtle: #e0d9d2; }
+  html[data-theme='light'] & { background: var(--bg-tile); --border-subtle: #d6dfe8; }
   /* Light, the Medications list only: near-white, its row lines lighter */
-  html[data-theme='light'] &[data-meds] { background: #fffefa; --border-subtle: #ebe5df; }
+  html[data-theme='light'] &[data-meds] { background: #fcfdff; --border-subtle: #dee5ec; }
 `;
 
 /* The rows of a pop-up: they scroll inside it when there are more than fit, so the last
@@ -957,10 +1104,39 @@ function overUnscheduleList(x: number, y: number): boolean {
 
 /* ── The panel ── */
 
+/** The unfinished tasks with no day — ideas from the backlog last, newest first within each — as a
+ *  card of its own on the dashboard (the first eight, Show all N for the rest). A card dragged here
+ *  from the week's board leaves its day (`data-unschedule-drop`) */
+export function NoDayTasks() {
+  const openInJournal = useOpenInJournal();
+  const { tasks } = usePlanData();
+  const [all, setAll] = useState(false);
+  const list = useMemo(() => tasks.map(t => ({ ...t, ...plannerFacts(t.id, t.fields, t.created) }))
+    .filter(t => !t.done && !t.scheduled)
+    .sort((x, y) => Number(x.backlog) - Number(y.backlog) || y.created - x.created), [tasks]);
+  const SHOWN = 8;
+  return (
+    <NoDay aria-label="Tasks with no day" data-unschedule-drop="">
+      <div className="head"><h2>Tasks with no day</h2></div>
+      {list.length === 0 && <p className="count">No tasks without a day</p>}
+      {list.length > 0 && <ul>
+        {(all ? list : list.slice(0, SHOWN)).map(t => (
+          <li key={t.id}><button type="button" className="name" onClick={() => openInJournal(t.id)}>{t.title}</button></li>
+        ))}
+      </ul>}
+      {list.length > SHOWN && (
+        <button type="button" aria-expanded={all} onClick={() => setAll(v => !v)}>{all ? 'Show fewer' : `Show all ${list.length}`}</button>
+      )}
+    </NoDay>
+  );
+}
+
 export function DayGlance({ side, widgets, weather, financeOn, medsOn, exerciseOn }: {
   /** The right column: the dashboard's cards there (Priorities, Wins… — dragged in and out), handed
    *  the tasks-with-no-day list to place among them (null when there are none) */
-  side: (noDay: ReactNode) => ReactNode;
+  /** A column drawn beside the agenda (the tasks with no day handed to it). Left out on the dashboard,
+   *  where the agenda is a card like the others and the tasks with no day are `NoDayTasks` */
+  side?: (noDay: ReactNode) => ReactNode;
   /** The dashboard's draggable widgets, under Your Agenda */
   widgets?: ReactNode;
   /** Today's weather at home ("56° and cloudy in Portland"), shown after today's date */
@@ -975,7 +1151,9 @@ export function DayGlance({ side, widgets, weather, financeOn, medsOn, exerciseO
   const createEntry = useCreateEntry();
   const entries = useEntriesStore(s => s.decryptedEntries);
   const allTopics = useEntriesStore(s => s.allTopics);
-  const { tasks } = usePlanData();
+  const { tasks, goals } = usePlanData();
+  // A task's goal by name (through its milestone too); none = a todo
+  const goalNames = useMemo(() => new Map(goals.map(g => [g.id, g.title])), [goals]);
   const [savedOrder] = useEncryptedSetting<PlannerOrder>('plannerOrder', NO_ORDER);
   const order = useMemo(() => parsePlannerOrder(savedOrder), [savedOrder]);
   const { records: bills } = useFinance('bills', { enabled: financeOn });
@@ -999,15 +1177,12 @@ export function DayGlance({ side, widgets, weather, financeOn, medsOn, exerciseO
       return next;
     }, { replace: true, state: null });
   }, [picked]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [mode, setModeState] = useState<ScheduleMode>(readMode);
+  // Always opens on Today: the view isn't remembered (Week, Coming up and Tasks are a click away)
+  const [mode, setMode] = useState<ScheduleMode>('today');
   // A schedule card carried over the tasks-with-no-day list (shown under the pointer)
   const [offTo, setOffTo] = useState<{ title: string; x: number; y: number } | null>(null);
   // The tasks with no day: the first few, or all of them once opened
   const [noDayAll, setNoDayAll] = useState(false);
-  const setMode = (m: ScheduleMode) => {
-    setModeState(m);
-    try { localStorage.setItem(MODE_KEY, m); } catch { /* per browser only */ }
-  };
   const [morningOpen, setMorningOpen] = useState(readMorningOpen);
   const toggleMorning = () => setMorningOpen(v => {
     try { localStorage.setItem(MORNING_KEY, v ? '0' : '1'); } catch { /* per browser only */ }
@@ -1136,6 +1311,17 @@ export function DayGlance({ side, widgets, weather, financeOn, medsOn, exerciseO
     const w = cellWidth();
     if (w) setFirstInView(Math.round((stripRef.current?.scrollLeft ?? 0) / w));
   };
+  // ‹ › beside the date: a day back or ahead (a week in Week)
+  const stepDay = (n: number) => {
+    const next = addDays(day, n * (mode === 'week' ? 7 : 1));
+    setPicked(next === today ? null : next);
+  };
+  // Today (the tab): the date strip scrolls back so the current day is first in view
+  const showToday = () => {
+    const i = stripDays.indexOf(today);
+    const w = cellWidth();
+    if (i >= 0 && w) stripRef.current?.scrollTo({ left: i * w, behavior: 'smooth' });
+  };
   const stripBy = (n: number) => {
     const w = cellWidth();
     stripRef.current?.scrollBy({ left: n * w, behavior: 'smooth' });
@@ -1183,11 +1369,9 @@ export function DayGlance({ side, widgets, weather, financeOn, medsOn, exerciseO
   const routines = useRoutineChecklist(day);
 
   /* Events and meetings on the days of the week shown (repeats included) */
-  const eventsByDay = useMemo(() => {
+  const eventsIn = (from: string, to: string) => {
     const map = new Map<string, { id: number; kind: Kind; title: string; start?: number; end?: number; where?: string }[]>();
     const names = new Map(allTopics.map(t => [t.id, t.name]));
-    const from = week[0];
-    const to = week[6];
     for (const e of entries) {
       const meta = e.metadata as Record<string, unknown> | undefined;
       const name = names.get(meta?._taxonomyId as number);
@@ -1209,7 +1393,10 @@ export function DayGlance({ side, widgets, weather, financeOn, medsOn, exerciseO
       }
     }
     return map;
-  }, [entries, allTopics, week[0]]); // eslint-disable-line react-hooks/exhaustive-deps
+  };
+  const eventsByDay = useMemo(() => eventsIn(week[0], week[6]), [entries, allTopics, week[0]]); // eslint-disable-line react-hooks/exhaustive-deps
+  // …and over the two weeks after the chosen day (the Coming up tab; not worked out otherwise)
+  const laterEvents = useMemo(() => (mode === 'up' ? eventsIn(addDays(day, 1), addDays(day, UP_DAYS)) : new Map() as ReturnType<typeof eventsIn>), [entries, allTopics, day, mode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* The Planner's tasks on each day (unfinished, in the day's order) */
   const planned = useMemo(() => tasks.map(t => ({ ...t, ...plannerFacts(t.id, t.fields, t.created) })), [tasks]);
@@ -1298,6 +1485,40 @@ export function DayGlance({ side, widgets, weather, financeOn, medsOn, exerciseO
   /* Bills due that day: one icon at the top of the day */
   const dayBills = financeOn ? billOccurrences(bills, day, day).map(o => o.bill) : [];
 
+  const nowMins = now.getHours() * 60 + now.getMinutes();
+  /* Today's list: the day's doses, events and tasks in time order (no "Free time" lines) */
+  type DayItem = { key: string; at: number; order: number } & (
+    | { kind: 'dose'; time: string; label: string; pending: boolean }
+    | { kind: 'block'; block: Block });
+  const sortedBlocks = [...blocks].sort((a, c) => a.start - c.start || a.title.localeCompare(c.title));
+  const dayItems: DayItem[] = [
+    ...doseGroups.map(g => ({
+      key: `d${g.time}`, at: g.mins!, order: 0, kind: 'dose' as const, time: g.time, pending: pendingOf(g).length > 0,
+      label: g.doses.length === 1 ? g.doses[0].medicationName : `${g.doses.length} medications`,
+    })),
+    ...sortedBlocks.map(b => ({ key: b.key, at: b.start, order: 1, kind: 'block' as const, block: b })),
+  ];
+  dayItems.sort((a, c) => a.at - c.at || a.order - c.order);
+
+  /* The Coming up tab: what the calendar has over the two weeks after the chosen day — events and
+     meetings, tasks planned for a day, unfinished tasks' deadlines and (Finance on) bills due */
+  const upFrom = addDays(day, 1);
+  const upTo = addDays(day, UP_DAYS);
+  const upcoming = mode !== 'up' ? [] : [
+    ...[...laterEvents].flatMap(([d, list]) => list.map((ev, i) => ({
+      key: `e${ev.id}-${d}-${i}`, day: d, at: ev.start, title: ev.title, note: ev.start === undefined ? 'All day' : clock(ev.start), open: () => openInJournal(ev.id), done: false,
+    }))),
+    ...planned.filter(t => t.scheduled >= upFrom && t.scheduled <= upTo).map(t => ({
+      key: `t${t.id}`, day: t.scheduled, at: t.at, title: t.title, note: t.at === undefined ? 'Task' : clock(t.at), open: () => openInJournal(t.id), done: t.done,
+    })),
+    ...planned.filter(t => !t.done && !t.scheduled && t.deadline >= upFrom && t.deadline <= upTo).map(t => ({
+      key: `d${t.id}`, day: t.deadline, at: undefined as number | undefined, title: t.title, note: 'Task deadline', open: () => openInJournal(t.id), done: false,
+    })),
+    ...(financeOn ? billOccurrences(bills, upFrom, upTo).map(o => ({
+      key: `b${o.bill.id}${o.date}`, day: o.date, at: undefined as number | undefined, title: o.bill.name, note: `${formatCents(o.bill.amountCents)} due`, open: () => navigate('/finance'), done: false,
+    })) : []),
+  ].sort((a, c) => a.day.localeCompare(c.day) || (a.at ?? 1e9) - (c.at ?? 1e9) || a.title.localeCompare(c.title));
+
   // Unfinished tasks with no day — ideas from the backlog too (a new task starts there), so any
   // task can be dragged onto the schedule from here
   const noDay = planned.filter(t => !t.done && !t.scheduled).length;
@@ -1305,7 +1526,6 @@ export function DayGlance({ side, widgets, weather, financeOn, medsOn, exerciseO
   /* The header's pills: meds taken that day, and the exercise schedule's minutes */
   const medTotal = medsOn ? doses.groups.reduce((n, g) => n + g.doses.length, 0) : 0;
   const medTaken = dosesForDay ? doses.taken : 0;
-  const nowMins = now.getHours() * 60 + now.getMinutes();
   const nextDue = isToday && dosesForDay ? doseGroups.find(g => pendingOf(g).length > 0 && g.mins! <= nowMins + 60)?.mins : undefined;
   const moveTotal = exerciseOn ? routines.slots.reduce((n, s) => n + (s.routine.minutes || 0), 0) : 0;
   const moveDone = exerciseOn ? routines.slots.filter(routines.isDone).reduce((n, s) => n + (s.routine.minutes || 0), 0) : 0;
@@ -1450,85 +1670,94 @@ export function DayGlance({ side, widgets, weather, financeOn, medsOn, exerciseO
     </PopRow>
   );
 
+  // Alone (the dashboard's card), or two thirds beside a column
+  const Wrap = side ? Split : Alone;
   return (
     <>
+    <Wrap>
     <Panel aria-label="Day at a glance">
-      <Head>
-        {/* "Your Agenda"; Meds, Move and the Planner button at the right (the week row shows the day) */}
+      {/* Alone (a dashboard card): room at the title row's right for the card's grip in the corner */}
+      <Head style={side ? undefined : { paddingRight: 30 }}>
+        {/* "Today's Plan" (the agenda); Meds, Move and the Planner button at the right (the week row shows the day) */}
         <TitleRow>
-          <h2>Your Agenda</h2>
+          <div className="title">
+            <MaterialIcon $size={24} aria-hidden="true">calendar_month</MaterialIcon>
+            <h2>Today’s Plan</h2>
+          </div>
           <HeadActions>
             {(medTotal > 0 || asNeededShown) && (
               <HeadStat type="button" $due={nextDue !== undefined} onClick={e => openFrom('meds', e)}
+                title={nextDue !== undefined ? `Medications · ${shortClock(nextDue)} due` : 'Medications'}
                 aria-label={medTotal > 0 ? `Medications: ${medTaken} of ${medTotal} taken` : 'Medications as needed'}>
-                <MaterialIcon $size={23} aria-hidden="true">health_and_safety</MaterialIcon>
-                {medTotal > 0 ? <>Meds {medTaken} of {medTotal}</> : 'Meds as needed'}{nextDue !== undefined && <strong> · {shortClock(nextDue)} due</strong>}
+                <MaterialIcon $size={22} aria-hidden="true">health_and_safety</MaterialIcon>
+                {/* "0/9": taken of the day's doses (amber icon while one is due; when, in its tooltip) */}
+                {medTotal > 0 ? `${medTaken}/${medTotal}` : 'As needed'}
               </HeadStat>
             )}
             {moveTotal > 0 && (
-              <HeadStat type="button" onClick={() => navigate('/health/exercise/schedule')} aria-label={`Move: ${moveDone} of ${moveTotal} minutes`}>
-                <MaterialIcon $size={17} aria-hidden="true">directions_run</MaterialIcon>
-                Move {moveDone} min
+              <HeadStat type="button" onClick={() => navigate('/health/exercise/schedule')} aria-label={`Move: ${moveDone} of ${moveTotal} minutes`} title="Exercise schedule">
+                <MaterialIcon $size={22} aria-hidden="true">footprint</MaterialIcon>
+                {moveDone} min
               </HeadStat>
             )}
             <ExpandBtn type="button" aria-label="Open this day in the Planner" title="Open in the Planner"
               onClick={() => navigate('/goals/planner', { state: { plannerDay: day } })}>
-              <Icon name="maximize" size={16} strokeWidth={1.8} />
+              <Icon name="maximize" size={18} strokeWidth={1.8} />
             </ExpandBtn>
           </HeadActions>
         </TitleRow>
+
+        {/* ‹ December 6, 2026 › — a day at a time (a week in Week) — with + Add task across from it */}
+        <DateNav>
+          <div className="nav">
+            <NavArrow type="button" aria-label={mode === 'week' ? 'Previous week' : 'Previous day'} title={mode === 'week' ? 'Previous week' : 'Previous day'} onClick={() => stepDay(-1)}>
+              <Icon name="chevron-left" size={20} strokeWidth={2} />
+            </NavArrow>
+            <DayTitle aria-live="polite">{longDate(day)}</DayTitle>
+            <NavArrow type="button" aria-label={mode === 'week' ? 'Next week' : 'Next day'} title={mode === 'week' ? 'Next week' : 'Next day'} onClick={() => stepDay(1)}>
+              <Icon name="chevron-right" size={20} strokeWidth={2} />
+            </NavArrow>
+          </div>
+          <DateTools>
+            {/* Today / Week / Coming up / Tasks as a drop-down. Today always goes back to the current day */}
+            <ModePick>
+              {SCHEDULE_MODES.find(m => m.value === mode)?.label ?? 'Today'}
+              <Icon name="chevron-down" size={18} strokeWidth={1.8} />
+              {/* On another day in Today, nothing is selected, so choosing Today still fires (back to the current day) */}
+              <select aria-label="Show" value={mode === 'today' && !isToday ? '' : mode}
+                onChange={e => { const m = e.target.value as ScheduleMode; if (m === 'today') setPicked(null); setMode(m); }}>
+                {mode === 'today' && !isToday && <option value="" hidden>Today</option>}
+                {SCHEDULE_MODES.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
+              </select>
+            </ModePick>
+            {/* In every view: it plans a task for the chosen day */}
+            <AddTask type="button" aria-label={`Add a task to ${isToday ? 'today' : `${WEEK_NAMES[dow(day)]} ${mm}/${dd}`}`} aria-expanded={adding}
+              onClick={openAdd}>
+              <Icon name={adding ? 'x' : 'plus'} size={18} strokeWidth={2} />{adding ? 'Cancel' : 'Add task'}
+            </AddTask>
+          </DateTools>
+        </DateNav>
       </Head>
 
-      <Week role="group" aria-label="Days">
-        {/* The month of the days in view, at the left, abbreviated ("Nov", or "Nov – Dec") */}
-        <WeekMonth>
-          {[...new Set(inView.map(d => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { month: 'short' })))].join(' – ')}
-        </WeekMonth>
-        <StripBtn type="button" aria-label="Earlier days" title="Earlier" onClick={() => stripBy(-7)}>
-          <Icon name="chevron-left" size={16} strokeWidth={2} />
-        </StripBtn>
-        <DayStrip ref={stripRef} onScroll={onStripScroll}>
-        {stripDays.map(d => {
-          const marks = marksOf(d);
-          const on = d === day;
-          return (
-            <WeekDay key={d} type="button" $on={on} $today={d === today} aria-pressed={on}
-              aria-label={`${LONG_NAMES[dow(d)]} ${Number(d.slice(8))}${d === today ? ', today' : ''}${marks.length ? `, ${marks.length} planned` : ''}`}
-              onClick={() => setPicked(d === today ? null : d)}>
-              <div className="day"><small>{d === today
-                ? <><span className="today-word">Today</span><span className="today-day">{WEEK_NAMES[dow(d)]}</span></>
-                : WEEK_NAMES[dow(d)]}</small><span>{Number(d.slice(8))}</span></div>
-            </WeekDay>
-          );
-        })}
-        </DayStrip>
-        <StripBtn type="button" aria-label="Later days" title="Later" onClick={() => stripBy(7)}>
-          <Icon name="chevron-right" size={16} strokeWidth={2} />
-        </StripBtn>
-      </Week>
 
       <Body>
         {/* The schedule */}
         <section aria-label="Schedule">
-          <SubHead>
-            {/* The bills due that day: one icon beside the heading */}
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-              <h3>Schedule</h3>
-              {mode === 'day' && dayBills.length > 0 && (
-                <Marker as="button" type="button" $due style={{ position: 'relative', left: 0, transform: 'none' }}
-                  aria-label={`${dayBills.length} bill${dayBills.length === 1 ? '' : 's'} due`} title="Bills due"
-                  onClick={e => openFrom('bill', e)}>
-                  <MaterialIcon $size={16} aria-hidden="true">receipt_long</MaterialIcon>
-                </Marker>
-              )}
-            </span>
-            <ModeSwitch><FilterTabs options={SCHEDULE_MODES} active={mode} onChange={setMode} /></ModeSwitch>
-            {mode === 'day' && <AddBtn type="button" aria-label={`Add a task to ${isToday ? 'today' : `${WEEK_NAMES[dow(day)]} ${mm}/${dd}`}`} aria-expanded={adding}
-              title="Add a task" onClick={openAdd}>
-              <Icon name={adding ? 'x' : 'plus'} size={20} strokeWidth={2} />
-            </AddBtn>}
-          </SubHead>
-          {adding && mode === 'day' && (
+          {/* The Day view's row: the bills due that day as one icon, over its hairline */}
+          {mode === 'day' && (
+            <SubHead style={{ marginBottom: 14 }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                {dayBills.length > 0 && (
+                  <Marker as="button" type="button" $due style={{ position: 'relative', left: 0, transform: 'none' }}
+                    aria-label={`${dayBills.length} bill${dayBills.length === 1 ? '' : 's'} due`} title="Bills due"
+                    onClick={e => openFrom('bill', e)}>
+                    <MaterialIcon $size={16} aria-hidden="true">receipt_long</MaterialIcon>
+                  </Marker>
+                )}
+              </span>
+            </SubHead>
+          )}
+          {adding && (
             <AddForm onSubmit={e => { e.preventDefault(); void addPlanned(); }}
               onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); setAdding(false); } }}>
               <div className="box">
@@ -1542,8 +1771,92 @@ export function DayGlance({ side, widgets, weather, financeOn, medsOn, exerciseO
               </div>
             </AddForm>
           )}
-          {mode !== 'day' ? (
-            <AgendaBoard mode={mode} day={day} onPickDay={d => { setPicked(d === today ? null : d); setMode('day'); }}
+          {mode === 'today' ? (
+            <DayList aria-label={isToday ? 'Today' : 'The day'}>
+              {dayHolidays.map(h => (
+                <li key={`h${h.name}`} data-dot=""><span className="line">{h.name} · {h.federal ? 'Federal holiday' : 'Holiday'}</span></li>
+              ))}
+              {allDay.map(ev => (
+                <li key={`a${ev.id}`} data-dot=""><button type="button" className="line" onClick={() => openInJournal(ev.id)}>All day · {ev.title}</button></li>
+              ))}
+              {/* Bills due that day (Finance on): one bill icon on the line, opening their list (as a dose's pill does) */}
+              {dayBills.length > 0 && (
+                <li data-dose="">
+                  <button type="button" className="dose" data-state="due"
+                    title={`${dayBills.length} bill${dayBills.length === 1 ? '' : 's'} due: ${dayBills.map(b => b.name).join(', ')}`}
+                    aria-label={`${dayBills.length} bill${dayBills.length === 1 ? '' : 's'} due`}
+                    onClick={e => openFrom('bill', e)}>
+                    <MaterialIcon $size={12} aria-hidden="true">receipt_long</MaterialIcon>
+                  </button>
+                </li>
+              )}
+              {dayItems.map(it => it.kind === 'dose' ? (
+                <li key={it.key} data-dot="" data-dose="" data-past={it.pending ? undefined : ''}>
+                  {/* A dose time: a pill icon on the line (its time and medications are the tooltip and the list it
+                      opens) — amber while due, the accent once taken */}
+                  <button type="button" className="dose" title={`${clock(it.at)} · ${it.label}${!it.pending && dosesForDay ? ' · taken' : ''}`}
+                    data-state={!it.pending && dosesForDay ? 'taken' : it.pending && dosesForDay && isToday && it.at <= nowMins ? 'due' : undefined}
+                    aria-label={`${clock(it.at)}, ${it.label}${!it.pending && dosesForDay ? ', taken' : ''}`}
+                    onClick={e => openFrom('dose', e, it.time)}>
+                    <MaterialIcon $size={12} aria-hidden="true">pill</MaterialIcon>
+                  </button>
+                </li>
+              ) : (
+                <li key={it.key} data-dot="" data-card="">
+                  <button type="button" className="card" data-done={it.block.done ? '' : undefined} data-blocked={it.block.blocked ? '' : undefined}
+                    title={it.block.blocked ? `Blocked by ${it.block.blocked}` : undefined} onClick={() => openInJournal(it.block.id)}>
+                    <small>{clock(it.block.start)} – {clock(it.block.end)}{it.block.blocked ? ' · Blocked' : ''}</small>
+                    <span>{it.block.title}</span>
+                  </button>
+                  {it.block.kind === 'task' && (
+                    <button type="button" className="tick" role="checkbox" aria-checked={!!it.block.done}
+                      aria-label={it.block.done ? `Mark “${it.block.title}” not done` : `Mark “${it.block.title}” done`}
+                      onClick={() => { const t = tasks.find(x => x.id === it.block.id); if (t) tick(t); }}>
+                      <TickMark checked={!!it.block.done} size={18} />
+                    </button>
+                  )}
+                </li>
+              ))}
+              {dayHolidays.length + allDay.length + dayBills.length + dayItems.length === 0 && (
+                <li><p className="none">Nothing planned {isToday ? 'today' : 'this day'}. Use + to add a task.</p></li>
+              )}
+              <li className="foot"><button type="button" onClick={() => navigate('/calendar')}>View full calendar</button></li>
+            </DayList>
+          ) : mode === 'up' ? (
+            /* Coming up: the same line and dots, a line an item, each day named once */
+            <DayList aria-label="Coming up" data-plain="">
+              {upcoming.length === 0 && <li><p className="none">Nothing in the two weeks after {isToday ? 'today' : 'this day'}.</p></li>}
+              {upcoming.map((u, i) => {
+                const d = new Date(`${u.day}T12:00:00`);
+                const first = i === 0 || upcoming[i - 1].day !== u.day;
+                return (
+                  <li key={u.key} className="up" data-dot={first ? '' : undefined} data-first={first && i > 0 ? '' : undefined}>
+                    <span className="when">{first ? (u.day === addDays(today, 1) ? 'Tomorrow' : d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })) : ''}</span>
+                    <button type="button" data-done={u.done ? '' : undefined} onClick={u.open}>{u.title}<small>{u.note}</small></button>
+                  </li>
+                );
+              })}
+              <li className="foot"><button type="button" onClick={() => navigate('/calendar')}>View full calendar</button></li>
+            </DayList>
+          ) : mode === 'none' ? (
+            /* Tasks: every unfinished task with no day — ideas last, newest first within each — a line each */
+            <DayList aria-label="Tasks with no day" data-plain="">
+              {/* What the list is, above it */}
+              <li><p className="none" style={{ paddingBottom: 10 }}>{noDayTasks.length === 0
+                ? 'Every task has been scheduled or planned.'
+                : 'These tasks have not been scheduled or planned yet.'}</p></li>
+              {noDayTasks.map(t => (
+                <li key={t.id} className="nd">
+                  <button type="button" onClick={() => openInJournal(t.id)}>{t.title}
+                    {/* What it belongs to: its goal's name, or "Todo" with none — then its deadline, if it has one */}
+                    <small>{(t.goalId && goalNames.get(t.goalId)) || 'Todo'}{t.deadline ? ` · due ${new Date(`${t.deadline}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ''}</small>
+                  </button>
+                </li>
+              ))}
+              <li className="foot"><button type="button" onClick={() => navigate('/goals/planner')}>Place them in the Planner</button></li>
+            </DayList>
+          ) : mode !== 'day' ? (
+            <AgendaBoard mode={mode} day={day} onPickDay={d => { setPicked(d === today ? null : d); setMode('today'); }}
               onStep={dir => setPicked(addDays(day, dir * (mode === 'week' ? 7 : 4)))} />
           ) : (
           <Timeline>
@@ -1650,28 +1963,6 @@ export function DayGlance({ side, widgets, weather, financeOn, medsOn, exerciseO
           )}
         </section>
 
-        <Col>
-          {side(
-            // Always there: a task dragged here from the schedule (or the 4-day / week board) leaves its day
-            <NoDay aria-label="Tasks with no day" data-unschedule-drop="" data-over={offTo ? '' : undefined}>
-              <div className="head"><h2>Tasks with no day</h2></div>
-              {noDay === 0 && <p className="count">No tasks without a day</p>}
-              {noDay > 0 && <ul>
-                {(noDayAll ? noDayTasks : noDayTasks.slice(0, NO_DAY_SHOWN)).map(t => (
-                  <li key={t.id}>
-                    {mode === 'day' && <DragGrip {...carryProps(t)}><Icon name="grip" size={16} strokeWidth={2.6} /></DragGrip>}
-                    <button type="button" className="name" onClick={() => openInJournal(t.id)}>{t.title}</button>
-                  </li>
-                ))}
-              </ul>}
-              {noDay > NO_DAY_SHOWN && (
-                <button type="button" aria-expanded={noDayAll} onClick={() => setNoDayAll(v => !v)}>
-                  {noDayAll ? 'Show fewer' : `Show all ${noDay}`}
-                </button>
-              )}
-            </NoDay>
-          )}
-        </Col>
       </Body>
 
       {offTo && createPortal(
@@ -1709,6 +2000,30 @@ export function DayGlance({ side, widgets, weather, financeOn, medsOn, exerciseO
         </MarkerList>
       )}
     </Panel>
+    {/* Beside it, out of its card: the dashboard's own cards (Habits, Progress, the tasks with no day…) */}
+        {side && <Col>
+          {side(
+            // Always there: a task dragged here from the schedule (or the 4-day / week board) leaves its day
+            <NoDay aria-label="Tasks with no day" data-unschedule-drop="" data-over={offTo ? '' : undefined}>
+              <div className="head"><h2>Tasks with no day</h2></div>
+              {noDay === 0 && <p className="count">No tasks without a day</p>}
+              {noDay > 0 && <ul>
+                {(noDayAll ? noDayTasks : noDayTasks.slice(0, NO_DAY_SHOWN)).map(t => (
+                  <li key={t.id}>
+                    {mode === 'day' && <DragGrip {...carryProps(t)}><Icon name="grip" size={16} strokeWidth={2.6} /></DragGrip>}
+                    <button type="button" className="name" onClick={() => openInJournal(t.id)}>{t.title}</button>
+                  </li>
+                ))}
+              </ul>}
+              {noDay > NO_DAY_SHOWN && (
+                <button type="button" aria-expanded={noDayAll} onClick={() => setNoDayAll(v => !v)}>
+                  {noDayAll ? 'Show fewer' : `Show all ${noDay}`}
+                </button>
+              )}
+            </NoDay>
+          )}
+        </Col>}
+    </Wrap>
     {widgets && <Widgets>{widgets}</Widgets>}
     </>
   );

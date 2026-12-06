@@ -25,6 +25,11 @@ const HOVER_FLAG = 'entryRowHover';
 export const rowActive = css`
   background: var(--bg-editor, var(--bg-app));
   box-shadow: inset -3px 0 0 var(--color-accent);
+  /* Light: a faint tint of the accent on the list's Workspace grey (the editor is white, so its
+     colour alone would read as a hole in the list) */
+  html[data-theme='light'] & { background: color-mix(in srgb, var(--color-accent) 10%, var(--surface-workspace)); }
+  /* Dark: the editor's own colour (widgets / canvas), so the open row and the editor read as one */
+  html[data-theme='dark'] & { background: var(--bg-editor, var(--surface-canvas)); }
 `;
 
 /* Non-journal lists: no fill change — hover / the active row draw a rounded

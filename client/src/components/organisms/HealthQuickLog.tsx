@@ -1,6 +1,8 @@
 import { AsNeededList } from './AsNeededMeds.js';
 import { useAsNeededDoses } from '../../hooks/useAsNeededDoses.js';
 import { useMemo, useRef, useState } from 'react';
+import { parseEstimate, estimateLabel } from '../../utils/planner.js';
+import { WidgetHead } from '../../styles/widgetHead.js';
 import { useRoutineChecklist } from '../../hooks/useRoutineChecklist.js';
 import { MaterialIcon } from '../atoms/MaterialIcon.js';
 import { useTimeStore } from '../../stores/timeStore.js';
@@ -181,12 +183,15 @@ const SwitchBtn = styled.button<{ $active: boolean }>`
 `;
 
 /* date | time | amount */
-const WhenBox = styled(DateTimeBox)`
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr);
-  @media (max-width: 560px) {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    & > :last-child { grid-column: 1 / -1; border-left: none; border-top: 1px solid var(--border-card); }
-  }
+/* Time | Distance | the timer's clock, in one outlined box */
+const ExBox = styled(DateTimeBox)`
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) auto;
+  & > button { display: grid; place-items: center; width: 46px; padding: 0; border: none; border-left: 1px solid var(--border-card); background: none; color: var(--color-accent-soft); cursor: pointer; }
+  & > button:hover:not(:disabled) { color: var(--color-accent); }
+  & > button:disabled { color: var(--text-muted); cursor: default; }
+  & > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+  /* A time or distance it can't read: said in the danger colour */
+  & input[aria-invalid='true'] { color: var(--color-danger); }
 `;
 
 const Amount = styled.label`
@@ -408,7 +413,9 @@ function ExerciseQuick() {
   const aiReady = useAiReady();
   const createEntry = useCreateEntry();
   const openNew = useNewEntryInJournal();
-  const blank = () => ({ type: 'walking', date: today(), time: nowTime(), duration: '', notes: '', routineId: null as number | null });
+  // Time is typed as it's said ("30m", "1 hr", "1:15"; a bare number is minutes) and distance with its
+  // unit ("3 mi", "5 km"; miles when none); logged at the moment you log (More details sets another day or time)
+  const blank = () => ({ type: 'walking', duration: '', distance: '', notes: '', routineId: null as number | null });
   // Your exercise schedule's routines as chips beside the activities
   const schedule = useRoutineChecklist();
   const routines = schedule.routines;
@@ -419,23 +426,27 @@ function ExerciseQuick() {
   const timeLoaded = useTimeStore(st => st.loaded);
 
   const routine = routines.find(r => r.id === v.routineId) ?? null;
+  const typedMins = parseEstimate(v.duration);
+  const minutes = typeof typedMins === 'number' && typedMins > 0 ? String(typedMins) : '';
+  const dist = /^(\d+(?:\.\d+)?)\s*(km|k|kilometers?|kilometres?|mi|miles?|m)?$/i.exec(v.distance.trim());
   const fields = (): Record<string, unknown> => ({
-    exerciseType: v.type, duration: v.duration.trim(), intensity: 'medium', distance: '', distanceUnit: 'miles',
-    calories: '', performedDate: v.date || today(), performedTime: v.time || nowTime(), notes: v.notes.trim(),
+    exerciseType: v.type, duration: minutes, intensity: 'medium',
+    distance: dist ? dist[1] : '', distanceUnit: dist?.[2]?.toLowerCase().startsWith('k') ? 'km' : 'miles',
+    calories: '', performedDate: today(), performedTime: nowTime(), notes: v.notes.trim(),
     ...(routine?.trainingCategory ? { trainingCategory: routine.trainingCategory } : {}),
   });
   const pickRoutine = (id: number) => {
     const r = routines.find(x => x.id === id);
     if (!r) return;
     if (v.routineId === id) { set({ routineId: null }); return; }
-    set({ routineId: id, type: r.exerciseType || v.type, duration: r.minutes ? String(r.minutes) : v.duration });
+    set({ routineId: id, type: r.exerciseType || v.type, duration: r.minutes ? estimateLabel(Number(r.minutes)) : v.duration });
   };
   // Today's session of the chosen routine still to do, when logging it as scheduled (same day, its usual minutes)
-  const openSlot = () => (routine && (v.date || today()) === today() && v.duration.trim() === String(routine.minutes)
+  const openSlot = () => (routine && minutes === String(routine.minutes)
     ? schedule.slots.find(sl => sl.routine.id === routine.id && !schedule.isDone(sl)) : undefined);
 
   const log = async () => {
-    if (!v.duration.trim() || saving) return;
+    if (!minutes || saving) return;
     setSaving(true); setStatus('');
     try {
       // A scheduled routine logged today: tick its session, like the schedule does
@@ -491,41 +502,69 @@ function ExerciseQuick() {
 
   const more = async () => openNew(await getOrCreateTopicId('Exercise', 'dumbbell'), fields());
 
+  /* The activity: one box that completes as you type — your schedule's routines first, then the
+     activities. Focused, it lists them all; the chosen one shows in the box */
+  const [query, setQuery] = useState<string | null>(null);
+  const [hi, setHi] = useState(0);
+  const choices = [
+    ...routines.map(r => ({ key: `r${r.id}`, label: r.name, hint: r.minutes ? `${r.minutes} min` : 'Routine', pick: () => { if (v.routineId !== r.id) pickRoutine(r.id); } })),
+    ...EXERCISE_TYPES.map(t => ({ key: t.value, label: ACTIVITY_LABEL[t.value] ?? t.label, hint: '', pick: () => set({ type: t.value, routineId: null }) })),
+  ];
+  const chosenLabel = routine?.name ?? ACTIVITY_LABEL[v.type] ?? EXERCISE_TYPES.find(t => t.value === v.type)?.label ?? '';
+  const words = (query ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+  const matching = choices.filter(c => words.every(w => c.label.toLowerCase().includes(w)));
+  // Names starting with what's typed come first
+  const options = words.length
+    ? [...matching.filter(c => c.label.toLowerCase().startsWith(words[0])), ...matching.filter(c => !c.label.toLowerCase().startsWith(words[0]))]
+    : matching;
+  const choose = (c: typeof choices[number], el: HTMLInputElement | null) => { c.pick(); setQuery(null); setHi(0); el?.blur(); };
+
   return (
     <>
-      <QChips role="radiogroup" aria-label="Activity">
-        {routines.map(r => (
-          <QChip key={`r${r.id}`} type="button" role="radio" aria-checked={v.routineId === r.id}
-            $active={v.routineId === r.id} title={r.minutes ? `${r.name} · ${r.minutes} min` : r.name}
-            onClick={() => pickRoutine(r.id)}>{r.name}</QChip>
-        ))}
-        {EXERCISE_TYPES.map(t => (
-          <QChip key={t.value} type="button" role="radio" aria-checked={v.routineId === null && v.type === t.value}
-            $active={v.routineId === null && v.type === t.value} onClick={() => set({ type: t.value, routineId: null })}>{ACTIVITY_LABEL[t.value] ?? t.label}</QChip>
-        ))}
-      </QChips>
+      <SymBox>
+        <SymInput value={query ?? chosenLabel} aria-label="Activity" role="combobox" aria-expanded={query !== null && options.length > 0} aria-autocomplete="list"
+          placeholder={chosenLabel || 'Search activities'}
+          onChange={e => { setQuery(e.target.value); setHi(0); }}
+          onFocus={() => { setQuery(''); setHi(0); }}
+          onBlur={() => setTimeout(() => setQuery(null), 120)}
+          onKeyDown={e => {
+            if (e.key === 'ArrowDown' && options.length) { e.preventDefault(); setHi(h => (h + 1) % options.length); }
+            else if (e.key === 'ArrowUp' && options.length) { e.preventDefault(); setHi(h => (h - 1 + options.length) % options.length); }
+            else if (e.key === 'Enter') { e.preventDefault(); const o = options[Math.min(hi, options.length - 1)]; if (o) choose(o, e.currentTarget); }
+            else if (e.key === 'Escape') { e.currentTarget.blur(); }
+          }} />
+        {query !== null && options.length > 0 && (
+          <SymMenu role="listbox" aria-label="Activities" style={{ maxHeight: 280, overflowY: 'auto' }}>
+            {options.map((o, i) => (
+              <SymOption key={o.key} role="option" aria-selected={i === hi} $active={i === hi}
+                onMouseDown={e => { e.preventDefault(); choose(o, (e.currentTarget.closest('div')?.querySelector('input')) ?? null); }} onMouseEnter={() => setHi(i)}>
+                {o.label}{o.hint && <small style={{ marginLeft: 10, color: 'var(--text-muted)' }}>{o.hint}</small>}
+              </SymOption>
+            ))}
+          </SymMenu>
+        )}
+      </SymBox>
       <Section style={{ marginTop: 20 }}>
-        <WhenBox>
-          <QField type="date" value={v.date} aria-label="Date" onChange={e => set({ date: e.target.value })} />
-          <QField type="time" value={v.time} aria-label="Time" onChange={e => set({ time: e.target.value })} />
-          <Amount>
-            <AmountInput inputMode="numeric" value={v.duration} placeholder="Duration" aria-label="Duration (min)"
-              onChange={e => set({ duration: e.target.value.replace(/[^\d.]/g, '') })}
-              onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void log(); } }} />
-            <Unit>min</Unit>
-          </Amount>
-        </WhenBox>
+        {/* Time | Distance | the timer (logs it now and times it) */}
+        <ExBox>
+          <AmountInput value={v.duration} placeholder="Time, e.g. 30m" aria-label="Time (30m, 1 hr)"
+            aria-invalid={!!v.duration.trim() && !minutes}
+            onChange={e => set({ duration: e.target.value })}
+            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void log(); } }} />
+          <AmountInput value={v.distance} placeholder="Distance" aria-label="Distance (3 mi, 5 km)"
+            aria-invalid={!!v.distance.trim() && !dist}
+            onChange={e => set({ distance: e.target.value })}
+            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void log(); } }} />
+          <button type="button" aria-label="Start timer" title="Start timer" disabled={saving || !timeLoaded} onClick={() => void startTimed()}>
+            <MaterialIcon $size={20} aria-hidden="true">timer</MaterialIcon>
+          </button>
+        </ExBox>
         {aiReady && <QNote>Calories burned are calculated by AI when you log.</QNote>}
       </Section>
       <Footer>
         <MoreLink type="button" onClick={() => void more()}>More details</MoreLink>
         <Status role="status" aria-live="polite">{status}</Status>
-        {(!v.duration.trim() || routine) && (
-          <PillButton type="button" $variant="neutral" onClick={() => void startTimed()} disabled={saving || !timeLoaded}>
-            <MaterialIcon $size={18} aria-hidden="true">play_arrow</MaterialIcon> Start timer
-          </PillButton>
-        )}
-        <PillButton type="button" onClick={() => void log()} disabled={saving || !v.duration.trim()}>
+        <PillButton type="button" onClick={() => void log()} disabled={saving || !minutes}>
           {saving ? 'Logging…' : 'Log exercise'}
         </PillButton>
       </Footer>
@@ -630,6 +669,20 @@ const SymOption = styled.li<{ $active: boolean }>`
   &[data-add='true'] { color: var(--color-accent-link); }
 `;
 
+/* Done, at the foot of the symptom list (it stays in view while the list scrolls) */
+const SymDone = styled.li`
+  position: sticky;
+  bottom: -6px;
+  display: flex;
+  justify-content: flex-end;
+  margin: 6px -6px -6px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-menu, var(--bg-tile, var(--bg-panel)));
+  button { height: 30px; padding: 0 16px; border: 1px solid var(--color-accent-line); border-radius: 999px; background: none; font-family: var(--font-sans); font-size: 14px; color: var(--color-accent-soft); cursor: pointer; }
+  button:hover { border-color: var(--color-accent); }
+`;
+
 const AllLink = styled.button`
   align-self: center;
   padding: 0 4px;
@@ -645,7 +698,8 @@ const AllLink = styled.button`
 /** The quick symptom form (see above). "More details" opens the full form in
  *  the journal. Used by the Health dashboard (QuickSymptom) and the home
  *  dashboard's Log a symptom section. */
-export function QuickSymptomForm() {
+/** `noChips` (the home dashboard's Quick log): just the box and its drop-down — no row of chips under it */
+export function QuickSymptomForm({ noChips = false }: { noChips?: boolean } = {}) {
   const createEntry = useCreateEntry();
   const openNew = useNewEntryInJournal();
   const [chipConfig, saveChips, chipsLoaded] = useEncryptedSetting<SymptomChipConfig>('symptomChips', EMPTY_SYMPTOM_CHIPS);
@@ -675,7 +729,9 @@ export function QuickSymptomForm() {
     return frequentSymptoms(chips, names);
   }, [entries, allTopics, chips.join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const matches = matchSymptoms(chips, query, picked);
+  // Typed: the matches. With no chips under the box, an empty box lists them all — your most logged first
+  const matches = query.trim() || !noChips ? matchSymptoms(chips, query, picked)
+    : [...frequent, ...chips.filter(c => !frequent.includes(c))].filter(c => !picked.some(p => p.toLowerCase() === c.toLowerCase()));
   const typed = query.trim().replace(/\s+/g, ' ').slice(0, 40);
   const canAdd = !!typed && !chips.some(c => c.toLowerCase() === typed.toLowerCase())
     && !picked.some(p => p.toLowerCase() === typed.toLowerCase());
@@ -747,17 +803,23 @@ export function QuickSymptomForm() {
           onBlur={() => setTimeout(() => setMenuOpen(false), 120)}
           onKeyDown={onKey} />
         {menuOpen && options.length > 0 && (
-          <SymMenu role="listbox" aria-label="Symptoms">
+          <SymMenu role="listbox" aria-label="Symptoms" style={noChips ? { maxHeight: 280, overflowY: 'auto' } : undefined}>
             {options.map((o, i) => (
               <SymOption key={`${o.add ? '+' : ''}${o.label}`} role="option" aria-selected={i === hi} $active={i === hi}
                 data-add={o.add} onMouseDown={e => { e.preventDefault(); choose(o); }} onMouseEnter={() => setHi(i)}>
                 {o.add ? `Add “${o.label}”` : o.label}
               </SymOption>
             ))}
+            {/* The list stays open to pick several: Done closes it */}
+            {noChips && (
+              <SymDone role="none">
+                <button type="button" onMouseDown={e => { e.preventDefault(); setMenuOpen(false); setQuery(''); inputRef.current?.blur(); }}>Done</button>
+              </SymDone>
+            )}
           </SymMenu>
         )}
       </SymBox>
-      <QChips role="group" aria-label="Your symptoms" style={{ marginTop: 16 }}>
+      {!noChips && <QChips role="group" aria-label="Your symptoms" style={{ marginTop: 16 }}>
         {shown.map(c => (
           <QChip key={c} type="button" aria-pressed={hasSymptom(v.name, c)} $active={hasSymptom(v.name, c)}
             onClick={() => toggle(c)}>{c}</QChip>
@@ -765,7 +827,7 @@ export function QuickSymptomForm() {
         {chips.length > frequent.length && (
           <AllLink type="button" onClick={() => setShowAll(a => !a)}>{showAll ? 'Fewer' : `All ${chips.length}`}</AllLink>
         )}
-      </QChips>
+      </QChips>}
       {picked.length > 0 && (
         <>
           <div style={{ marginTop: 24 }}>
@@ -868,9 +930,12 @@ export function QuickSymptom() {
    over a light rule like the dashboard's other widgets */
 const BareHead = styled.div`
   display: flex;
+  /* In a narrow card (a third of the row) the switch goes under the title */
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
+  & > [role="tablist"] { max-width: 100%; overflow-x: auto; }
   padding-bottom: 12px;
   margin-bottom: 24px;
   border-bottom: 1px solid var(--border-subtle);
@@ -884,19 +949,66 @@ const BareBody = styled.div`
 
 /* Meal | Exercise | Medication. Medication is the as-needed medications, each
    with Take one, and shows only when there is one to take. */
-type QuickKind = 'meal' | 'exercise' | 'medication';
+type QuickKind = 'meal' | 'exercise' | 'symptom' | 'medication';
 const QUICK_TITLES: Record<QuickKind, string> = {
   meal: 'Quick meal log',
   exercise: 'Quick exercise log',
+  symptom: 'Log a symptom',
   medication: 'Take as needed',
 };
-const QUICK_TABS: Record<QuickKind, string> = { meal: 'Meal', exercise: 'Exercise', medication: 'Medication' };
+/** The home card's icon, by what is being logged */
+const QUICK_ICONS: Record<QuickKind, string> = { meal: 'restaurant', exercise: 'directions_run', symptom: 'stethoscope', medication: 'pill' };
 
-export function QuickLog({ meal = true, exercise = true, medication = true, bare = false }: { meal?: boolean; exercise?: boolean; medication?: boolean; bare?: boolean }) {
+/* The home card's tabs: words on a hairline, the chosen one in the accent over an accent underline.
+   They scroll sideways rather than being cut off in a narrow card */
+const LogTabs = styled.div`
+  display: flex;
+  gap: 4px 22px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+  border-bottom: 1px solid var(--border-subtle);
+  button {
+    flex: none;
+    padding: 8px 2px 9px;
+    border: none;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    background: none;
+    font-family: var(--font-sans);
+    font-size: 15px;
+    color: var(--text-muted);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  button:hover { color: var(--text-primary); }
+  button[aria-selected='true'] { color: var(--color-accent-soft); border-bottom-color: var(--color-accent-line); }
+  button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+`;
+
+/* The home card's body: a little room under the tabs, and the meal types as outlined pills */
+const HomeBody = styled.div`
+  padding-top: 18px;
+  [role='radiogroup'][aria-label='Meal'] { gap: 8px; margin-top: 24px; } /* room under What did you eat? */
+  [role='radiogroup'][aria-label='Meal'] > button {
+    height: 30px;
+    padding: 0 14px;
+    border: 1px solid var(--border-pill, var(--border-card));
+    border-radius: 999px;
+    color: var(--text-secondary);
+  }
+  [role='radiogroup'][aria-label='Meal'] > button[aria-checked='true'] { border-color: var(--color-accent-line); color: var(--color-accent-soft); }
+`;
+
+const QUICK_TABS: Record<QuickKind, string> = { meal: 'Meal', exercise: 'Exercise', symptom: 'Symptom', medication: 'Medication' };
+
+/** `symptom` (the home dashboard): a Symptom tab too — the Log a symptom form */
+export function QuickLog({ meal = true, exercise = true, medication = true, symptom = false, bare = false }: { meal?: boolean; exercise?: boolean; medication?: boolean; symptom?: boolean; bare?: boolean }) {
   const asNeeded = useAsNeededDoses();
   const kinds: QuickKind[] = [
     ...(meal ? ['meal' as const] : []),
     ...(exercise ? ['exercise' as const] : []),
+    ...(symptom ? ['symptom' as const] : []),
     ...(medication && asNeeded.meds.length > 0 ? ['medication' as const] : []),
   ];
   const [picked, setKind] = useState<QuickKind>('meal');
@@ -911,11 +1023,33 @@ export function QuickLog({ meal = true, exercise = true, medication = true, bare
       ))}
     </Switch>
   ) : undefined;
-  const body = kind === 'meal' ? <MealQuick /> : kind === 'exercise' ? <ExerciseQuick /> : <AsNeededList state={asNeeded} />;
+  const body = kind === 'meal' ? <MealQuick /> : kind === 'exercise' ? <ExerciseQuick /> : kind === 'symptom' ? <QuickSymptomForm noChips /> : <AsNeededList state={asNeeded} />;
+  // The home dashboard's card (the mockup): an icon and title that follow the tab, the tabs as words
+  // on a hairline under them (never cut off), the meal types as pills
+  if (bare && symptom) {
+    return (
+      <section aria-label={title}>
+        <WidgetHead style={{ marginBottom: 14 }}>{/* its hairline under the title, like the other widgets */}
+          <div className="title">
+            <MaterialIcon $size={24} aria-hidden="true">{QUICK_ICONS[kind]}</MaterialIcon>
+            <h2>{title}</h2>
+          </div>
+        </WidgetHead>
+        {kinds.length > 1 && (
+          <LogTabs role="tablist" aria-label="Log a">
+            {kinds.map(k => (
+              <button key={k} type="button" role="tab" aria-selected={kind === k} onClick={() => setKind(k)}>{QUICK_TABS[k]}</button>
+            ))}
+          </LogTabs>
+        )}
+        <HomeBody>{body}</HomeBody>
+      </section>
+    );
+  }
   if (bare) {
     return (
       <section aria-label={title}>
-        <BareHead><h2>{title}</h2>{toggle}</BareHead>
+        <BareHead><h2>{symptom ? 'Quick log' : title}</h2>{toggle}</BareHead>
         <BareBody>{body}</BareBody>
       </section>
     );

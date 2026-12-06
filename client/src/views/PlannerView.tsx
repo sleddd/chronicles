@@ -30,12 +30,14 @@ import { addDays, dayLabel, longDayLabel, unscheduled, weekLabel, weekOf, monthG
    lands by priority). Events and meetings sit at their times on the day. */
 
 type Mode = 'month' | 'week' | 'days' | 'day';
+/* The switch: Day | Week | Month (4 days is no longer offered; its code stays for a handed-in mode) */
 const MODES: { value: Mode; label: string }[] = [
-  { value: 'month', label: 'Month' }, { value: 'week', label: 'Week' }, { value: 'days', label: '4 days' }, { value: 'day', label: 'Day' },
+  { value: 'day', label: 'Day' }, { value: 'week', label: 'Week' }, { value: 'month', label: 'Month' },
 ];
 /** How many days the 4-day view shows, from the day it's on */
 const FEW_DAYS = 4;
-const MODE_KEY = 'planning-planner-v1';
+/* v2 (2026-12-06): Week is where everyone starts again — a view remembered under v1 (Month, 4 days) is dropped */
+const MODE_KEY = 'planning-planner-v2';
 const FOLD_KEY = 'planning-planner-folded-v1';
 const GOAL_KEY = 'planning-planner-goal-v1';
 /* The Type pill's "Todos" choice: tasks with no goal or milestone */
@@ -70,7 +72,11 @@ export function PlannerView() {
 
   // Week on wide screens, Day on phones, unless you chose otherwise in this browser
   const [chosen, setChosen] = useState<Mode | null>(() => {
-    try { const m = localStorage.getItem(MODE_KEY); return MODES.some(x => x.value === m) ? m as Mode : null; } catch { return null; }
+    try {
+      localStorage.removeItem('planning-planner-v1');
+      const m = localStorage.getItem(MODE_KEY);
+      return MODES.some(x => x.value === m) ? m as Mode : null;
+    } catch { return null; }
   });
   const mode: Mode = chosen ?? (phone ? 'day' : 'week');
   const setMode = (m: Mode) => {

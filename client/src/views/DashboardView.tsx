@@ -1,21 +1,23 @@
-import { QuickSymptomForm } from '../components/organisms/HealthQuickLog.js';
-import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  DndContext, KeyboardSensor, PointerSensor, closestCenter, closestCorners, pointerWithin, useDroppable, useSensor, useSensors,
-  type CollisionDetection, type DragEndEvent, type DragOverEvent, type UniqueIdentifier,
+  DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors,
 } from '@dnd-kit/core';
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
-import { gridFrom, flattenGrid, dropOnCard, dropOnGap, setWidth, type GridRow, type GridCell } from '../utils/dashboardGrid.js';
+import { gridFrom, type GridRow } from '../utils/dashboardGrid.js';
+import { DashboardMasonry } from '../components/organisms/DashboardMasonry.js';
+import type { Masonry } from '../utils/dashboardMasonry.js';
 import { CSS } from '@dnd-kit/utilities';
 import styled, { css } from 'styled-components';
 import { glassCard, glassPill, onPhoto } from '../styles/wallpaper.js';
 import { DayGlance } from '../components/organisms/DayGlance.js';
 import { useScrollMemory } from '../hooks/useScrollMemory.js';
 import { cardLabel } from '../styles/cardLabel.js';
+import { WidgetHead } from '../styles/widgetHead.js';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ContentTemplate } from '../components/templates/ContentTemplate.js';
 import { Spinner } from '../components/atoms/Spinner.js';
 import { MaterialIcon } from '../components/atoms/MaterialIcon.js';
+import { TickMark } from '../components/atoms/TickMark.js';
 import { Icon } from '../components/atoms/core/Icon.jsx';
 import { Checkbox } from '../components/atoms/core/Checkbox.jsx';
 import { Toggle } from '../components/atoms/Toggle.js';
@@ -40,6 +42,11 @@ import { showFlash } from '../services/flashNotice.js';
 import { useEncryptedSetting } from '../hooks/useEncryptedSetting.js';
 import { useFinance } from '../hooks/useFinance.js';
 import { useOpenInJournal } from '../hooks/useOpenInJournal.js';
+import { useDecryptedImage } from '../hooks/useDecryptedImage.js';
+import { useImagesReady } from '../hooks/useImagesReady.js';
+import { focusPosition } from '../components/organisms/EntryImageGallery.js';
+import { entryImageRef } from '../utils/media.js';
+import { TopicIcon } from '../components/molecules/IconPicker.js';
 import { NotificationBell, BellDot } from '../components/organisms/NotificationBell.js';
 import { ErrorBoundary } from '../components/atoms/ErrorBoundary.js';
 import { useSaveFields } from '../hooks/useSaveFields.js';
@@ -98,7 +105,7 @@ import { topicEntries } from '../utils/topicIndex.js';
 
 /* ── Config ── */
 
-type SectionKey = 'glance' | 'quickEntry' | 'nextUp' | 'wellness' | 'clocks' | 'quote' | 'priorities' | 'wins' | 'comingUp' | 'exercise' | 'recent' | 'symptom' | 'menu' | 'meds' | 'shopping' | 'quickLog' | 'tasks' | 'mantra' | 'stats' | 'time' | 'habits' | 'focus' | 'shortcuts' | 'noDay';
+type SectionKey = 'glance' | 'quickEntry' | 'nextUp' | 'wellness' | 'clocks' | 'quote' | 'priorities' | 'wins' | 'comingUp' | 'exercise' | 'recent' | 'symptom' | 'menu' | 'meds' | 'shopping' | 'quickLog' | 'tasks' | 'mantra' | 'stats' | 'time' | 'habits' | 'focus' | 'shortcuts' | 'noDay' | 'progress';
 
 const SECTIONS: { key: SectionKey; label: string }[] = [
   { key: 'shortcuts', label: 'Shortcuts' },
@@ -106,13 +113,10 @@ const SECTIONS: { key: SectionKey; label: string }[] = [
   { key: 'clocks', label: 'World clocks & weather' },
   { key: 'quote', label: 'Quote of the day' },
   { key: 'habits', label: 'Habits' },
-  { key: 'quickLog', label: 'Quick meal log' },
-  { key: 'symptom', label: 'Log a symptom' },
+  { key: 'quickLog', label: 'Quick log' },
   { key: 'menu', label: 'On the menu' },
-  { key: 'priorities', label: 'Priorities' },
+  { key: 'priorities', label: 'Today’s Focus' },
   { key: 'wins', label: 'Wins' },
-  { key: 'noDay', label: 'Tasks with no day' },
-  { key: 'comingUp', label: 'Coming up' },
   { key: 'shopping', label: 'Shopping list' },
   { key: 'recent', label: 'Recent entries' },
   { key: 'stats', label: 'Stats' },
@@ -156,55 +160,64 @@ interface DashboardConfig {
   /** The zones in thirds (under the Quick entry, Your Agenda's top row): their rows of columns,
       each column a stack of cards (utils/dashboardGrid) */
   grids?: { head?: GridRow[]; top?: GridRow[] };
+  /** The 2026-12 layout (a row of Priorities | Wellness check-in | Quick log over Your Agenda, Habits and
+      Progress beside its schedule) was put in place once; the arrangement before it is kept in `layoutBefore` */
+  rowsLayoutSetup?: boolean;
+  /** The masonry layout (one area, columns of stacked cards, the agenda a card in it) was put in place once */
+  masonrySetup?: boolean;
+  /** Each card's width in the one masonry area (1 = a third, 2 = two thirds, 3 = the full width).
+      Once set, `layout.top` is the cards' order there; before it, both come from `grids` */
+  cardWidths?: Record<string, number>;
+  /** …and the column each card starts in (1–3): a card stays in the column it was dropped in */
+  cardCols?: Record<string, number>;
+  layoutBefore?: { layout?: Layout; grids?: { head?: GridRow[]; top?: GridRow[] } };
 }
 
 
 
-/** The zones cards are dragged between */
-const COLS = ['head', 'top', 'agenda'] as const;
-/** The zones laid out in thirds, where a drop also sets a card's width */
-const THIRDS: ReadonlySet<string> = new Set(['head', 'top']);
+/** There are no areas: every card under the Quick entry is in one layout (`top`), and drags to any
+    place in it. (`top` is the only key; the name is kept so saved layouts still read) */
+const COLS = ['top'] as const;
 type ColId = typeof COLS[number];
-/** `head`: full width above Your Agenda (the world clocks to start); `top`: the widgets under Your
-    Agenda, in rows of thirds; `agenda`: Your Agenda's right column (Priorities, Wins, the tasks with
-    no day, and anything dragged in). `left` / `right` / `side` are older layouts' zones: their cards
-    go into the widgets (three across) */
+/** The saved order. `head` / `agenda` / `left` / `right` / `side` are older layouts' areas: read
+    once, their cards join the one layout in the order they were on the page */
 type Layout = { head?: SectionKey[]; top?: SectionKey[]; agenda?: SectionKey[]; left?: SectionKey[]; right?: SectionKey[]; side?: SectionKey[] };
 type FullLayout = Record<ColId, SectionKey[]>;
 
 /** The widgets that were the two columns: three across under the ones at the top */
-const DEFAULT_LEFT: SectionKey[] = ['tasks', 'nextUp', 'habits', 'comingUp', 'quickLog', 'exercise', 'symptom'];
-const DEFAULT_RIGHT: SectionKey[] = ['recent', 'shopping', 'mantra', 'time', 'meds'];
-/** Your Agenda's right column to start */
-const AGENDA_KEYS: SectionKey[] = ['priorities', 'wins', 'noDay'];
+const DEFAULT_LEFT: SectionKey[] = ['tasks', 'nextUp', 'comingUp', 'exercise', 'symptom'];
+const DEFAULT_RIGHT: SectionKey[] = ['recent', 'shopping', 'mantra', 'time', 'meds', 'wins'];
+/** The default arrangement only (nothing is fixed): the first row, a third each… */
+const FIRST_ROW: SectionKey[] = ['priorities', 'wellness', 'quickLog'];
+/** …and the cards stacked beside Today's Plan (only Habits shows: the goals card and the tasks with no day are gone) */
+const BESIDE_PLAN: SectionKey[] = ['habits', 'progress', 'noDay'];
 const interleave = (a: SectionKey[], b: SectionKey[]) =>
   Array.from({ length: Math.max(a.length, b.length) }, (_, i) => [a[i], b[i]]).flat().filter((k): k is SectionKey => !!k);
 
 /** The cards that can be dragged, and where they start */
 const DEFAULT_LAYOUT: FullLayout = {
-  head: ['clocks'],
-  top: ['shortcuts', 'wellness', 'quote', 'menu', 'focus', ...interleave(DEFAULT_LEFT, DEFAULT_RIGHT), 'stats'],
-  agenda: AGENDA_KEYS,
+  // One layout: every card — Today's Plan ('glance') too
+  top: [...FIRST_ROW, 'glance', ...BESIDE_PLAN, 'clocks', 'shortcuts', 'quote', 'menu', 'focus', ...interleave(DEFAULT_LEFT, DEFAULT_RIGHT), 'stats'],
 };
 
 /** An older layout's column cards (or the default ones), in turn left / right: dealt three across */
 function columnKeys(saved?: Layout): SectionKey[] {
   if (!saved || saved.agenda) return interleave(DEFAULT_LEFT, DEFAULT_RIGHT);
-  const legacy = (k: SectionKey) => !AGENDA_KEYS.includes(k);
+  const legacy = (k: SectionKey) => !BESIDE_PLAN.includes(k);
   return [...interleave((saved.left ?? []).filter(legacy), (saved.right ?? []).filter(legacy)), ...(saved.side ?? []).filter(legacy)];
 }
 
 /** The saved layout with any card it doesn't know put back in its default place. An older one's
-    two columns (and Your Agenda's old third column) join the widgets; its Priorities and Wins go to
-    Your Agenda's right column */
+    areas all join the one layout */
 function fullLayout(saved?: Layout): FullLayout {
-  const base: Partial<FullLayout> = !saved ? DEFAULT_LAYOUT : saved.agenda ? saved
-    : { head: saved.head, top: [...(saved.top ?? []), ...columnKeys(saved)] };
+  // Everything is in `top` now: an older layout's other zones join it, in the order they were on the page
+  const base: Partial<FullLayout> = !saved ? DEFAULT_LAYOUT
+    : { top: [...(saved.head ?? []), ...(saved.top ?? []), ...(saved.agenda ? saved.agenda : columnKeys(saved))] };
   const all = COLS.flatMap(c => DEFAULT_LAYOUT[c]);
   const seen = new Set<SectionKey>();
   const out = {} as FullLayout;
   for (const c of COLS) {
-    out[c] = (base[c] ?? []).filter(k => all.includes(k) && !seen.has(k) && (k !== 'noDay' || c === 'agenda'));
+    out[c] = (base[c] ?? []).filter(k => all.includes(k) && !seen.has(k));
     out[c].forEach(k => seen.add(k));
   }
   for (const c of COLS) DEFAULT_LAYOUT[c].forEach((k, i) => {
@@ -213,16 +226,66 @@ function fullLayout(saved?: Layout): FullLayout {
   return out;
 }
 
-const DEFAULT_CONFIG: DashboardConfig = { hidden: [], places: [] };
+/** The cards' saved rows. With none saved: Today's Focus | Wellness Check-in | Quick log a third each;
+    then the agenda two thirds wide beside a column stacking Habits, Week at a glance and the tasks with
+    no day; then the rest three across. (Cards that aren't showing drop out, and their row closes up) */
+function savedGrid(grids: DashboardConfig['grids'], keys: SectionKey[]): unknown {
+  // An older layout's first area (`head`) comes first, then the rest (anything it doesn't hold is
+  // added at the end by gridFrom)
+  if (grids?.top || grids?.head) return [...(grids.head ?? []), ...(grids.top ?? [])];
+  const has = (k: SectionKey) => keys.includes(k);
+  const rows: GridRow[] = [
+    FIRST_ROW.filter(has).map(k => ({ w: 1, keys: [k] })),
+    [{ w: 2, keys: (['glance'] as SectionKey[]).filter(has) }, { w: 1, keys: BESIDE_PLAN.filter(has) }],
+  ];
+  const placed = new Set<SectionKey>([...FIRST_ROW, 'glance', ...BESIDE_PLAN]);
+  const rest = keys.filter(k => !placed.has(k));
+  // The wide strips (the clocks) a row of their own, the others three across
+  const wide = rest.filter(k => k === 'clocks');
+  for (const k of wide) rows.push([{ w: 3, keys: [k] }]);
+  const cards = rest.filter(k => k !== 'clocks');
+  for (let i = 0; i < cards.length; i += 3) rows.push(cards.slice(i, i + 3).map(k => ({ w: 1, keys: [k] })));
+  return rows;
+}
 
-/** How far past the Quick entry's top the photo stays solid (its question and the top of its card) */
-const PHOTO_PAST_TOP = 120;
+/** The one masonry area: the cards' order and each one's width (a third, two thirds, full). An older
+    layout's rows give both the first time — row by row, its columns' cards taken in turn so the
+    packing keeps them roughly where they were */
+function masonryFrom(config: DashboardConfig, keys: SectionKey[]): { order: SectionKey[]; widths: Map<SectionKey, 1 | 2 | 3>; cols: Map<SectionKey, number> } {
+  const rows = gridFrom(savedGrid(config.grids, keys), keys, columnKeys(config.layout));
+  const widths = new Map<SectionKey, 1 | 2 | 3>();
+  const cols = new Map<SectionKey, number>();
+  for (const row of rows) {
+    let start = 1;
+    for (const cell of row) {
+      for (const k of cell.keys) { widths.set(k as SectionKey, cell.w as 1 | 2 | 3); cols.set(k as SectionKey, start); }
+      start += cell.w;
+    }
+  }
+  let order: SectionKey[];
+  if (config.cardWidths) {
+    for (const [k, w] of Object.entries(config.cardWidths)) if (w === 1 || w === 2 || w === 3) widths.set(k as SectionKey, w);
+    for (const [k, c] of Object.entries(config.cardCols ?? {})) if (c === 1 || c === 2 || c === 3) cols.set(k as SectionKey, c);
+    order = keys;
+  } else {
+    order = [];
+    for (const row of rows) {
+      const depth = Math.max(...row.map(c => c.keys.length));
+      for (let d = 0; d < depth; d++) for (const c of row) if (c.keys[d]) order.push(c.keys[d] as SectionKey);
+    }
+  }
+  // A card never runs past the third column
+  for (const k of order) cols.set(k, Math.max(1, Math.min(cols.get(k) ?? 1, 4 - (widths.get(k) ?? 1))));
+  return { order, widths, cols };
+}
+
+const DEFAULT_CONFIG: DashboardConfig = { hidden: [], places: [] };
 
 /* ── Layout ── */
 
 const Page = styled.div`
-  /* Light: the widget cards have no fill, and their edge is a little lighter than other cards' (--edge-card is 0.18) */
-  --edge-widget-light: rgba(70, 45, 20, 0.12);
+  /* Light: the widget cards' edge is the palette's border colour */
+  --edge-widget-light: #d6dfe8;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -267,7 +330,7 @@ const DateBlock = styled.div<{ $below: boolean }>`
 const Hello = styled.h1`
   margin: 0;
   font-family: var(--font-display);
-  font-size: 58px;
+  font-size: 46px;
   font-weight: 200; /* the view titles' weight */
   line-height: 1.25;
   color: var(--text-primary);
@@ -276,6 +339,15 @@ const Hello = styled.h1`
   ${NAV_COMPACT} { font-size: 42px; }
   @media (max-width: 640px) { font-size: 41px; }
   @media (max-width: 400px) { font-size: 37px; }
+  ${onPhoto}
+`;
+
+/* "Sunday, Dec 6" over the greeting — on the photo like the greeting */
+const HelloDate = styled.p`
+  margin: 0 0 2px;
+  font-family: var(--font-sans);
+  font-size: 16px;
+  color: var(--text-secondary);
   ${onPhoto}
 `;
 
@@ -408,12 +480,11 @@ const OutlineBtn = styled.button`
 /* Next up | Wellness check-in */
 /* Quick entry: the journal's editor in a card, straight under the greeting */
 const QuickWrap = styled.div<{ $guided?: boolean }>`
-  /* A little room under the greeting */
-  margin-top: 28px;
+  /* A little room under the greeting (the card adds 12px of its own) */
+  margin-top: 22px;
   /* Room under it before Stats / the cards (their own 24–28px add to this) */
   margin-bottom: 8px;
-  @media (max-width: 640px) { margin-top: 22px; margin-bottom: 4px; }
-  /* Phones / tablets: a little closer under the greeting */
+  @media (max-width: 640px) { margin-top: 16px; margin-bottom: 4px; }
   ${NAV_COMPACT} { margin-top: 16px; }
   /* Getting started → Write your first entry: ringed in the accent */
   ${({ $guided }) => ($guided ? css`
@@ -600,8 +671,6 @@ const ClockStrip = styled.section`
   .card .big { display: block; margin-top: 10px; font-family: var(--font-display); font-size: 28px; font-weight: 300; line-height: 1.1; color: var(--text-primary); font-variant-numeric: tabular-nums; }
   .card .weather { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 13px; color: var(--text-muted); }
   .card .weather > span:first-child { color: var(--color-accent); }
-  /* Light: no fill, just the edge (--shadow-card's ring) */
-  html[data-theme='light'] & { background: transparent; }
 `;
 
 /* The full-width wellness check-in, between the add row and Day at a glance */
@@ -609,93 +678,9 @@ const ClockStrip = styled.section`
 /* Three columns over shared rows (each column a subgrid spanning them, --rows),
    so the cards side by side in a row are the same height */
 /* The zone above the clocks: no room of its own until a card is in it */
-const HeadZone = styled.div<{ $filled: boolean }>`
-  margin: ${({ $filled }) => ($filled ? '14px 0' : '0')};
-`;
-
-
-const Col = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: 36px;
-  min-width: 0;
-  border-radius: 16px;
-  /* A card dragged over it (Your Agenda's column, an empty zone): a dashed outline where it will go */
-  &[data-over] { outline: 1px dashed var(--color-accent); outline-offset: 8px; }
-  /* A zone in thirds (under the Quick entry, the top row): one wrapper across all three
-     columns, its rows (ThirdsRow) laying out the thirds — one column on phones */
-  &[data-grid] {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    column-gap: 32px;
-    align-items: start;
-    @media (max-width: 760px) { grid-template-columns: minmax(0, 1fr); }
-  }
-`;
-
-/* A row of a zone in thirds: up to three columns, each a stack of cards (one column on phones) */
-const ThirdsRow = styled.div`
-  position: relative;
-  border-radius: 16px;
-  /* A card dragged into the row's free space: a dashed outline round the row */
-  &[data-over] { outline: 1px dashed var(--color-accent); outline-offset: 6px; }
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  column-gap: 32px;
-  /* Every column as tall as the row, so the space under a short column's cards takes a drop too */
-  align-items: stretch;
-  @media (max-width: 760px) { grid-template-columns: minmax(0, 1fr); row-gap: var(--zone-gap); }
-`;
-const ThirdsCellBox = styled.div<{ $span: number; $over: boolean }>`
-  position: relative;
-  grid-column: span ${({ $span }) => $span};
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-start;
-  gap: var(--zone-gap);
-  min-width: 0;
-  border-radius: 16px;
-  /* Dragged over the space under its cards: a dashed outline round the column */
-  outline: ${({ $over }) => ($over ? '1px dashed var(--color-accent)' : 'none')};
-  outline-offset: 4px;
-  @media (max-width: 760px) { grid-column: 1 / -1; }
-`;
-/* A column's right edge: drag it to a third, two thirds or the full width. Nothing shows until the
-   pointer is on it — then the resize cursor and a faint accent line */
-const ResizeEdge = styled.div`
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  right: -22px;
-  width: 12px;
-  cursor: col-resize;
-  touch-action: none;
-  z-index: 3;
-  &::after { content: ''; position: absolute; top: 12px; bottom: 12px; left: 5px; width: 2px; border-radius: 1px; background: transparent; transition: background 120ms; }
-  &:hover::after, &[data-active]::after, &:focus-visible::after { background: var(--color-accent-line, var(--color-accent)); }
-  &:focus-visible { outline: none; }
-  /* The row's last column: just inside its right edge (past it is the page's edge) */
-  &[data-last] { right: 0; }
-  @media (max-width: 760px) { display: none; }
-`;
-/* While an edge is dragged: the width it will snap to, outlined */
-const ResizeGhost = styled.div`
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  border: 1px dashed var(--color-accent);
-  border-radius: 16px;
-  pointer-events: none;
-  z-index: 2;
-`;
-/* Between two rows: the rows' gap — and, while a card is dragged, a strip to drop it on as a full-width row */
-const ThirdsGap = styled.div<{ $dragging: boolean; $over: boolean; $edge: boolean }>`
-  height: ${({ $dragging, $edge }) => ($dragging ? '28px' : $edge ? '0' : 'var(--zone-gap)')};
-  margin: ${({ $dragging }) => ($dragging ? '4px 0' : '0')};
-  border-radius: 10px;
-  border: ${({ $dragging, $over }) => ($dragging ? `1px dashed ${$over ? 'var(--color-accent)' : 'var(--border-dashed, var(--border-default))'}` : 'none')};
-  background: ${({ $over }) => ($over ? 'color-mix(in srgb, var(--color-accent) 10%, transparent)' : 'transparent')};
+/* The cards' area under the Quick entry */
+const MasonryZone = styled.div`
+  margin-top: 20px;
 `;
 
 /* The dashboard's card: lifted a step off the page (--bg-panel) with a
@@ -709,8 +694,8 @@ const cardShell = css`
   border-radius: 16px;
   background: var(--bg-panel);
   ${glassCard}
-  /* Light: no fill, just a lighter edge */
-  html[data-theme='light'] & { background: transparent; box-shadow: 0 0 0 1px var(--edge-widget-light), var(--shadow-soft); }
+  /* Light: the card colour with a lighter edge */
+  html[data-theme='light'] & { box-shadow: 0 0 0 1px var(--edge-widget-light), var(--shadow-soft); }
 `;
 
 /* The widget cards have no background — no fill or shadow — just a light
@@ -746,7 +731,8 @@ const WidgetCard = styled.div<{ $collapsed: boolean; $plain?: boolean; $open?: b
      capitals, cardLabel) over the hairline */
   ${({ $open }) => ($open ? `
     /* Room above and below the title's hairline (as under Schedule) */
-    && > section > :first-child { margin-bottom: 14px; padding-bottom: 12px; }
+    /* (18px under the title — or the line of description under it — before the hairline) */
+    && > section > :first-child { margin-bottom: 16px; padding-bottom: 18px; }
     /* In a narrow column the title stays on one line and its links and controls
        (View journal, All 7 cities, Meal | Exercise…) drop under it, left-aligned */
     && > section > :first-child { flex-wrap: wrap; row-gap: 6px; }
@@ -759,15 +745,17 @@ const WidgetCard = styled.div<{ $collapsed: boolean; $plain?: boolean; $open?: b
       overflow: hidden;
       text-overflow: ellipsis;
     }
+    /* Every widget's title, the same: 18px sentence-case Work Sans Light (WidgetHead's — Today's Focus,
+       Wellness Check-in and Habits add an icon and a line under it), over its hairline */
     && > section > :first-child h2,
     && > section > :first-child label > span {
-      font-family: var(--font-sans);
-      font-size: 12px;
-      font-weight: 600;
-      letter-spacing: 0.12em;
-      text-transform: uppercase;
+      font-family: var(--font-display);
+      font-size: 18px;
+      font-weight: 300;
+      letter-spacing: 0;
+      text-transform: none;
       line-height: 30px;
-      color: var(--text-muted);
+      color: var(--text-primary);
     }
     /* A little less room above the title than the card's usual padding */
     padding-top: 20px;
@@ -814,6 +802,8 @@ const WidgetCard = styled.div<{ $collapsed: boolean; $plain?: boolean; $open?: b
     & > button[aria-expanded] { right: -6px; }
     & > button[aria-label^="Move"] { right: 28px; }
     & > section > :not(:first-child) { display: none; }
+    /* …and the line under a title (WidgetHead's) */
+    & > section > :first-child > p { display: none; }
     /* Folded: the title fades back, so the open cards lead */
     && > section > :first-child h2,
     && > section > :first-child label > span { color: var(--text-muted); opacity: 0.75; }
@@ -823,8 +813,8 @@ const WidgetCard = styled.div<{ $collapsed: boolean; $plain?: boolean; $open?: b
     /* Grip and chevron centred on the folded card's one row */
     & > button { top: 50% !important; transform: translateY(-50%); }
   ` : '')}
-  /* Light: no fill, just the edge (--shadow-card's ring) — after glassCard / $open rules */
-  html[data-theme='light'] && { background: transparent; box-shadow: 0 0 0 1px var(--edge-widget-light), var(--shadow-soft); }
+  /* Light: the card colour with a lighter edge (a folded card keeps no fill or edge) — after glassCard / $open rules */
+  ${({ $collapsed }) => ($collapsed ? '' : "html[data-theme='light'] && { box-shadow: 0 0 0 1px var(--edge-widget-light), var(--shadow-soft); }")}
 `;
 
 /* The grip to drag a card by, at the right end of its title row, just inside its fold arrow (the arrow
@@ -839,6 +829,10 @@ const PlainCard = styled.div`
   /* In Your Agenda's right column: room at the right for the grip, level with the list's heading */
   &[data-agenda] { padding-right: 34px; }
   &[data-agenda] > button[aria-label^="Move"] { top: 0; right: 0; }
+  /* Today's Plan: its grip level with the title's line (the panel's 24px top padding, a 34px line),
+     at the end of the title row */
+  &&[data-key='glance'] > button[aria-label^="Move"] { top: 26px; right: 28px; }
+  @media (max-width: 760px) { &&[data-key='glance'] > button[aria-label^="Move"] { top: 22px; right: 12px; } }
 `;
 
 
@@ -897,6 +891,17 @@ const SectionHead = styled.div`
   button { padding: 0; border: none; background: none; font-family: var(--font-sans); font-size: 14px; font-weight: 400; color: var(--text-muted); cursor: pointer; white-space: nowrap; transition: color 120ms; }
   button:hover { color: var(--color-accent-link); }
   button:disabled { opacity: 0.6; cursor: default; }
+`;
+
+/* A card title with its icon before it (the icon grey, like WidgetHead's) */
+const HeadTitle = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  /* (the icon font and size said again: a card head's own rule for spans — small grey text — would
+     otherwise turn the icon into its name, "shopping_cart") */
+  && > span:first-child { flex: none; font-family: 'Material Symbols Outlined'; font-size: 24px; color: var(--text-muted); }
 `;
 
 /* Two links side by side in a SectionHead (Today's wins: New list · All wins) */
@@ -1205,22 +1210,41 @@ function NextUp({ now }: { now: Date }) {
 
 /* Log a symptom: the Health quick symptom form (symptom chips, severity,
    notes) as a flat section */
-const SymptomBody = styled.div`
-  margin-top: 20px;
+/* "This week ⌄": a small outlined pill — the choice and a chevron, the real select invisible over it
+   (no span inside: the card's title rule styles a label's span as a title) */
+const PeriodPick = styled.label`
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--border-pill, var(--border-card));
+  border-radius: 999px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  &:hover, &:focus-within { border-color: var(--control-border); color: var(--text-primary); }
+  i { width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg); }
+  select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
 `;
 
-function LogSymptom() {
-  const navigate = useNavigate();
-  return (
-    <section aria-label="Log a symptom">
-      <SectionHead><h2>Log a symptom</h2><button type="button" onClick={() => navigate('/health/symptoms')}>Symptoms</button></SectionHead>
-      <SymptomBody><QuickSymptomForm /></SymptomBody>
-    </section>
-  );
-}
+/* A card's foot: an action on the left, a link on the right, ruled off from the rows above */
+const CardFootRow = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 6px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-subtle);
+  button { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: none; background: none; font-family: var(--font-sans); font-size: 15px; color: var(--text-secondary); cursor: pointer; white-space: nowrap; transition: color 120ms; }
+  button:hover { color: var(--color-accent-link); }
+  button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+`;
 
-
-/* Today's priorities: numbered, a round tick to finish, "Add a priority" */
 const PNum = styled.span<{ $done?: boolean }>`
   width: 18px;
   font-family: var(--font-display);
@@ -1237,7 +1261,8 @@ const PText = styled(AutoTextarea)<{ $done?: boolean; $roomy?: boolean }>`
     min-width: 0;
     /* Priorities and Wins: a roomier row */
     padding: ${({ $roomy }) => ($roomy ? '20px 0' : '14px 0')};
-    line-height: 1.4;
+    /* Room between the lines of a priority (or win) that wraps */
+    line-height: 1.6;
     min-height: 0;
     border: none !important;
     background: transparent !important;
@@ -1446,50 +1471,55 @@ function usePriorityList() {
 }
 
 /* A priority row that can be dragged by its number to another place in the list */
-function SortablePriority({ id, Row: RowEl, Num, n, label, children }: {
-  id: string; Row: typeof Row; Num: typeof PNum; n: number; label: string; children: ReactNode;
+/* A priority's grip, at the row's right end: drag it to reorder (arrow keys once picked up) */
+const PGrip = styled.button`
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text-faint);
+  cursor: grab;
+  touch-action: none;
+  &:hover { color: var(--text-secondary); }
+  &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
+`;
+
+function SortablePriority({ id, Row: RowEl, n, label, children }: {
+  id: string; Row: typeof Row; n: number; label: string; children: ReactNode;
 }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id });
   return (
     <RowEl ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition, position: 'relative', zIndex: isDragging ? 2 : undefined, opacity: isDragging ? 0.7 : 1 }}>
-      <Num as="button" type="button" ref={setActivatorNodeRef} {...attributes} {...listeners}
-        aria-label={`Move priority ${n}: ${label}`} title="Drag to reorder"
-        style={{ padding: 0, border: 'none', background: 'none', cursor: 'grab', touchAction: 'none', textAlign: 'left' }}>
-        {n}
-      </Num>
       {children}
+      <PGrip type="button" ref={setActivatorNodeRef} {...attributes} {...listeners}
+        aria-label={`Move priority ${n}: ${label}`} title="Drag to reorder">
+        <Icon name="grip" size={16} strokeWidth={2.6} />
+      </PGrip>
     </RowEl>
   );
 }
 
-/* Numbered rows — each edited in place, a quiet ×, a check on the right,
-   and "Add a priority" under them */
-/** `compact`: the Day at a glance look — smaller rows, a count in the head, no add box or note (the add row above has "Add a priority") */
+/* Today's Focus (the Priorities list): rows of a tick, the text edited in place, a quiet × and a grip
+   to reorder, then "Add priority" under them */
+/** `compact`: a narrow card (a third of the row, Your Agenda's column) — smaller rows, no New-list note */
 function Priorities({ compact }: { compact?: boolean }) {
-  const { items, write, create, add } = usePriorityList();
+  const { items, write, add } = usePriorityList();
   const prioritySensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
-  const [starting, setStarting] = useState(false);
-
-  // New list: starts an empty one; the old list stays in the journal
-  const startNew = async () => {
-    setStarting(true);
-    try { await create([]); } catch (err) { console.error('New priorities list failed:', err); }
-    finally { setStarting(false); }
-  };
-
   return (
-    <section aria-label="Priorities">
-      <SectionHead>
-        <h2>Priorities</h2>
-        <HeadLinks>
-          {items.length > 0 && (
-            <button type="button" disabled={starting} onClick={() => void startNew()}>New list</button>
-          )}
-        </HeadLinks>
-      </SectionHead>
+    <section aria-label="Today’s Focus">
+      <WidgetHead>
+        <div className="title">
+          <MaterialIcon $size={24} aria-hidden="true">target</MaterialIcon>
+          <h2>Today’s Focus</h2>
+        </div>
+      </WidgetHead>
       {compact && items.length === 0 && <Muted>No priorities yet.</Muted>}
       {/* Drag a priority by its number to put it elsewhere in the list (arrow keys too, once it's picked up) */}
       <DndContext sensors={prioritySensors} collisionDetection={closestCenter}
@@ -1502,9 +1532,8 @@ function Priorities({ compact }: { compact?: boolean }) {
       <SortableContext items={items.map(x => x.id)} strategy={verticalListSortingStrategy}>
       {items.map((p, i) => {
         const RowEl = compact ? CompactRow : Row;
-        const Num = compact ? CompactNum : PNum;
         return (
-        <SortablePriority key={p.id} id={p.id} Row={RowEl} Num={Num} n={i + 1} label={p.text}>
+        <SortablePriority key={p.id} id={p.id} Row={RowEl} n={i + 1} label={p.text}>
           {/* The tick before the text and the × at the far end, so finishing one never lands on removing it */}
           <Checkbox checked={p.done} aria-label={p.done ? `Mark "${p.text}" not done` : `Mark "${p.text}" done`}
             onChange={() => void write(items.map(x => (x.id === p.id ? { ...x, done: !x.done } : x)))} />
@@ -1519,11 +1548,23 @@ function Priorities({ compact }: { compact?: boolean }) {
       })}
       </SortableContext>
       </DndContext>
-      <CardAdd label="Add a priority" failed="That priority didn’t save. Try again." run={add} gap={0} addOnBlur roomy={!compact} />
-      {!compact && items.length > 0 && <ListNote>{NEW_LIST_NOTE}</ListNote>}
+      <CardAdd label="Add priority" failed="That priority didn’t save. Try again." run={add} gap={0} addOnBlur roomy={!compact} />
     </section>
   );
 }
+
+/* A card's links as a row at its foot (Wins: New list · All wins), ruled off from the rows above */
+const FootLinks = styled.div`
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  margin-top: 6px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-subtle);
+  button { padding: 0; border: none; background: none; font-family: var(--font-sans); font-size: 14px; color: var(--text-muted); cursor: pointer; white-space: nowrap; transition: color 120ms; }
+  button:hover { color: var(--color-accent-link); }
+  button:disabled { opacity: 0.6; cursor: default; }
+`;
 
 /* ── Today's wins: what you achieved, one Wins entry a list ── */
 
@@ -1600,20 +1641,17 @@ function Wins({ compact }: { compact?: boolean }) {
 
   return (
     <section aria-label="Wins">
-      <SectionHead>
-        <h2>Wins</h2>
-        <HeadLinks>
-          {items.length > 0 && <button type="button" disabled={starting} onClick={() => void startNew()}>New list</button>}
-          {tid !== undefined && <button type="button" onClick={() => navigate(`/topics/${tid}`)}>All wins</button>}
-        </HeadLinks>
-      </SectionHead>
-      {compact && items.length === 0 && <Muted>No wins yet.</Muted>}
-      {items.map((w, i) => {
+      {/* Like Today's Focus: the topic's trophy in the accent, the name, a line under it */}
+      <WidgetHead>
+        <div className="title">
+          <MaterialIcon $size={24} aria-hidden="true">trophy</MaterialIcon>
+          <h2>Wins</h2>
+        </div>
+      </WidgetHead>
+      {items.map(w => {
         const RowEl = compact ? CompactRow : Row;
-        const Num = compact ? CompactNum : PNum;
         return (
         <RowEl key={w.id}>
-          <Num>{i + 1}</Num>
           <PriorityText item={{ ...w, done: false }} label="Win" roomy={!compact} compact={compact}
             onCommit={text => void write(text ? items.map(x => (x.id === w.id ? { ...x, text } : x)) : items.filter(x => x.id !== w.id))} />
           <PRemove type="button" aria-label={`Remove "${w.text}"`} title="Remove"
@@ -1623,8 +1661,14 @@ function Wins({ compact }: { compact?: boolean }) {
         </RowEl>
         );
       })}
-      <CardAdd label="Add a win" failed="That win didn’t save. Try again." run={add} gap={0} addOnBlur roomy={!compact} />
-      {!compact && items.length > 0 && <ListNote>{NEW_LIST_NOTE}</ListNote>}
+      <CardAdd label="Add win" failed="That win didn’t save. Try again." run={add} gap={0} addOnBlur roomy={!compact} />
+      {/* New list and All wins: a row at the card's foot */}
+      {(items.length > 0 || tid !== undefined) && (
+        <FootLinks>
+          {items.length > 0 && <button type="button" disabled={starting} onClick={() => void startNew()}>New list</button>}
+          {tid !== undefined && <button type="button" onClick={() => navigate(`/topics/${tid}`)}>All wins</button>}
+        </FootLinks>
+      )}
     </section>
   );
 }
@@ -1945,7 +1989,7 @@ function Menu() {
   const plan = useMemo(() => menuDays(entries, topicIdByName(allTopics, 'menu plan')).get(today), [entries, allTopics, today]);
   return (
     <section aria-label="On the menu">
-      <SectionHead><h2>On the menu</h2><button type="button" onClick={() => navigate('/menu')}>Week</button></SectionHead>
+      <SectionHead><HeadTitle><MaterialIcon $size={24} aria-hidden="true">restaurant</MaterialIcon><h2>On the menu</h2></HeadTitle><button type="button" onClick={() => navigate('/menu')}>Week</button></SectionHead>
       {MENU_SLOTS.filter(s => s.key !== 'snack' || plan?.snack?.mealName || plan?.snack?.recipeName).map(s => {
         const slot = plan?.[s.key];
         const name = (slot?.mealName || slot?.recipeName || '').trim();
@@ -2096,11 +2140,18 @@ function ComingUp({ financeOn, showBills, compact }: { financeOn: boolean; showB
 /* Recent entries: the last five Journal entries (topic Journal, or none) —
    the title, its date muted on the right, opening it in the journal; a
    "View journal" link in the head */
+/* A recent entry: its topic's icon in a thin outlined circle (no fill), "Meals · 10:24 AM" over its first line, and
+   its photo (when it has one) at the right */
 const RecentRow = styled(Row)`
   cursor: pointer;
-  & > .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  & > .date { flex: none; font-size: 14px; color: var(--text-muted); }
-  &:hover > .title { text-decoration: underline; }
+  min-height: 68px;
+  padding: 8px 0;
+  & > .mark { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--border-card); background: none; color: var(--color-accent-soft); }
+  & > .text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  & > .text > small { font-size: 13px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  & > .text > .title { font-size: 15px; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  & > img { flex: none; width: 56px; height: 44px; border-radius: 8px; object-fit: cover; }
+  &:hover > .text > .title { color: var(--color-accent-link); }
   &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 `;
 
@@ -2216,37 +2267,73 @@ function Mantra() {
   );
 }
 
+/** An entry's own photo, small, at the row's right (the encrypted thumbnail, opened like a board card's) */
+function RecentThumb({ image }: { image: NonNullable<ReturnType<typeof entryImageRef>> }) {
+  const { url } = useDecryptedImage(image.key, image.iv, image.mimeType);
+  return url ? <img src={url} alt="" style={{ objectPosition: focusPosition(image) }} /> : null;
+}
+
+/** "10:24 AM" today, "Yesterday", else "Dec 3" */
+function recentWhen(at: Date, today: string): string {
+  const day = toDateStr(at);
+  if (day === today) return at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  if (day === toDateStr(addDaysLocal(-1))) return 'Yesterday';
+  return at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+/** The last five things written, whatever their topic (not the app's own records — the wellness
+ *  check-in, saved chats, a meal row added by ticking a dose): the topic's icon, "Meals · 10:24 AM"
+ *  over the entry's first line, and its photo when it has one */
 function RecentEntries() {
   const navigate = useNavigate();
   const openInJournal = useOpenInJournal();
   const entries = useEntriesStore(s => s.decryptedEntries);
   const allTopics = useEntriesStore(s => s.allTopics);
+  const imagesReady = useImagesReady();
+  const today = toDateStr(new Date());
 
   const recent = useMemo(() => {
-    const journal = new Set(allTopics.filter(t => t.name.toLowerCase() === 'journal').map(t => t.id));
+    const topics = new Map(allTopics.map(t => [t.id, t]));
     return entries
       .filter(e => {
-        const tid = (e.metadata as Record<string, unknown> | undefined)?._taxonomyId as number | undefined;
-        return tid === undefined || journal.has(tid);
+        const meta = (e.metadata as Record<string, unknown> | undefined) ?? {};
+        return !meta._widgetType && !meta._doseLink;
       })
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-      .slice(0, 5);
+      .slice(0, 5)
+      .map(e => {
+        const meta = (e.metadata as Record<string, unknown> | undefined) ?? {};
+        const topic = topics.get(meta._taxonomyId as number);
+        return { e, topic: topic?.name ?? 'Journal', icon: topic?.icon ?? null, image: entryImageRef(meta) };
+      });
   }, [entries, allTopics]);
 
   return (
     <section aria-label="Recent entries">
-      <SectionHead><h2>Recent entries</h2><button type="button" onClick={() => navigate('/journal')}>View journal</button></SectionHead>
-      {recent.length === 0 ? <Muted>Nothing written yet.</Muted> : recent.map(e => {
+      <WidgetHead>
+        <div className="title">
+          <MaterialIcon $size={24} aria-hidden="true">sticky_note_2</MaterialIcon>
+          <h2>Recent entries</h2>
+        </div>
+      </WidgetHead>
+      {recent.length === 0 ? <Muted>Nothing written yet.</Muted> : recent.map(({ e, topic, icon, image }) => {
         const title = entryTitleText(e.content) || builtinEntryName(cfOf(e)) || 'Untitled';
         const open = () => openInJournal(e.id);
         return (
           <RecentRow key={e.id} role="button" tabIndex={0} onClick={open}
             onKeyDown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); open(); } }}>
-            <span className="title">{title}</span>
-            <span className="date">{new Date(e.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>
+            <span className="mark"><TopicIcon name={icon} size={18} /></span>
+            <span className="text">
+              <small>{topic} · {recentWhen(new Date(e.createdAt), today)}</small>
+              <span className="title">{title}</span>
+            </span>
+            {imagesReady && image && <RecentThumb image={image} />}
           </RecentRow>
         );
       })}
+      <CardFootRow>
+        <button type="button" onClick={() => navigate('/journal')}>View journal <Icon name="arrow-right" size={16} strokeWidth={1.8} /></button>
+      </CardFootRow>
     </section>
   );
 }
@@ -2330,15 +2417,16 @@ const StatFig = styled.div`
   flex-direction: column;
   gap: 6px;
   min-width: 0;
-  b { font-family: var(--font-display); font-size: 38px; font-weight: 300; line-height: 1.05; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+  /* Regular weight: figures need a little more weight than the thin titles */
+  b { font-family: var(--font-display); font-size: 38px; font-weight: 400; line-height: 1.05; color: var(--text-primary); font-variant-numeric: tabular-nums; }
   span { font-family: var(--font-sans); font-size: 15px; color: var(--text-muted); }
   @media (max-width: 480px) { b { font-size: 32px; } span { font-size: 14px; } }
   /* Light: grey, so the figures sit quietly (not near-black), the labels a step lighter */
-  html[data-theme='light'] & b { color: #837e7b; }
-  html[data-theme='light'] & span { color: #aca9a4; }
+  html[data-theme='light'] & b { color: #7e8b9a; }
+  html[data-theme='light'] & span { color: #a4afbc; }
   /* Dark: grey too, so the figures sit quietly */
-  html[data-theme='dark'] & b { color: #8a8e98; }
-  html[data-theme='dark'] & span { color: #6c707a; }
+  html[data-theme='dark'] & b { color: #a0a8b2; }
+  html[data-theme='dark'] & span { color: #89939f; }
 `;
 
 const STAT_PERIODS: { value: StatsPeriod; label: string }[] = [
@@ -2394,7 +2482,19 @@ function Stats({ meals, meds, exercise, phoneLast, folded, onToggleFold, asCard 
   );
   if (asCard) return (
     <section aria-label="Stats">
-      <SectionHead>{picker(false)}</SectionHead>
+      {/* Like the other cards: an icon and the name, the period as a pill across from them */}
+      <WidgetHead>
+        <div className="title">
+          <MaterialIcon $size={24} aria-hidden="true">leaderboard</MaterialIcon>
+          <h2>Stats</h2>
+        </div>
+        <PeriodPick>
+          {STAT_PERIODS.find(p => p.value === period)?.label}<i aria-hidden="true" />
+          <select aria-label="Stats for" value={period} onChange={e => setPeriod(e.target.value as StatsPeriod)}>
+            {STAT_PERIODS.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
+          </select>
+        </PeriodPick>
+      </WidgetHead>
       {grid}
     </section>
   );
@@ -2413,20 +2513,19 @@ function Stats({ meals, meds, exercise, phoneLast, folded, onToggleFold, asCard 
 
 /* Time tracked: what had time this period (and every Time Tracking activity), most first,
    each with its own start / stop; a box under them starts a timer for a new or existing activity */
-const TIME_PERIODS: { value: TimePeriod; label: string }[] = [
-  { value: 'today', label: 'Today' },
-  { value: 'week', label: 'Week' },
-  { value: 'month', label: 'Month' },
-];
-
 const TimeTotal = styled.div`
   display: flex;
   align-items: baseline;
   gap: 10px;
   margin-top: 6px;
-  /* A divider under the total */
-  padding-bottom: 10px;
+  /* Room under the total, then a divider */
+  padding-bottom: 22px;
   border-bottom: 1px solid var(--border-subtle);
+  /* The period after the total: its word and a small chevron, the real select invisible over them */
+  label { position: relative; display: inline-flex; align-items: center; gap: 7px; font-family: var(--font-sans); font-size: 13px; color: var(--text-muted); cursor: pointer; }
+  label:hover, label:focus-within { color: var(--text-primary); }
+  label i { width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg); }
+  label select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
   b { font-family: var(--font-display); font-size: 23px; font-weight: 300; line-height: 1.05; color: var(--text-primary); font-variant-numeric: tabular-nums; }
   span { font-family: var(--font-sans); font-size: 13px; color: var(--text-muted); }
 `;
@@ -2527,6 +2626,7 @@ function TimeTracked() {
   const sessions = useTimeStore(s => s.sessions);
   const loaded = useTimeStore(s => s.loaded);
   const apply = useTimeStore(s => s.apply);
+  // Today's time to start; the word after the total is a picker (today / the last 7 days / this month)
   const [period, setPeriod] = useState<TimePeriod>('today');
   const [showAll, setShowAll] = useState(false);
   const startFor = useStartTimerFor();
@@ -2556,12 +2656,22 @@ function TimeTracked() {
   const periodWord = period === 'today' ? 'today' : period === 'week' ? 'in the last 7 days' : 'this month';
   return (
     <section aria-label="Time tracked">
+      {/* The title alone over its hairline, then today's total */}
       <StatsHead>
-        <h2>Time tracked</h2>
-        {/* Hidden while the card is folded */}
-        <div data-fold-hide=""><FilterTabs options={TIME_PERIODS} active={period} onChange={setPeriod} /></div>
+        <HeadTitle><MaterialIcon $size={24} aria-hidden="true">timer</MaterialIcon><h2>Time tracked</h2></HeadTitle>
       </StatsHead>
-      <TimeTotal><b>{formatSpent(total)}</b><span>{periodWord}</span></TimeTotal>
+      <TimeTotal>
+        <b>{formatSpent(total)}</b>
+        {/* "today ⌄": the period, changed right here */}
+        <label>
+          {periodWord}<i aria-hidden="true" />
+          <select aria-label="Time tracked for" value={period} onChange={e => setPeriod(e.target.value as TimePeriod)}>
+            <option value="today">Today</option>
+            <option value="week">Week (last 7 days)</option>
+            <option value="month">Month</option>
+          </select>
+        </label>
+      </TimeTotal>
       {rows.length === 0
         ? <Muted>Nothing timed {periodWord}. Start a timer on a task, goal or exercise, or type an activity below.</Muted>
         : <div style={{ marginTop: 2 }}>
@@ -2603,34 +2713,40 @@ function TimeTracked() {
 }
 
 /* Shopping list: the newest open list's items as outline pills (got = struck) */
-const Pills = styled.div`
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
+/* The shopping list's items: a list in as many columns as the card is wide — one in a third-wide
+   card, two in two thirds, three at full width (--w, set on the card's cell by DashboardMasonry);
+   one on phones, where every card is full width */
+const PillsBox = styled.div`
   margin-top: 16px;
 `;
+const Pills = styled.div`
+  display: grid;
+  grid-template-columns: repeat(var(--w, 1), minmax(0, 1fr));
+  gap: 2px 28px;
+  @media (max-width: 760px) { grid-template-columns: minmax(0, 1fr); }
+`;
 
+/* One item: its tick (a grey ring; the accent check-circle once picked up) and its name — no
+   outline or fill. Picked up: muted and struck through */
 const ItemPill = styled.button<{ $got: boolean }>`
-  height: 36px;
-  padding: 0 16px;
-  border: 1px solid var(--border-pill, var(--border-card));
-  border-radius: 999px;
-  background: var(--bg-control, transparent);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 4px 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
   font-family: var(--font-sans);
   font-size: 15px;
+  line-height: 1.35;
+  text-align: left;
   color: ${({ $got }) => ($got ? 'var(--text-muted)' : 'var(--text-secondary)')};
   text-decoration: ${({ $got }) => ($got ? 'line-through' : 'none')};
   cursor: pointer;
-  &:hover { border-color: var(--control-border); }
-  /* Got: on the grey fill with a ✓, struck through */
-  ${({ $got }) => ($got ? css`
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    border-color: transparent;
-    background: var(--bg-active);
-    svg { flex: none; }
-  ` : '')}
+  svg { flex: none; }
+  &:hover { color: var(--text-primary); }
+  &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 `;
 
 /* Add an item: an outlined pill with a + — Enter adds */
@@ -2738,6 +2854,7 @@ export function Shopping({ show: savedShow, onShow: saveShow, compact }: { show:
   return (
     <section aria-label="Shopping list">
       <SectionHead>
+        <HeadTitle><MaterialIcon $size={24} aria-hidden="true">shopping_cart</MaterialIcon>
         <LabelPick>
           <span>{naming ? 'New shopping list' : chosen ? listName(chosen) : 'Shopping list'}</span>
           <Icon name="chevron-down" size={14} strokeWidth={2} aria-hidden="true" />
@@ -2754,9 +2871,10 @@ export function Shopping({ show: savedShow, onShow: saveShow, compact }: { show:
             <option value={NEW_LIST}>New list…</option>
           </select>
         </LabelPick>
+        </HeadTitle>
         <HeadLinks>
-          {naming ? <button type="button" onClick={() => { setNaming(false); setNewName(''); }}>Cancel</button>
-            : list && <button type="button" onClick={() => openInJournal(list.id)}>Open list</button>}
+          {/* (no Open list link: the picker and the items are the card) */}
+          {naming && <button type="button" onClick={() => { setNaming(false); setNewName(''); }}>Cancel</button>}
         </HeadLinks>
       </SectionHead>
       {naming ? (
@@ -2787,15 +2905,16 @@ export function Shopping({ show: savedShow, onShow: saveShow, compact }: { show:
           })}
         </div>
       ) : (
-        <Pills>
+        <PillsBox><Pills>
           {[...items.filter(i => !i.checked), ...items.filter(i => i.checked)].slice(0, folds && !showAllItems ? SHOP_ROWS : undefined).map(i => (
             <ItemPill key={i.id} type="button" $got={!!i.checked} aria-pressed={!!i.checked}
               onClick={() => void save(list, { ...cfOf(list), items: items.map(x => (x.id === i.id ? { ...x, checked: !x.checked } : x)) })}>
-              {i.checked && <Icon name="check" size={14} strokeWidth={2} aria-hidden="true" />}
+              {/* A grey ring; the app's ticked check-circle, in the accent, once picked up */}
+              <TickMark checked={!!i.checked} size={20} />
               {i.name}
             </ItemPill>
           ))}
-        </Pills>
+        </Pills></PillsBox>
       )}
       {list && folds && (
         <MoreLink type="button" aria-expanded={showAllItems} onClick={() => setShowAllItems(v => !v)}>
@@ -2816,16 +2935,13 @@ export function Shopping({ show: savedShow, onShow: saveShow, compact }: { show:
 /* ── View ── */
 
 /* A card that can be dragged by its grip (only the grip starts a drag, so the card's own controls work as usual) */
-/** Cards drawn with no outline wherever they sit */
-const NO_OUTLINE: ReadonlySet<SectionKey> = new Set<SectionKey>(['habits', 'time']);
-
 function SortableCard({ id, collapsed, label, plain, open, wide, spaced, agenda, children }: { id: SectionKey; collapsed: boolean; label: string; plain?: boolean; open?: boolean; wide?: boolean; spaced?: boolean; agenda?: boolean; children: ReactNode }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id });
   // The wellness check-in (and the other cards with a look of their own): none of a card's padding
   // or look — the box is the card, the grip inside its corner. In Your Agenda's right column, the
   // grip sits in the gutter at its right, clear of the list's own links
   if (plain) return (
-    <PlainCard ref={setNodeRef} data-agenda={agenda || undefined}
+    <PlainCard ref={setNodeRef} data-agenda={agenda || undefined} data-key={id}
       // The wellness check-in gets extra room above and below
       style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.6 : 1, zIndex: isDragging ? 2 : undefined, ...(spaced ? { margin: '28px 0 0' } : {}) }}>
       {children}
@@ -2842,128 +2958,6 @@ function SortableCard({ id, collapsed, label, plain, open, wide, spaced, agenda,
         <Icon name="grip" size={18} strokeWidth={2.6} />
       </DragHandle>
     </WidgetCard>
-  );
-}
-
-const stayPut = () => null;
-
-/* What a dragged card is over: a strip between rows first, then the card under the pointer, then the
-   nearest — so letting go on a card's edge or half reads as that card */
-const dashCollision: CollisionDetection = args => {
-  const hits = pointerWithin(args);
-  const strip = hits.find(h => String(h.id).startsWith('gap:'));
-  if (strip) return [strip];
-  const onCard = hits.find(h => !(COLS as readonly UniqueIdentifier[]).includes(h.id) && !String(h.id).startsWith('row:'));
-  if (onCard) return [onCard];
-  const inRow = hits.find(h => String(h.id).startsWith('row:'));
-  if (inRow) return [inRow];
-  return hits.length ? hits : closestCorners(args);
-};
-
-/* A column of a zone in thirds (one card). Its right edge drags to a third, two thirds or the full
-   width (Arrow keys on it too) */
-function ThirdsCell({ zone, span, keys, onResize, label, last, children }: { zone: ColId; span: number; keys: string[]; last?: boolean; onResize?: (key: SectionKey, w: 1 | 2 | 3) => void; label?: string; children: ReactNode }) {
-  const boxRef = useRef<HTMLDivElement | null>(null);
-  const [preview, setPreview] = useState<{ w: number; px: number } | null>(null);
-  const measure = useRef<{ left: number; col: number; gap: number } | null>(null);
-  const widthPx = (w: number) => (measure.current ? w * measure.current.col + (w - 1) * measure.current.gap : 0);
-  const widthAt = (x: number) => {
-    const m = measure.current!;
-    return Math.max(1, Math.min(3, Math.round((x - m.left + m.gap) / (m.col + m.gap)))) as 1 | 2 | 3;
-  };
-  const onDown = (e: React.PointerEvent) => {
-    if (e.button !== 0 || !onResize) return;
-    const box = boxRef.current;
-    const row = box?.parentElement;
-    if (!box || !row) return;
-    e.preventDefault();
-    e.stopPropagation();
-    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
-    const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
-    measure.current = { left: box.getBoundingClientRect().left, col: (row.getBoundingClientRect().width - 2 * gap) / 3, gap };
-    setPreview({ w: span, px: widthPx(span) });
-  };
-  const onMove = (e: React.PointerEvent) => {
-    if (!measure.current) return;
-    const w = widthAt(e.clientX);
-    setPreview(p => (p?.w === w ? p : { w, px: widthPx(w) }));
-  };
-  const onUp = () => {
-    const w = preview?.w;
-    measure.current = null;
-    setPreview(null);
-    if (w && w !== span) onResize?.(keys[0] as SectionKey, w as 1 | 2 | 3);
-  };
-  const onKey = (e: React.KeyboardEvent) => {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-    e.preventDefault();
-    const w = Math.max(1, Math.min(3, span + (e.key === 'ArrowRight' ? 1 : -1))) as 1 | 2 | 3;
-    if (w !== span) onResize?.(keys[0] as SectionKey, w);
-  };
-  return (
-    <ThirdsCellBox ref={boxRef} $span={span} $over={false} data-cell-key={keys[0]} data-zone={zone}>
-      {children}
-      {onResize && (
-        <ResizeEdge role="separator" aria-orientation="vertical" tabIndex={0} aria-valuemin={1} aria-valuemax={3} aria-valuenow={span}
-          aria-label={`Width of ${label ?? 'this column'}: ${span} of 3. Arrow keys change it`} data-active={preview ? '' : undefined} data-last={last || undefined}
-          onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => { measure.current = null; setPreview(null); }} onKeyDown={onKey} />
-      )}
-      {preview && <ResizeGhost style={{ width: preview.px }} aria-hidden="true" />}
-    </ThirdsCellBox>
-  );
-}
-
-/* A row of a zone in thirds: let go anywhere in it (beside a card, under a shorter one, in the room
-   it leaves empty) and the card goes beside the nearest card in it */
-function ThirdsRowDrop({ zone, index, children }: { zone: ColId; index: number; children: ReactNode }) {
-  const { setNodeRef, isOver } = useDroppable({ id: `row:${zone}:${index}` });
-  return <ThirdsRow ref={setNodeRef} data-row-id={`${zone}:${index}`} data-over={isOver || undefined}>{children}</ThirdsRow>;
-}
-
-/* A strip between two rows of a zone in thirds: drop a card here for a full-width row */
-function GapDrop({ zone, index, dragging, edge }: { zone: ColId; index: number; dragging: boolean; edge: boolean }) {
-  const { setNodeRef, isOver } = useDroppable({ id: `gap:${zone}:${index}` });
-  return <ThirdsGap ref={setNodeRef} $dragging={dragging} $over={isOver} $edge={edge} aria-hidden="true" />;
-}
-
-/* A zone in thirds: its rows of columns, a drop strip between rows while dragging */
-function ThirdsZone({ id, rows, gap, dragging, overZone, render, onResize, label }: { id: ColId; rows: GridRow[]; gap: number; dragging: boolean; overZone?: ColId | null; render: (k: SectionKey, cell: GridCell) => ReactNode; onResize?: (key: SectionKey, w: 1 | 2 | 3) => void; label?: (k: SectionKey) => string }) {
-  const items = flattenGrid(rows) as SectionKey[];
-  return (
-    <DropCol id={id} items={items} dragging={dragging} grid over={overZone === id && dragging && !items.length}>
-      <div style={{ '--zone-gap': `${gap}px`, gridColumn: '1 / -1' } as CSSProperties}>
-        {rows.map((row, r) => (
-          <Fragment key={row.map(c => c.keys.join('+')).join('|')}>
-            <GapDrop zone={id} index={r} dragging={dragging} edge={r === 0} />
-            <ThirdsRowDrop zone={id} index={r}>
-              {row.map((cell, i) => (
-                <ThirdsCell key={cell.keys.join('+')} zone={id} span={cell.w} keys={cell.keys} onResize={onResize} label={label?.(cell.keys[0] as SectionKey)}
-                  last={i === row.length - 1 && row.reduce((n, c) => n + c.w, 0) === 3}>
-                  {cell.keys.map(k => render(k as SectionKey, cell))}
-                </ThirdsCell>
-              ))}
-            </ThirdsRowDrop>
-          </Fragment>
-        ))}
-        {rows.length > 0 && <GapDrop zone={id} index={rows.length} dragging={dragging} edge />}
-      </div>
-    </DropCol>
-  );
-}
-
-/* A column cards can be dropped into — even when it's empty */
-function DropCol({ id, items, gap, dragging, grid, over, children }: { id: ColId; items: SectionKey[]; gap?: number; dragging?: boolean; grid?: boolean; over?: boolean; children: ReactNode }) {
-  const { setNodeRef } = useDroppable({ id });
-  // A zone in thirds doesn't shuffle cards while one is dragged — where it's let go decides
-  // (beside a card, or a row of its own)
-  return (
-    <SortableContext id={id} items={items} strategy={grid ? stayPut : verticalListSortingStrategy}>
-      {/* Empty, it still takes a drop: a strip while a card is being dragged */}
-      {/* A grid zone keeps its column gap; `gap` sets the space between its rows */}
-      {/* While a card is over it (Your Agenda's column), a dashed outline says that's where it goes */}
-      <Col ref={setNodeRef} data-grid={grid || undefined} data-over={over || undefined} data-zone={id}
-        style={{ minHeight: dragging && !grid ? 120 : items.length ? undefined : dragging ? 80 : 0, ...(grid ? { rowGap: gap } : { gap }) }}>{children}</Col>
-    </SortableContext>
   );
 }
 
@@ -2989,123 +2983,12 @@ export function DashboardView() {
     showFlash('Couldn’t save that change to your dashboard. Try again.');
   });
   const onPhone = useMediaQuery('(max-width: 768px)');
-  // The two columns' card order — live while dragging, saved on drop
-  const [layout, setLayout] = useState(() => fullLayout(config.layout));
-  const [dragging, setDragging] = useState(false);
-  useEffect(() => { if (!dragging) setLayout(fullLayout(config.layout)); }, [config.layout, dragging]);
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
-  );
-  const colOf = (id: UniqueIdentifier, l = layout): ColId | null =>
-    (COLS as readonly UniqueIdentifier[]).includes(id) ? id as ColId : COLS.find(c => l[c].includes(id as SectionKey)) ?? null;
-  // While dragging, the zone under the pointer (outlined). Nothing moves until the card is let go:
-  // moving it between zones mid-drag reshaped the page under the pointer and the drop missed
-  const [overZone, setOverZone] = useState<ColId | null>(null);
-  const onDragOver = ({ over }: DragOverEvent) => {
-    const id = over ? String(over.id) : '';
-    const z = id.startsWith('gap:') || id.startsWith('row:') ? id.split(':')[1] as ColId : over ? colOf(over.id) : null;
-    setOverZone(prev => (prev === z ? prev : z));
-  };
-  // Where the dragged card started (a zone in thirds needs it to free its old partner)
-  const dragFrom = useRef<ColId | null>(null);
-  const onDragEnd = ({ active, over, delta, activatorEvent }: DragEndEvent) => {
-    setDragging(false);
-    setOverZone(null);
-    const from = dragFrom.current;
-    dragFrom.current = null;
-    const key = active.id as SectionKey;
-    const gap = over && typeof over.id === 'string' && over.id.startsWith('gap:') ? over.id.split(':') : null;
-    // A row's free space (beside a card, under a shorter one, the room it leaves empty)
-    const rowHit = over && typeof over.id === 'string' && over.id.startsWith('row:') ? over.id.split(':') : null;
-    // Where it was let go decides the zone — read from what it's over, not from where the card
-    // sits in `layout`, which onDragOver's pause can leave a zone behind on a quick drop
-    const zone = ((gap ? gap[1] : rowHit ? rowHit[1] : null) as ColId | null)
-      ?? (over ? colOf(over.id) : null) ?? colOf(active.id);
-    // The tasks with no day stay in Your Agenda's column (it draws them)
-    if (key === 'noDay' && zone !== 'agenda') { setLayout(fullLayout(config.layout)); return; }
-    // The zones in thirds (under the Quick entry, the top row): where it's let go decides its place —
-    // on a card's left / right side a column beside it, on its top / bottom half above / below it,
-    // on the strip between rows a full-width row (utils/dashboardGrid)
-    const point = activatorEvent && 'clientX' in activatorEvent
-      ? { x: (activatorEvent as PointerEvent).clientX + delta.x, y: (activatorEvent as PointerEvent).clientY + delta.y }
-      : null;
-    if (zone && THIRDS.has(zone) && over) {
-      const saved = fullLayout(config.layout);
-      // The zone's rows as they were, without the card if it came from elsewhere
-      const shownIn = (z: ColId) => saved[z].filter(k => visible(k) && (z === zone || k !== key));
-      let rows = gridFrom(config.grids?.[zone as 'head' | 'top'], shownIn(zone), zone === 'top' ? columnKeys(config.layout) : []);
-      if (gap) rows = dropOnGap(rows, key, Number(gap[2]));
-      else if (rowHit) {
-        // Beside the nearest card in that row (by where it was let go across the row)
-        const cells = [...document.querySelectorAll<HTMLElement>(`[data-row-id="${rowHit[1]}:${rowHit[2]}"] > [data-cell-key]`)]
-          .map(el => ({ key: el.dataset.cellKey as SectionKey, r: el.getBoundingClientRect() }))
-          .filter(c => c.key !== key);
-        if (!cells.length) { setLayout(saved); return; }
-        const x = point?.x ?? Infinity;
-        const near = cells.reduce((a, c) => (Math.abs(x - (c.r.left + c.r.width / 2)) < Math.abs(x - (a.r.left + a.r.width / 2)) ? c : a));
-        rows = dropOnCard(rows, key, near.key, x < near.r.left + near.r.width / 2 ? 'before' : 'after');
-      } else {
-        const target = over.id !== zone && over.id !== key && layout[zone].includes(over.id as SectionKey) ? over.id as SectionKey : null;
-        if (!target) {
-          // Let go on itself or the zone's empty space: back where it was, or a full row at the end
-          if (from === zone) { setLayout(saved); return; }
-          rows = dropOnGap(rows, key, rows.length);
-        } else if (point) {
-          const r = over.rect;
-          const inside = point.y >= r.top && point.y <= r.top + r.height;
-          // Its top / bottom edge (a quarter of it, at most 70px): a full-width row above / below its row
-          const edge = Math.min(70, r.height * 0.25);
-          // Anywhere else on it: beside it, on the side it was let go
-          const place = !inside ? (point.y < r.top ? 'rowAbove' : 'rowBelow')
-            : point.y < r.top + edge ? 'rowAbove'
-            : point.y > r.top + r.height - edge ? 'rowBelow'
-            : point.x < r.left + r.width / 2 ? 'before' : 'after';
-          rows = dropOnCard(rows, key, target, place);
-        } else {
-          // From the keyboard (no pointer): above or below the card, the way it was travelling
-          const order = flattenGrid(rows);
-          const at = order.indexOf(key);
-          rows = dropOnCard(rows, key, target, at >= 0 && at < order.indexOf(target) ? 'below' : 'above');
-        }
-      }
-      const grids = { ...config.grids, [zone]: rows };
-      const order = flattenGrid(rows) as SectionKey[];
-      // Out of every other zone; hidden cards keep their places at the end of this one's list
-      const next = { ...saved };
-      for (const c of COLS) next[c] = saved[c].filter(k => k !== key);
-      next[zone] = [...order, ...next[zone].filter(k => !order.includes(k))];
-      // Left another zone in thirds: that zone's rows close up without it
-      for (const z of ['head', 'top'] as const) {
-        if (z !== zone && from === z) grids[z] = gridFrom(config.grids?.[z], next[z].filter(visible), z === 'top' ? columnKeys(config.layout) : []);
-      }
-      setLayout(next);
-      void saveDash({ ...config, layout: next, grids });
-      return;
-    }
-    // A column: before the card it's over (after it, dragged down within its column), or at
-    // the foot of an empty one — into that column even when onDragOver hadn't moved it yet
-    let next = layout;
-    if (over && zone && over.id !== active.id && !(over.id === zone && layout[zone].includes(key))) {
-      const target = layout[zone];
-      const list = target.filter(k => k !== key);
-      const overAt = target.indexOf(over.id as SectionKey);
-      list.splice(overAt < 0 ? list.length : overAt, 0, key);
-      next = { ...layout };
-      for (const c of COLS) if (c !== zone) next[c] = layout[c].filter(k => k !== key);
-      next[zone] = list;
-      setLayout(next);
-    }
-    const saved = fullLayout(config.layout);
-    if (COLS.some(c => next[c].join() !== saved[c].join())) void saveDash({ ...config, layout: next });
-  };
   const [customizing, setCustomizing] = useState(false);
   // The buttons move into the top bar on phones and tablets
   const compactNav = useMediaQuery(NAV_COMPACT_QUERY);
   // The wallpaper stays solid down past the Quick entry's question (fixed, whatever its card holds)
   const pageRef = useRef<HTMLDivElement>(null);
   const photoEndRef = useRef<HTMLDivElement>(null);
-  const [photoSolid, setPhotoSolid] = useState<number | undefined>(undefined);
   // Voice commands: only where the browser can do speech (not Firefox). One
   // tap opens the panel and starts listening (the session lives here so the
   // mic starts inside the tap)
@@ -3181,30 +3064,41 @@ export function DashboardView() {
     return () => { live = false; };
   }, [home]);
 
-  useEffect(() => {
-    const page = pageRef.current, end = photoEndRef.current;
-    if (!page || !end || typeof ResizeObserver === 'undefined') return;
-    const measure = () => {
-      const pageTop = page.getBoundingClientRect().top - page.scrollTop;
-      // From the Quick entry's top (the question, then the start of its card), never its foot:
-      // the card covers the photo below that, so fields coming and going never resize the photo
-      const solid = end.getBoundingClientRect().top - pageTop + PHOTO_PAST_TOP;
-      setPhotoSolid(prev => (prev !== undefined && Math.abs(prev - solid) < 2 ? prev : Math.round(solid)));
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(end);
-    return () => ro.disconnect();
-  });
 
   // Priorities, Wins, Coming up and the Shopping list are cards again (Your Agenda's right column
   // and the widgets): an earlier version switched them off, so they're switched back on once
   useEffect(() => {
-    if (!configLoaded || config.agendaCardsSetup) return;
+    if (!configLoaded || !config.rowsLayoutSetup || config.agendaCardsSetup) return;
     const back: SectionKey[] = ['priorities', 'wins', 'comingUp', 'shopping'];
     const hidden = (config.hidden ?? []).filter(k => !back.includes(k));
     void saveConfig({ ...config, hidden, agendaCardsSetup: true }).catch(() => {});
   }, [configLoaded, config.agendaCardsSetup]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The 2026-12 layout: Priorities | Wellness check-in | Quick log in a row over Your Agenda, Habits and
+  // Progress beside its schedule. Put in place once (those cards switched on and unfolded); the
+  // arrangement before it is kept in the setting, and cards drag wherever they're wanted afterwards
+  useEffect(() => {
+    if (!configLoaded || config.rowsLayoutSetup) return;
+    const lead: SectionKey[] = [...FIRST_ROW, 'habits', 'progress'];
+    void saveConfig({
+      ...config,
+      hidden: (config.hidden ?? []).filter(k => !lead.includes(k)),
+      collapsed: (config.collapsed ?? []).filter(k => !lead.includes(k)),
+      layoutBefore: config.layout || config.grids ? { layout: config.layout, grids: config.grids } : undefined,
+      layout: undefined, grids: undefined, rowsLayoutSetup: true, agendaCardsSetup: true,
+    }).catch(() => {});
+  }, [configLoaded, config.rowsLayoutSetup]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The masonry layout: once, the saved arrangement gives way to the default columns (the one before
+  // it is kept in `layoutBefore` when none is there yet)
+  useEffect(() => {
+    if (!configLoaded || !config.rowsLayoutSetup || config.masonrySetup) return;
+    void saveConfig({
+      ...config,
+      layoutBefore: config.layoutBefore ?? (config.layout || config.grids ? { layout: config.layout, grids: config.grids } : undefined),
+      layout: undefined, grids: undefined, masonrySetup: true,
+    }).catch(() => {});
+  }, [configLoaded, config.rowsLayoutSetup, config.masonrySetup]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A passkey is offered only where this browser can open the journal with one.
   // Every hook sits above the early return below: these two once came after
@@ -3337,14 +3231,23 @@ export function DashboardView() {
     // The world clocks strip: a card of its own above Your Agenda (the head row), draggable like the others
     clocks: { label: 'world clocks', on: shown('clocks'), node: <WorldClocks strip places={places} now={now} open={!!config.clocksExpanded} onToggle={() => void saveDash({ ...config, clocksExpanded: !config.clocksExpanded })} /> },
     // The wellness check-in sits full width above Day at a glance, not in the columns
-    wellness: { label: 'wellness check-in', on: shown('wellness'), node: <WellnessCheckIn title="Wellness check-in" strip titled /> },
+    // One row — Water, Sleep, Mood, each opening its choices across the row — over Your day's bar
+    // (the four-cell check-in is the Health dashboard's and the journal's)
+    wellness: { label: 'wellness check-in', on: shown('wellness'), node: <WellnessCheckIn title="Wellness Check-in" strip titled summary /> },
     // Next up, Wins and Tasks are no longer cards on the home dashboard (Wins lives in Day at a glance)
     nextUp: { label: 'next up', on: false, node: null },
     // Priorities and Wins: Your Agenda's right column to start (compact there), or anywhere
-    priorities: { label: 'priorities', on: shown('priorities'), node: <Priorities /> },
+    priorities: { label: 'today’s focus', on: shown('priorities'), node: <Priorities /> },
     wins: { label: 'wins', on: shown('wins'), node: <Wins /> },
     // The tasks with no day: drawn by Your Agenda (it carries them onto the schedule), placed like a card
-    noDay: { label: 'tasks with no day', on: shown('noDay'), node: null },
+    // The tasks with no day are the agenda's No day tab now, not a card
+    noDay: { label: 'tasks with no day', on: false, node: null },
+    // The agenda (Today's Plan): a card among the others, in its own panel — always on
+    glance: {
+      label: 'today’s plan', on: true,
+      node: <DayGlance financeOn={financeOn} medsOn={medsOn} exerciseOn={ff.exerciseEnabled !== false}
+        weather={homeWeather && hd ? `${homeWeather.tempF}° and ${hd.label.toLowerCase()}${home ? ` in ${home.name}` : ''}` : undefined} />,
+    },
     stats: {
       label: 'stats', on: shown('stats'),
       // A widget card like the others: the period picker its title, folded by the card's arrow
@@ -3352,16 +3255,19 @@ export function DashboardView() {
     },
     tasks: { label: 'tasks', on: false, node: null },
     // Coming up: a widget card again (out of Your Agenda)
-    comingUp: { label: 'coming up', on: shown('comingUp'), node: <ComingUp financeOn={financeOn} showBills={!config.comingUpHideBills} /> },
+    // Coming up is no longer a card: it is the agenda's Coming up tab
+    comingUp: { label: 'coming up', on: false, node: null },
     habits: { label: 'habits', on: shown('habits'), node: <HabitsToday /> },
     // Chips to the pages used most; across both columns to start, or in either column
     shortcuts: { label: 'shortcuts', on: shown('shortcuts'), node: <Shortcuts links={config.shortcuts} onChange={next => void saveConfig({ ...config, shortcuts: next }).catch(() => {})} /> },
     // Exercise schedule and Medications are no longer on the home dashboard (Day at a glance has Meds / Move; the Health dashboard keeps both lists)
     exercise: { label: 'exercise schedule', on: false, node: null },
     quickLog: {
-      label: 'quick meal log',
-      on: shown('quickLog') && (ff.foodEnabled !== false || ff.exerciseEnabled !== false),
-      node: <QuickLog bare meal={ff.foodEnabled !== false} exercise={ff.exerciseEnabled !== false} medication={ff.medicationEnabled !== false} />,
+      label: 'quick log',
+      // Meal | Exercise | Symptom (the Log a symptom card is its Symptom tab now)
+      on: shown('quickLog'),
+      // Meal | Exercise | Symptom here: no Medication tab (as-needed doses are taken from the agenda's Meds list)
+      node: <QuickLog bare symptom meal={ff.foodEnabled !== false} exercise={ff.exerciseEnabled !== false} medication={false} />,
     },
     recent: { label: 'recent entries', on: shown('recent'), node: <RecentEntries /> },
     time: { label: 'time tracked', on: shown('time'), node: <TimeTracked /> },
@@ -3373,44 +3279,42 @@ export function DashboardView() {
     shopping: { label: 'shopping list', on: shown('shopping'), node: <Shopping show={config.shoppingShow ?? 'latest'} onShow={next => saveConfig({ ...config, shoppingShow: next }).catch(err => console.warn('Couldn’t save the Shopping list card’s choice:', err))} /> },
     menu: { label: 'on the menu', on: shown('menu') && kitchenOn, node: <Menu /> },
     meds: { label: 'medications', on: false, node: null },
-    symptom: { label: 'log a symptom', on: shown('symptom'), node: <LogSymptom /> },
+    symptom: { label: 'log a symptom', on: false, node: null },
+    // The goals card (Week at a glance) was removed
+    progress: { label: 'week at a glance', on: false, node: null },
   };
   const visible = (k: SectionKey) => !!widgets[k]?.on;
   // fullLayout again at render: a card the in-memory order doesn't know yet (a new
   // card, or an order kept across a reload of the code) still shows, in its default place
-  const placed = fullLayout(layout);
-  const cols = { head: placed.head.filter(visible), top: placed.top.filter(visible), agenda: placed.agenda.filter(visible) };
-  const legacyColumns = columnKeys(config.layout);
-  /** A zone in thirds' rows, kept to the cards showing there */
-  const zoneRows = (z: 'head' | 'top', keys: SectionKey[]) => gridFrom(config.grids?.[z], keys, z === 'top' ? legacyColumns : []);
-  /** A column's width (a third, two thirds, full), from dragging its right edge */
-  const setCardWidth = (z: 'head' | 'top', k: SectionKey, w: 1 | 2 | 3) => {
-    const saved = fullLayout(config.layout);
-    const rows = setWidth(zoneRows(z, saved[z].filter(visible)), k, w);
-    const order = flattenGrid(rows) as SectionKey[];
-    const next = { ...saved, [z]: [...order, ...saved[z].filter(x => !order.includes(x))] };
-    setLayout(next);
-    void saveDash({ ...config, layout: next, grids: { ...config.grids, [z]: rows } });
+  const placed = fullLayout(config.layout);
+  const shownCards = placed.top.filter(visible);
+  // The one widget area: the cards showing, in order, each with its width and column
+  const from = masonryFrom(config, shownCards);
+  const masonry: Masonry = { order: from.order, widths: Object.fromEntries(from.widths), cols: Object.fromEntries(from.cols) };
+  /** A card was dropped somewhere or its width changed: saved as the cards' order, widths and columns
+   *  (cards that aren't showing keep their places at the end, and their own widths and columns) */
+  const saveMasonry = (next: Masonry) => {
+    const top = [...next.order as SectionKey[], ...placed.top.filter(k => !next.order.includes(k))];
+    void saveDash({ ...config, layout: { top }, cardWidths: { ...config.cardWidths, ...next.widths }, cardCols: { ...config.cardCols, ...next.cols } });
   };
-  /** One card. `zone` / `w`: where it sits and its width there; `node`: what Your Agenda draws for
-   *  it (the tasks with no day) */
-  const card = (k: SectionKey, zone: ColId, w = 3, fullRow = true, node?: ReactNode) => {
+  /** One card. `w`: its width (a third, two thirds, full) */
+  const card = (k: SectionKey, w = 3, fullRow = true, node?: ReactNode) => {
     const wd = widgets[k]!;
-    const inAgenda = zone === 'agenda';
     // Your Agenda's own lists keep its look there: Priorities and Wins compact, no card of their own
-    const body = node ?? (inAgenda && k === 'priorities' ? <Priorities compact />
-      : inAgenda && k === 'wins' ? <Wins compact />
+    const narrow = w === 1;
+    const body = node ?? (narrow && k === 'priorities' ? <Priorities compact />
+      : narrow && k === 'wins' ? <Wins compact />
       // The clocks as a list of cities in a column (the strip is for a wide row)
-      : k === 'clocks' && (inAgenda || w === 1) ? <WorldClocks places={places} now={now} open={!!config.clocksExpanded} onToggle={() => void saveDash({ ...config, clocksExpanded: !config.clocksExpanded })} />
+      : k === 'clocks' && w === 1 ? <WorldClocks places={places} now={now} open={!!config.clocksExpanded} onToggle={() => void saveDash({ ...config, clocksExpanded: !config.clocksExpanded })} />
       : wd.node);
     // Every card has its panel, title and fold (Priorities and Wins in their compact rows in Your
     // Agenda's column, the wellness check-in with its title row); only the clocks strip and Stats keep their own look
-    const plain = k === 'clocks' && !(inAgenda || w === 1);
+    const plain = k === 'glance' || (k === 'clocks' && w !== 1);
     // Those keep their own look: moved by their grip, never folded here
-    if (plain) return <SortableCard key={k} id={k} collapsed={false} label={wd.label} plain agenda={inAgenda}>{body}</SortableCard>;
+    if (plain) return <SortableCard key={k} id={k} collapsed={false} label={wd.label} plain>{body}</SortableCard>;
     return (
       <SortableCard key={k} id={k} collapsed={collapsed.has(k)} label={wd.label} open={k !== 'quote' || collapsed.has(k)}
-        wide={!inAgenda || NO_OUTLINE.has(k)} agenda={inAgenda}>
+        wide>
         {body}
         <FoldBtn type="button" $collapsed={collapsed.has(k)} aria-expanded={!collapsed.has(k)}
           aria-label={collapsed.has(k) ? `Show ${wd.label}` : `Fold ${wd.label}`} onClick={() => toggleFold(k)}>
@@ -3420,26 +3324,20 @@ export function DashboardView() {
     );
   };
 
-  // The zones in thirds: their rows of columns, kept to the cards showing there
-  const topRows = zoneRows('top', cols.top);
-  const headRows = zoneRows('head', cols.head);
-  // The widgets under Your Agenda, in rows of thirds
-  const widgetColumns = <ThirdsZone id="top" rows={topRows} gap={32} dragging={dragging} overZone={overZone} render={(k, cell) => card(k, 'top', cell.w, cell.w === 3)}
-    onResize={(k, w) => setCardWidth('top', k, w)} label={k => widgets[k]?.label ?? 'card'} />;
-  // Your Agenda's right column: its cards, the tasks with no day drawn by the agenda itself
-  const agendaColumn = (noDay: ReactNode) => {
-    const keys = cols.agenda.filter(k => k !== 'noDay' || noDay);
-    return <DropCol id="agenda" items={keys} gap={34} dragging={dragging} over={overZone === 'agenda'}>{keys.map(k => card(k, 'agenda', 3, true, k === 'noDay' ? noDay : undefined))}</DropCol>;
-  };
+  // Every card in the one widget area (masonry: no rows or sections)
+  const widgetColumns = <DashboardMasonry masonry={masonry} render={(k, w) => card(k as SectionKey, w, w === 3)}
+    label={k => widgets[k as SectionKey]?.label ?? 'card'} onChange={saveMasonry} />;
+
 
   const voiceBtnLabel = voice.open ? 'Close voice commands' : 'Voice commands';
 
   return (
-    <ContentTemplate wallpaperSolid={photoSolid}>
+    <ContentTemplate>
       <Page ref={pageRef}>
         <Inner>
           <Head>
             <DateBlock $below={!compactNav}>
+              <HelloDate>{now.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}</HelloDate>
               <Hello>{hello}</Hello>
             </DateBlock>
             {compactNav ? (
@@ -3506,8 +3404,6 @@ export function DashboardView() {
               <h3>Show on this page</h3>
               <ToggleGrid>
                 {SECTIONS.filter(s => s.key !== 'focus' || canFocus).map(s => <label key={s.key}>{s.label}<Toggle checked={shown(s.key)} aria-label={s.label} onChange={v => toggleSection(s.key, v)} /></label>)}
-                {/* Day at a glance's Coming up: bills in it or not (Finance on) */}
-                {financeOn && <label>Bills in Coming up<Toggle checked={!config.comingUpHideBills} aria-label="Bills in Coming up" onChange={v => void saveDash({ ...config, comingUpHideBills: !v })} /></label>}
               </ToggleGrid>
               <h3>Cities (the first is home)</h3>
               {places.length === 0 && <Muted style={{ marginTop: 0 }}>Add your city for the weather, then up to seven more for world clocks.</Muted>}
@@ -3556,25 +3452,8 @@ export function DashboardView() {
             <GettingStarted items={checklist} onAction={checklistAction} onToggle={toggleChecklist} onDismiss={() => markOnboarding({ checklistDismissed: true })} />
           )}
 
-          {/* One drag-and-drop for every card from here down: a zone above the clocks, then Your Agenda's */}
-          <DndContext sensors={sensors} collisionDetection={dashCollision}
-            onDragStart={({ active }) => { dragFrom.current = colOf(active.id); setDragging(true); setLayout(l => fullLayout(l)); }} onDragOver={onDragOver} onDragEnd={onDragEnd}
-            onDragCancel={() => { setDragging(false); setOverZone(null); setLayout(fullLayout(config.layout)); }}>
-          {/* Under the Quick entry, full width: the world clocks to start with, and any card dragged here
-              (the wellness check-in, say) — in whatever order they're dragged into */}
-          <HeadZone $filled={cols.head.length > 0}>
-            {/* In thirds, like the top row: rows of up to three columns, a column a stack of cards */}
-            <ThirdsZone id="head" rows={headRows} gap={14} dragging={dragging} overZone={overZone} render={(k, cell) => card(k, 'head', cell.w, cell.w === 3)}
-              onResize={(k, w) => setCardWidth('head', k, w)} label={k => widgets[k]?.label ?? 'card'} />
-          </HeadZone>
-
-
-          {/* Day at a glance (always on): the day's schedule, priorities, tasks due and what's coming up, in one panel */}
-            <DayGlance financeOn={financeOn} medsOn={medsOn} exerciseOn={ff.exerciseEnabled !== false}
-              weather={homeWeather && hd ? `${homeWeather.tempF}° and ${hd.label.toLowerCase()}${home ? ` in ${home.name}` : ''}` : undefined}
-              side={agendaColumn}
-              widgets={widgetColumns} />
-          </DndContext>
+          {/* Every card — Today's Plan too — in one widget area, like masonry */}
+          <MasonryZone>{widgetColumns}</MasonryZone>
 
 
 

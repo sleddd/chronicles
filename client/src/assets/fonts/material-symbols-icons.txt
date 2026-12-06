@@ -4,12 +4,14 @@ account_balance_wallet
 add
 air
 alarm
+allergy
 archive
 assignment
 attach_money
 auto_awesome
 auto_stories
 bakery_dining
+bar_chart
 beach_access
 bed
 bedtime
@@ -21,6 +23,7 @@ bookmark
 brush
 cake
 calendar_month
+calendar_view_week
 call
 camping
 card_giftcard
@@ -42,6 +45,7 @@ close
 cloud
 code
 contrast
+countertops
 credit_card
 crown
 dark_mode
@@ -59,17 +63,20 @@ edit
 elderly
 event
 event_available
+event_repeat
 exercise
 explore
 extension
 family_restroom
 favorite
 fireplace
+fitness_center
 flag
 flight
 flutter_dash
 foggy
 folder
+footprint
 forest
 fork_spoon
 format_color_reset
@@ -84,6 +91,7 @@ handyman
 headphones
 health_and_safety
 hiking
+history
 history_edu
 home
 hotel
@@ -93,6 +101,7 @@ inbox
 key
 landscape
 laptop
+leaderboard
 library_books
 light_mode
 lightbulb
@@ -110,6 +119,7 @@ medication
 menu_book
 mic
 military_tech
+monitor_heart
 monitor_weight
 monitoring
 mood
@@ -146,6 +156,7 @@ rainy
 ramen_dining
 receipt_long
 remove
+repeat
 restaurant
 rocket_launch
 savings
@@ -178,6 +189,7 @@ sports_martial_arts
 sports_soccer
 sports_tennis
 sports_volleyball
+stacks
 star
 stethoscope
 sticky_note_2
@@ -186,8 +198,10 @@ storefront
 stylus_fountain_pen
 surfing
 target
+task_alt
 theater_comedy
 thunderstorm
+timeline
 timer
 train
 translate
@@ -198,6 +212,7 @@ unarchive
 vaccines
 videocam
 view_kanban
+visibility
 visibility_off
 volume_up
 volunteer_activism

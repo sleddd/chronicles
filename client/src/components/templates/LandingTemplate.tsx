@@ -23,8 +23,9 @@ export { LIGHT_TOKENS };
 export const TEAL_INK = '#23706e';
 export const PAGE_INK = TEAL_INK;
 
-/** The hero's photo, and the privacy band's: Philipp Torres's LNYdZutqsi0 (served from public/wallpapers) */
-export const HERO_PHOTO_TORRES = '/wallpapers/philipp-torres-LNYdZutqsi0.jpg';
+/** The hero's photo, and the privacy band's: Philipp Torres's LNYdZutqsi0 (Unsplash), served from public/landing —
+ *  no longer one of the app's backgrounds, so it stays out of the background picker */
+export const HERO_PHOTO_TORRES = '/landing/hero-torres.jpg';
 
 /* The header's height: it sits over the top of the hero's photo, so the hero pads by it */
 const HEADER_HEIGHT = '90px';

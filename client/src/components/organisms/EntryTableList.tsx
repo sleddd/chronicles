@@ -10,7 +10,7 @@ import { MaterialIcon } from '../atoms/MaterialIcon.js';
 import { SwipeActions } from '../molecules/SwipeActions.js';
 import { useOpenInJournal } from '../../hooks/useOpenInJournal.js';
 import { useUIStore } from '../../stores/uiStore.js';
-import { DEFAULT_ACCENT_COLOR } from '../../styles/accent.js';
+import { DEFAULT_ACCENT_COLOR, accentFor } from '../../styles/accent.js';
 import { deleteEntryWithImages } from '../../utils/entryActions.js';
 import { entryOutline } from '../../utils/entryOutline.js';
 import { builtinEntryName } from '../../utils/stripHtml.js';
@@ -96,7 +96,7 @@ export function EntryTableList({
   emptyMessage: string;
 }) {
   const openInJournal = useOpenInJournal();
-  const accentColor = useUIStore(s => s.accentColor) || DEFAULT_ACCENT_COLOR;
+  const accentColor = useUIStore(s => accentFor(s.accentColor || DEFAULT_ACCENT_COLOR, s.themeMode));
   const [query, setQuery] = useState('');
   const [prefs, setPrefs] = useState(() => readPrefs(prefsKey));
   const setPref = (next: Partial<Prefs>) => {

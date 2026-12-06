@@ -5,7 +5,7 @@ import { Icon } from '../atoms/core/Icon.jsx';
 import { SwipeActions } from '../molecules/SwipeActions.js';
 import { formatListDate, DateCell, TopicCell, EntryCell, EntryTitle } from '../molecules/EntryTable.js';
 import { useUIStore } from '../../stores/uiStore.js';
-import { DEFAULT_ACCENT_COLOR } from '../../styles/accent.js';
+import { DEFAULT_ACCENT_COLOR, accentFor } from '../../styles/accent.js';
 import { pressOnKey } from '../../utils/pressable.js';
 
 interface EntryCardProps {
@@ -51,7 +51,7 @@ const Row = styled.div<{ $active?: boolean; $hint?: boolean; $noTopic?: boolean 
   /* A faint hairline — fainter than --border-subtle on the darker list pane */
   border-bottom: 1px solid color-mix(in srgb, var(--border-subtle) 50%, transparent);
   /* Light: a clear line between entries, the cards' edge colour */
-  html[data-theme='light'] & { border-bottom-color: #e5dfd9; }
+  html[data-theme='light'] & { border-bottom-color: #dee5ec; }
   ${entryRow}
 `;
 
@@ -113,7 +113,7 @@ export function EntryCard({
   topicId, active, onClick, onDelete, onTopicClick, onToggleBookmark,
   isCompleted, isFavorite, previewText, hint, showDate = true,
 }: EntryCardProps) {
-  const accentColor = useUIStore(s => s.accentColor) || DEFAULT_ACCENT_COLOR;
+  const accentColor = useUIStore(s => accentFor(s.accentColor || DEFAULT_ACCENT_COLOR, s.themeMode));
 
   const d = new Date(date);
   const title = extractTitle(content, previewText);

@@ -17,17 +17,56 @@ const SUB_VIEWS: Record<string, { label: string; path: string }[]> = {
   '/goals/tasks': [{ label: 'Todos', path: '/goals/todos' }],
 };
 
+/** Each view's and sub view's own icon (Material Symbols, all in the bundled subset), so a
+ *  shortcut says what it opens — never just its section's icon. A new view or sub tab adds one
+ *  here; one with none falls back to its section's icon. */
+export const VIEW_ICONS: Record<string, string> = {
+  '/health': 'monitor_heart',
+  '/health/food': 'restaurant',
+  '/health/exercise': 'directions_run',
+  '/health/exercise/schedule': 'event_repeat',
+  '/health/exercise/training': 'fitness_center',
+  '/health/exercise/history': 'history',
+  '/health/habits': 'repeat',
+  '/health/symptoms': 'stethoscope',
+  '/health/meds': 'medication',
+  '/health/med-history': 'pill',
+  '/health/allergies': 'allergy',
+  '/health/reporting': 'monitoring',
+  '/goals/overview': 'visibility',
+  '/goals': 'flag',
+  '/goals/milestones': 'diamond',
+  '/goals/roadmap': 'timeline',
+  '/goals/tasks': 'checklist',
+  '/goals/todos': 'task_alt',
+  '/goals/planner': 'calendar_view_week',
+  '/kitchen': 'countertops',
+  '/menu': 'menu_book',
+  '/menu/recipes': 'skillet',
+  '/shopping': 'shopping_cart',
+  '/finance': 'receipt_long',
+  '/finance/goals': 'target',
+  '/finance/savings': 'savings',
+  '/finance/debts': 'credit_card',
+  '/finance/reports': 'bar_chart',
+};
+
 /** Pages with no nav item of their own */
 const EXTRA_PAGES: Shortcut[] = [
-  { path: '/inspiration/research', label: 'Research', icon: 'lightbulb', group: 'Inspiration' },
-  { path: '/inspiration/quotes', label: 'Quotes', icon: 'lightbulb', group: 'Inspiration' },
+  { path: '/inspiration/research', label: 'Research', icon: 'science', group: 'Inspiration' },
+  { path: '/inspiration/quotes', label: 'Quotes', icon: 'format_quote', group: 'Inspiration' },
 ];
 
 /** Most chips a card keeps */
 export const MAX_SHORTCUTS = 24;
 
-/** Every page that can be pinned: the nav's items and their views, then each topic's page */
-export function shortcutCatalog(nav: NavLike[], topics: { id: number; name: string }[]): Shortcut[] {
+/** Every page that can be pinned: the nav's items and their views, then each topic's page.
+ *  `topicGlyph` turns a topic's stored icon name into its glyph (the topic's own icon on its chip). */
+export function shortcutCatalog(
+  nav: NavLike[],
+  topics: { id: number; name: string; icon?: string | null }[],
+  topicGlyph: (icon: string | null | undefined) => string = () => 'sell',
+): Shortcut[] {
   const out: Shortcut[] = [];
   const seen = new Set<string>();
   const add = (s: Shortcut) => { if (!seen.has(s.path)) { seen.add(s.path); out.push(s); } };
@@ -36,17 +75,17 @@ export function shortcutCatalog(nav: NavLike[], topics: { id: number; name: stri
     // A section with views is offered view by view, in its own group (its page is one of them)
     if (!item.views?.length) add({ path: item.path, label: item.label, icon: item.icon, group: 'Pages' });
     // Each view and sub view is named on its own ("Training", not "Health · Exercise · Training"):
-    // the picker groups them under their section, and the chip carries the section's icon
+    // the picker groups them under their section, and the chip carries the view's own icon
     for (const v of item.views ?? []) {
-      add({ path: v.path, label: v.label, icon: item.icon, group: item.label });
+      add({ path: v.path, label: v.label, icon: VIEW_ICONS[v.path] ?? item.icon, group: item.label });
       for (const sub of SUB_VIEWS[v.path] ?? []) {
-        add({ path: sub.path, label: sub.label, icon: item.icon, group: item.label });
+        add({ path: sub.path, label: sub.label, icon: VIEW_ICONS[sub.path] ?? item.icon, group: item.label });
       }
     }
   }
   EXTRA_PAGES.forEach(add);
   for (const t of [...topics].sort((a, b) => a.name.localeCompare(b.name))) {
-    add({ path: `/topics/${t.id}`, label: t.name, icon: 'sell', group: 'Topics' });
+    add({ path: `/topics/${t.id}`, label: t.name, icon: topicGlyph(t.icon), group: 'Topics' });
   }
   return out;
 }

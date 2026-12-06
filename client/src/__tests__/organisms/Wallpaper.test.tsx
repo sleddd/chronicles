@@ -42,7 +42,7 @@ describe('Wallpaper', () => {
       useUIStore.getState().setWallpaper('custom');
     });
     renderWithTheme(<MemoryRouter><Wallpaper /></MemoryRouter>);
-    expect(document.documentElement.getAttribute('data-wallpaper')).toBe('own-2');
+    expect(document.documentElement.getAttribute('data-wallpaper')).toBe('own-4d55c7f5-19c5-4921-9dad-be2b7720b1ac');
   });
 
   it('shows nothing, rather than another photo, while the person’s own is still on its way', () => {
@@ -62,15 +62,15 @@ describe('Wallpaper', () => {
   });
 
   it('marks the page while a photo shows, and clears it when taken away', () => {
-    act(() => useUIStore.getState().setWallpaper('benjamin-voros-phIFdC6lA4E'));
+    act(() => useUIStore.getState().setWallpaper('own-12-sunset-dock'));
     const { unmount } = renderWithTheme(<MemoryRouter><Wallpaper /></MemoryRouter>);
-    expect(document.documentElement.getAttribute('data-wallpaper')).toBe('benjamin-voros-phIFdC6lA4E');
+    expect(document.documentElement.getAttribute('data-wallpaper')).toBe('own-12-sunset-dock');
     unmount();
     expect(document.documentElement.hasAttribute('data-wallpaper')).toBe(false);
   });
 
   it('scrolls away with the page\'s own scrolling panel, not with a small box', () => {
-    act(() => useUIStore.getState().setWallpaper('benjamin-voros-phIFdC6lA4E'));
+    act(() => useUIStore.getState().setWallpaper('own-12-sunset-dock'));
     const { container } = renderWithTheme(
       <MemoryRouter><div data-testid="host"><Wallpaper /><div data-testid="panel"><div data-testid="table" /></div></div></MemoryRouter>,
     );
@@ -91,14 +91,13 @@ describe('Wallpaper', () => {
 });
 
 describe('WallpaperPicker', () => {
-  it('offers None first, credits every photo and picks one', () => {
+  it('offers None first, names our own photos and picks one', () => {
     const onChange = vi.fn();
     renderWithTheme(<WallpaperPicker value={null} onChange={onChange} />);
     const radios = screen.getAllByRole('radio');
     expect(radios[0]).toHaveTextContent('None');
     expect(radios[0]).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getAllByText('Benjamin Voros')[0].closest('a')).toHaveAttribute('href', expect.stringContaining('unsplash.com/photos/phIFdC6lA4E'));
-    fireEvent.click(screen.getByRole('radio', { name: 'Photo by Benjamin Voros' }));
-    expect(onChange).toHaveBeenCalledWith('benjamin-voros-phIFdC6lA4E');
+    fireEvent.click(screen.getByRole('radio', { name: 'Photo 12 sunset dock' }));
+    expect(onChange).toHaveBeenCalledWith('own-12-sunset-dock');
   });
 });

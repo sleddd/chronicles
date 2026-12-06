@@ -114,7 +114,7 @@ const Line = styled.div`
   padding: 12px 20px;
   font-family: var(--font-sans);
   & + & { border-top: 1px solid ${SHEET_RULE}; }
-  html[data-theme='light'] && + && { border-top-color: #e6e0da; } /* light: the line between rows a little darker */
+  html[data-theme='light'] && + && { border-top-color: #dee5ec; } /* light: the line between rows a little darker */
 `;
 
 const LineName = styled.div`

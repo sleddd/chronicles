@@ -19,72 +19,28 @@ export interface Wallpaper {
 }
 
 export const WALLPAPERS: Wallpaper[] = [
-  { id: 'own-2' },
-  { id: 'own-starry-night' },
-  { id: 'own-green-mountains' },
-  { id: 'own-grains' },
-  { id: 'own-beach' },
-  { id: 'own-renaissance-floral' },
-  { id: 'own-sunset' },
-  { id: 'own-waterfalls' },
-  { id: 'nikolett-harmat-VSTP_kmMpPQ', by: 'Nikolett Harmat', url: 'https://unsplash.com/photos/VSTP_kmMpPQ' },
-  { id: 'aaron-burden-tQF8FCNYNrk', by: 'Aaron Burden', url: 'https://unsplash.com/photos/tQF8FCNYNrk' },
-  { id: 'allec-gomes-GJGO_B64xv0', by: 'Allec Gomes', url: 'https://unsplash.com/photos/GJGO_B64xv0' },
-  { id: 'amy-chen-WoBGZrctrHE', by: 'Amy Chen', url: 'https://unsplash.com/photos/WoBGZrctrHE' },
-  { id: 'camille-brodard-kOAU9SG0VX8', by: 'Camille Brodard', url: 'https://unsplash.com/photos/kOAU9SG0VX8' },
-  { id: 'curated-lifestyle-kfRDQsx6Oa4', by: 'Curated Lifestyle', url: 'https://unsplash.com/photos/kfRDQsx6Oa4' },
-  { id: 'curated-lifestyle-r0kspUg5zRU', by: 'Curated Lifestyle', url: 'https://unsplash.com/photos/r0kspUg5zRU' },
-  { id: 'curated-lifestyle-rq6-JSmTN7k', by: 'Curated Lifestyle', url: 'https://unsplash.com/photos/rq6-JSmTN7k' },
-  { id: 'daniel-mirlea-7X6e9sYQggg', by: 'Daniel Mirlea', url: 'https://unsplash.com/photos/7X6e9sYQggg' },
-  { id: 'daniel-sessler-BurTAJlbsRo', by: 'Daniel Seßler', url: 'https://unsplash.com/photos/BurTAJlbsRo' },
-  { id: 'daniela-cuevas-t7YycgAoVSw', by: 'Daniela Cuevas', url: 'https://unsplash.com/photos/t7YycgAoVSw' },
-  { id: 'daniil-komov-KqOtezbdxKs', by: 'Daniil Komov', url: 'https://unsplash.com/photos/KqOtezbdxKs' },
-  { id: 'david-zieglgansberger-YhBPpNRyN-8', by: 'David Zieglgänsberger', url: 'https://unsplash.com/photos/YhBPpNRyN-8' },
-  { id: 'dmytro-yarish-sKYUe5cboxw', by: 'Dmytro Yarish', url: 'https://unsplash.com/photos/sKYUe5cboxw' },
-  { id: 'eren-goldman-1Nd7uUq-Hfc', by: 'Eren Goldman', url: 'https://unsplash.com/photos/1Nd7uUq-Hfc' },
-  { id: 'evgeni-tcherkasski-EJ6Y59HMDEY', by: 'Evgeni Tcherkasski', url: 'https://unsplash.com/photos/EJ6Y59HMDEY' },
-  { id: 'federico-bottos-Vbx4qm-qR_w', by: 'Federico Bottos', url: 'https://unsplash.com/photos/Vbx4qm-qR_w' },
-  { id: 'getty-images-kqr1K7ASnGY', by: 'Getty Images', url: 'https://unsplash.com/photos/kqr1K7ASnGY' },
-  { id: 'getty-images-LSVUVk4o7DM', by: 'Getty Images', url: 'https://unsplash.com/photos/LSVUVk4o7DM' },
-  { id: 'getty-images-QfFpQqiAj5A', by: 'Getty Images', url: 'https://unsplash.com/photos/QfFpQqiAj5A' },
-  { id: 'getty-images-TFuEe-FTSRE', by: 'Getty Images', url: 'https://unsplash.com/photos/TFuEe-FTSRE' },
-  { id: 'getty-images-z46zJAvvuWM', by: 'Getty Images', url: 'https://unsplash.com/photos/z46zJAvvuWM' },
-  { id: 'henrique-ferreira-RKsLQoSnuTc', by: 'Henrique Ferreira', url: 'https://unsplash.com/photos/RKsLQoSnuTc' },
-  { id: 'jared-rice-xce530fBHrk', by: 'Jared Rice', url: 'https://unsplash.com/photos/xce530fBHrk' },
-  { id: 'jay-castor-7AcMUSYRZpU', by: 'Jay Castor', url: 'https://unsplash.com/photos/7AcMUSYRZpU' },
-  { id: 'jeremy-bishop-SltlOI33APs', by: 'Jeremy Bishop', url: 'https://unsplash.com/photos/SltlOI33APs' },
-  { id: 'john-wiesenfeld-Ug6z9PCwr58', by: 'John Wiesenfeld', url: 'https://unsplash.com/photos/Ug6z9PCwr58' },
-  { id: 'jonny-gios-bsgoRil5e70', by: 'Jonny Gios', url: 'https://unsplash.com/photos/bsgoRil5e70' },
-  { id: 'jonny-gios-gKik93wrD9A', by: 'Jonny Gios', url: 'https://unsplash.com/photos/gKik93wrD9A' },
-  { id: 'joshua-earle-Ax3b7Ge4HO8', by: 'Joshua Earle', url: 'https://unsplash.com/photos/Ax3b7Ge4HO8' },
-  { id: 'justin-fisher-qrga71KYbgM', by: 'Justin Fisher', url: 'https://unsplash.com/photos/qrga71KYbgM' },
-  { id: 'justin-wolff-pbp_Ww2cewA', by: 'Justin Wolff', url: 'https://unsplash.com/photos/pbp_Ww2cewA' },
-  { id: 'karsten-wurth-rafblRbne3o', by: 'Karsten Würth', url: 'https://unsplash.com/photos/rafblRbne3o' },
-  { id: 'kat-von-wood-jqyhb23qcc0', by: 'Kat Von Wood', url: 'https://unsplash.com/photos/jqyhb23qcc0' },
-  { id: 'ladi-svoboda-RGDR7LCPk2E', by: 'Ladi Svoboda', url: 'https://unsplash.com/photos/RGDR7LCPk2E' },
-  { id: 'leo_visions-D9-bDyjgeHo', by: 'Leo_visions', url: 'https://unsplash.com/photos/D9-bDyjgeHo' },
-  { id: 'madison-kuhn-aV7_rCZpvGY', by: 'Madison Kuhn', url: 'https://unsplash.com/photos/aV7_rCZpvGY' },
-  { id: 'mark-olsen-OyiSf0nVz7U', by: 'Mark Olsen', url: 'https://unsplash.com/photos/OyiSf0nVz7U' },
-  { id: 'neil-thomas-dGyshquBzOc', by: 'Neil Thomas', url: 'https://unsplash.com/photos/dGyshquBzOc' },
-  { id: 'own-my-lakehouse' },
-  { id: 'pawel-czerwinski-CENK_Rzij0c', by: 'Pawel Czerwinski', url: 'https://unsplash.com/photos/CENK_Rzij0c' },
-  { id: 'philipp-torres-LNYdZutqsi0', by: 'Philipp Torres', url: 'https://unsplash.com/photos/LNYdZutqsi0' },
-  { id: 'pj-gal-szabo--LgSPyExO9I', by: 'PJ Gal-Szabo', url: 'https://unsplash.com/photos/-LgSPyExO9I' },
-  { id: 'ritz-WupU1u45AbE', by: 'Ritz', url: 'https://unsplash.com/photos/WupU1u45AbE' },
-  { id: 'saad-chaudhry-YNM4KStg78I', by: 'Saad Chaudhry', url: 'https://unsplash.com/photos/YNM4KStg78I' },
-  { id: 'sean-oulashin-KMn4VEeEPR8', by: 'Sean Oulashin', url: 'https://unsplash.com/photos/KMn4VEeEPR8' },
-  { id: 'steve-a-johnson-x4iP2RKzIdM', by: 'Steve A Johnson', url: 'https://unsplash.com/photos/x4iP2RKzIdM' },
-  { id: 'the-metropolitan-museum-of-art-jfRwwaQRWsQ', by: 'The Metropolitan Museum Of Art', url: 'https://unsplash.com/photos/jfRwwaQRWsQ' },
-  { id: 'the-metropolitan-museum-of-art-mdb3LSgqKuo', by: 'The Metropolitan Museum of Art', url: 'https://unsplash.com/photos/mdb3LSgqKuo' },
-  { id: 'tim-marshall-PKSCrmZdvwA', by: 'Tim Marshall', url: 'https://unsplash.com/photos/PKSCrmZdvwA' },
-  { id: 'uran-wang-TVORvlpH2ZY', by: 'Uran Wang', url: 'https://unsplash.com/photos/TVORvlpH2ZY' },
-  { id: 'venti-views-Vs5ciaxG1Cs', by: 'Venti Views', url: 'https://unsplash.com/photos/Vs5ciaxG1Cs' },
-  { id: 'europeana-r5F0zmg_BAk', by: 'Europeana', url: 'https://unsplash.com/photos/r5F0zmg_BAk' },
-  { id: 'dennis-yu-4FLmDMG6wQs', by: 'Dennis Yu', url: 'https://unsplash.com/photos/4FLmDMG6wQs' },
-  { id: 'benjamin-voros-phIFdC6lA4E', by: 'Benjamin Voros', url: 'https://unsplash.com/photos/phIFdC6lA4E' },
-  { id: 'behnam-mohsenzadeh-8KZLgOy-xQY', by: 'Behnam Mohsenzadeh', url: 'https://unsplash.com/photos/8KZLgOy-xQY' },
-  { id: 'ashim-d-silva-WeYamle9fDM', by: 'Ashim D’Silva', url: 'https://unsplash.com/photos/WeYamle9fDM' },
-  { id: 'colin-watts-T5g1bLqJego', by: 'Colin Watts', url: 'https://unsplash.com/photos/T5g1bLqJego' },
+  { id: 'own-4d55c7f5-19c5-4921-9dad-be2b7720b1ac' },
+  { id: 'own-04da7d03-6dde-4422-a0f9-76f9d365a8ba' },
+  { id: 'own-12-sunset-dock' },
+  { id: 'own-23800b7b-eaf9-469a-b95c-2e10519f0ded' },
+  { id: 'own-37030bbf-4088-4fa3-b248-74ce2e6694b3' },
+  { id: 'own-8b03fbb5-b64e-4504-a678-1bc62378244b' },
+  { id: 'own-9a04f8c0-db99-427c-93f1-568c01c354c9' },
+  { id: 'own-9b76a2e7-679d-4b73-bdb7-3cc028b2d9b5' },
+  { id: 'own-a1c13867-4af6-443f-a95e-3bb5d13f5d74' },
+  { id: 'own-autumn-serenity-in-a-zen-rock-garden-4' },
+  { id: 'own-e2cf6b93-8fb1-4858-b70b-c8f2e6e12173' },
+  { id: 'own-misty-coastal-bay-with-rocky-shores-6' },
+  { id: 'own-misty-evergreen-mountainscape-3' },
+  { id: 'own-misty-mountain-meadow-at-sunrise-4' },
+  { id: 'own-misty-mountain-river-at-golden-dawn-5' },
+  { id: 'own-misty-mountain-valley-at-sunrise-1' },
+  { id: 'own-misty-woodland-stream-and-cascades-2' },
+  { id: 'own-serene-stack-of-river-stones-6' },
+  { id: 'own-tranquil-teal-coastline-at-dawn-3' },
+  { id: 'own-tropical-paradise-with-mountain-coastline-1' },
+  { id: 'own-tropical-pavilion-zen-retreat-5' },
+  { id: 'own-tropical-rainforest-waterfall-oasis-2' },
 ];
 
 const UTM = '?utm_source=chronicles&utm_medium=referral';
@@ -100,18 +56,15 @@ export const UNSPLASH_LINK = `https://unsplash.com/${UTM}`;
    sealed `wallpaper` setting is the record; this is only a head start) */
 const KEY = 'chronicles.wallpaper-v1';
 
-/** The background everyone starts with in dark theme: Frank van Hulst's beach and
- *  dune grass (0h3McHB_eCc) — the light default until Justin Fisher's qrga71KYbgM came back. Markus Ojanperä's lake (rCHv_7lzLOw) was the dark default
- *  briefly, Madison Kuhn's river valley (aV7_rCZpvGY) before it — and Justin Fisher's
- *  qrga71KYbgM for a while; all stay in the list */
-export const DEFAULT_WALLPAPER = 'own-2';
+/** The background everyone starts with: the user's pick (2026-12-06), our own photo 4d55c7f5…
+ *  ("Misty Mountain Valley at Sunrise", "Serene Alpine Lake at Dawn", own-2 and Unsplash photos before it) */
+export const DEFAULT_WALLPAPER = 'own-4d55c7f5-19c5-4921-9dad-be2b7720b1ac';
 
-/** The default background for each theme — shown to anyone who hasn't picked one.
- *  Both themes start on our own photo `own-2` (light was Justin Fisher's
- *  qrga71KYbgM and dark had none before) */
+/** The default background for each theme — shown to anyone who hasn't picked one. Both themes
+ *  start on the same photo */
 export const DEFAULT_WALLPAPERS: Record<'light' | 'dark', string | null> = {
-  light: 'own-2',
-  dark: 'own-2',
+  light: DEFAULT_WALLPAPER,
+  dark: DEFAULT_WALLPAPER,
 };
 
 /** The choice "never picked one": the theme's default, which changes with the theme */

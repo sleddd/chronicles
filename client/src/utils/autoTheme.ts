@@ -35,11 +35,11 @@ export function rememberTheme(pref: ThemePreference): void {
   try { localStorage.setItem(THEME_KEY, pref); } catch { /* storage unavailable */ }
 }
 
-/** The theme to start in: the remembered one, else light */
-export const startingTheme = (): ThemePreference => rememberedTheme() ?? 'light';
+/** The theme to start in: the remembered one, else dark (the app's default theme) */
+export const startingTheme = (): ThemePreference => rememberedTheme() ?? 'dark';
 
 /** Page colour per theme (--bg-app), for the first paint and the browser bar */
-export const PAGE_COLOR = { light: '#fef9f5', dark: '#15171d' } as const;
+export const PAGE_COLOR = { light: '#f5f7fa', dark: '#131519' } as const;
 
 /** Sign in, sign up and recovery are always in the dark theme, whatever the person chose */
 const AUTH_PATHS = ['/login', '/sign-up', '/register', '/recover'];

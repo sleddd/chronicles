@@ -1,6 +1,9 @@
 import styled from 'styled-components';
 import { useNavigate } from 'react-router-dom';
 import { cardLabel } from '../../styles/cardLabel.js';
+import { WidgetHead } from '../../styles/widgetHead.js';
+import { MaterialIcon } from '../atoms/MaterialIcon.js';
+import { Icon } from '../atoms/core/Icon.jsx';
 import { Checkbox } from '../atoms/core/Checkbox.jsx';
 import { DashPanel } from './FoldingDashPanel.js';
 import { useHabits } from '../../hooks/useHabits.js';
@@ -48,6 +51,11 @@ const Row = styled.div<{ $plain?: boolean }>`
   font-family: var(--font-sans);
   font-size: ${({ $plain }) => ($plain ? '15px' : '16px')};
   color: var(--text-secondary);
+  /* The home card: a name can run onto more lines, so the tick and the week's squares sit level with
+     its first line (the name's 10px top padding, a 21.6px line), not the middle of the row */
+  &[data-home] { align-items: flex-start; }
+  &[data-home] > .ch-check, &[data-home] > label:first-child { margin-top: 14px; }
+  &[data-home] > span:last-child { margin-top: 12px; }
   /* The habit circles a touch smaller than the standard 18px checkbox */
   .ch-check__box, .ch-check__box svg { width: 14px; height: 14px; }
 `;
@@ -75,6 +83,74 @@ const When = styled.span<{ $met: boolean }>`
   color: ${({ $met }) => ($met ? 'var(--color-accent-soft)' : 'var(--text-muted)')};
 `;
 
+/* The home card: the week as seven squares to tick, Sunday to Saturday — a clear outline when
+   empty, an accent square with its tick breaking out of the corner once done (no fill), today's
+   outlined in the accent; days ahead can't be ticked */
+const Squares = styled.span`
+  flex: none;
+  display: inline-flex;
+  gap: 9px;
+  button {
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    border: 1.5px solid var(--control-border);
+    border-radius: 4px;
+    background: transparent;
+    color: var(--color-accent);
+    cursor: pointer;
+  }
+  button[data-today] { border-color: var(--color-accent-line); }
+  /* Done: the drawn square (with its tick running out past the corner) stands in for the outline —
+     drawn at 21.33px, so its square is the same 16px as the others */
+  button[aria-pressed='true'] { position: relative; border-color: transparent; overflow: visible; }
+  button[aria-pressed='true'] > svg { position: absolute; top: -2.67px; left: -2.67px; width: 21.33px; height: 21.33px; pointer-events: none; }
+  button[aria-pressed='true']:hover:not(:disabled) { border-color: transparent; }
+  button[data-part] { background: color-mix(in srgb, var(--color-accent-fill, var(--color-accent)) 40%, transparent); }
+  button:hover:not(:disabled) { border-color: var(--color-accent); }
+  button:disabled { opacity: 0.4; cursor: default; }
+  button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+`;
+
+/* The days' initials over the first row of squares (S M T W T F S), each centred on its column;
+   today's in the accent */
+const DayLetters = styled.div`
+  display: flex;
+  justify-content: flex-end;
+  gap: 9px;
+  /* Clear of the hairline under the title */
+  margin: 4px 0 -6px;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  span { width: 16px; text-align: center; }
+  span[data-today] { color: var(--color-accent-soft); }
+`;
+
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+/* "View all habits →" at the card's foot, ruled off from the rows */
+const Foot = styled.button`
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 16px 0 0;
+  width: 100%;
+  border: none;
+  border-top: 1px solid var(--border-faint);
+  background: none;
+  font-family: var(--font-sans);
+  font-size: 15px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  &:hover { color: var(--color-accent-link); }
+  &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+`;
+
 const Muted = styled.p`
   margin: 14px 0 0;
   font-family: var(--font-sans);
@@ -99,28 +175,77 @@ export function HabitsToday({ day, plain = false, panel = false }: HabitsTodayPr
   const today = toDateStr(new Date());
   const on = day ?? today;
   const week = weekOf(on);
-  // Your own habits due that day (a weekly one is due until its week is met, and stays listed once ticked)
-  const due = habits.filter(h => isDueOn(h, on));
+  // The home card lists every active habit, due today or not (one set for other weekdays used to be
+  // missing from it); the planner's day and the Health dashboard keep to the ones due that day
+  const home = !plain && !panel;
+  const due = home ? habits : habits.filter(h => isDueOn(h, on));
+  let doneToday = 0;
 
   const rows = due.map(h => {
     const n = count(h, on);
     const full = dayTarget(h);
     const wp = weekProgress(h, week, count);
     const done = n >= full;
+    if (done) doneToday++;
     return (
-      <Row key={h.id} $plain={plain}>
+      <Row key={h.id} $plain={plain} data-home={home ? '' : undefined}>
         <Checkbox checked={done} disabled={!loaded || on > today}
           aria-label={done ? `Mark "${h.name}" not done` : `Mark "${h.name}" done`}
           onChange={() => setCount(h, on, nextCount(h, n))} />
-        <Name type="button" $done={done} onClick={() => openInJournal(h.id)}>
+        {/* The home card shows the whole name, on as many lines as it needs (never cut off with "…") */}
+        <Name type="button" $done={done} onClick={() => openInJournal(h.id)}
+          style={home ? { whiteSpace: 'normal', overflow: 'visible', overflowWrap: 'anywhere', lineHeight: 1.35, padding: '10px 0' } : undefined}>
           {h.name}{full > 1 ? ` · ${n} of ${full}` : ''}
         </Name>
-        <When $met={wp.met}>{wp.met ? 'Target met' : `${wp.done} of ${wp.target} this week`}</When>
+        {home ? (
+          // The week, a square a day: tap one to tick that day (again to add one more, then to clear it)
+          <Squares role="group" aria-label={`${h.name}: ${wp.done} of ${wp.target} this week`}>
+            {week.map((d, i) => {
+              const dn = count(h, d);
+              return (
+                <button key={d} type="button" aria-pressed={dn >= full} data-part={dn > 0 && dn < full ? '' : undefined}
+                  data-today={d === today ? '' : undefined} disabled={!loaded || d > today}
+                  aria-label={`${DAY_NAMES[i]}${d === today ? ' (today)' : ''}: ${dn >= full ? 'done' : dn > 0 ? `${dn} of ${full}` : 'not done'}`}
+                  title={`${DAY_NAMES[i]}${d === today ? ' (today)' : ''}`}
+                  onClick={() => setCount(h, d, nextCount(h, dn))}>
+                  {/* Done: the square with its tick breaking out of the top-right corner, like the app's check-circle */}
+                  {dn >= full && (
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+                      <path d="M9 11l3 3L22 4" />
+                    </svg>
+                  )}
+                </button>
+              );
+            })}
+          </Squares>
+        ) : <When $met={wp.met}>{wp.met ? 'Target met' : `${wp.done} of ${wp.target} this week`}</When>}
       </Row>
     );
   });
 
   if (plain) return due.length === 0 ? null : <div aria-label="Habits"><PlainHead>Habits</PlainHead>{rows}</div>;
+  // The home dashboard's card: the mockup's head (icon, name, "Today · 1 of 3"), rows with the week's
+  // squares, and a link to the Habits page at its foot
+  if (home) return (
+    <section aria-label="Habits">
+      <WidgetHead>
+        <div className="title">
+          {/* The same icon as the Habits shortcut (VIEW_ICONS in utils/shortcuts.ts) */}
+          <MaterialIcon $size={24} aria-hidden="true">repeat</MaterialIcon>
+          <h2>Habits</h2>
+        </div>
+        {due.length > 0 && <span className="aside">Today · {doneToday} of {due.length}</span>}
+      </WidgetHead>
+      {due.length > 0 && (
+        <DayLetters aria-hidden="true">
+          {week.map((d, i) => <span key={d} data-today={d === today ? '' : undefined}>{DAY_NAMES[i][0]}</span>)}
+        </DayLetters>
+      )}
+      {due.length === 0 ? <Muted>No habits yet. Add one in Health.</Muted> : rows}
+      <Foot type="button" onClick={() => navigate('/health/habits')}>View all habits <Icon name="arrow-right" size={16} strokeWidth={1.8} /></Foot>
+    </section>
+  );
   return (
     <Frame aria-label="Habits">
       <SectionHead>

@@ -220,7 +220,7 @@ export function TopicDetailView() {
   };
 
   if (isLoading || !isReady) return (
-    <ContentTemplate>
+    <ContentTemplate surface="canvas">
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 1 }}>
         <Spinner size={40} />
       </div>
@@ -228,13 +228,13 @@ export function TopicDetailView() {
   );
 
   if (!topic) return (
-    <ContentTemplate>
+    <ContentTemplate surface="canvas">
       <EmptyState message="Topic not found." submessage="It may have been deleted." />
     </ContentTemplate>
   );
 
   if (editing) return (
-    <ContentTemplate>
+    <ContentTemplate surface="canvas">
       <Page>
         <Inner>
           <Head>
@@ -266,7 +266,7 @@ export function TopicDetailView() {
   );
 
   return (
-    <ContentTemplate>
+    <ContentTemplate surface="canvas">
       <Page>
         <Inner>
           <Head>

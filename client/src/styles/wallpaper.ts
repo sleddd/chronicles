@@ -24,18 +24,35 @@ export const glassControl = css`
     -webkit-backdrop-filter: blur(16px) saturate(1.1);
     backdrop-filter: blur(16px) saturate(1.1);
   }
-  /* Dark: the page colour is black, which made these stand out as black slabs on the
-     photo. A softer, see-through frost instead, so they melt into the picture */
-  html[data-wallpaper][data-theme='dark'] & {
-    background: rgba(58, 62, 72, 0.42);
-    /* Placeholders and icons inside a frosted control: brighter, so they stand out on the glass */
-    --text-hint: rgba(255, 255, 255, 0.72);
-    --text-placeholder: rgba(255, 255, 255, 0.72);
-    --text-muted: rgba(255, 255, 255, 0.74);
-    & input::placeholder, & textarea::placeholder { color: rgba(255, 255, 255, 0.72); }
-    border-color: rgba(255, 255, 255, 0.12);
-    -webkit-backdrop-filter: blur(18px) saturate(1.15);
-    backdrop-filter: blur(18px) saturate(1.15);
+  /* Light, in the page's title row (so on the photo itself): clear glass that sinks into the
+     picture — a faint white veil over the blur, a light outline and white words — never the
+     bright frosted page colour, which stood out as slabs on the photo (the user's call).
+     Controls further down the page (off the photo) keep the fill above */
+  html[data-wallpaper][data-theme='light'] :has(> .view-title) & {
+    background: rgba(255, 255, 255, 0.16);
+    border-color: rgba(255, 255, 255, 0.3);
+    color: #fff;
+    --text-primary: #fff;
+    --text-secondary: #fff;
+    --text-tertiary: rgba(255, 255, 255, 0.82);
+    --text-soft: rgba(255, 255, 255, 0.82);
+    --text-muted: rgba(255, 255, 255, 0.78);
+    --text-disabled: rgba(255, 255, 255, 0.7);
+    --text-hint: rgba(255, 255, 255, 0.7);
+    --text-placeholder: rgba(255, 255, 255, 0.7);
+    --bg-tab-active: rgba(255, 255, 255, 0.24);
+    --bg-active: rgba(255, 255, 255, 0.24);
+    --border-control: rgba(255, 255, 255, 0.3);
+    & input::placeholder { color: rgba(255, 255, 255, 0.7); }
+  }
+  /* Dark: one solid colour, the user's (the widget surface, --bg-panel), with the palette's
+     border — with a background photo or without one */
+  html[data-theme='dark'] &, html[data-wallpaper][data-theme='dark'] & {
+    background: var(--bg-panel);
+    /* Solid, nothing see-through and no blur (the user's rule: no rgba, no fading). Each control
+       keeps its own outline — a set filter's is the accent */
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 `;
 
@@ -44,7 +61,7 @@ export const glassControl = css`
 export const glassPill = css`
   html[data-wallpaper] & {
     /* Smoked glass: a dark see-through fill, so the white text holds on a bright photo */
-    background: rgba(18, 20, 26, 0.5);
+    background: rgba(20, 21, 25, 0.5);
     border: 1px solid transparent; /* the fill runs to the edge: no outline against it */
     color: #fff;
     text-shadow: 0 1px 8px rgba(0, 0, 0, 0.35);
@@ -54,9 +71,20 @@ export const glassPill = css`
   /* Light: light frosted glass, never the dark smoked fill — the page's cream, see-through
      over a blur, with the theme's own dark text and no shadow on the words */
   html[data-wallpaper][data-theme='light'] & {
-    background: rgba(254, 249, 245, 0.74);
+    /* The same clear glass as the title row's controls: it sinks into the photo */
+    background: rgba(255, 255, 255, 0.16);
+    border-color: rgba(255, 255, 255, 0.3);
+    color: #fff;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+  }
+  /* Dark: the controls' one solid colour — no see-through fill, blur or shadow on the words */
+  html[data-wallpaper][data-theme='dark'] & {
+    background: var(--bg-panel);
+    border-color: var(--border-card);
     color: var(--text-primary);
     text-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 `;
 
@@ -77,6 +105,11 @@ export const onPhotoInDark = css`
   html[data-wallpaper][data-theme='dark'] & {
     color: #fff;
     text-shadow: 0 1px 14px rgba(0, 0, 0, 0.3);
+  }
+  /* Light: white too, now the photo stays dark this far down (it fades only beneath the header) */
+  html[data-wallpaper][data-theme='light'] & {
+    color: #fff;
+    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.4);
   }
 `;
 
@@ -129,13 +162,13 @@ export const photoTokens = css`
     --color-accent-soft: var(--color-accent);
     --color-accent-text: var(--color-accent);
     /* Floating menus inside it: the dark theme's surfaces */
-    --bg-surface: #1a1c24;
-    --bg-elevated: #1e2029;
-    --bg-tile: #1b1d25;
-    --bg-panel: #181a22;
-    --border-pop: #2a2d37;
-    --paper-surface: #1a1c24;
-    --paper-hover: #1d1f28;
+    --bg-surface: #181a1e;
+    --bg-elevated: #1d1f23;
+    --bg-tile: #1d1f23;
+    --bg-panel: #181a1e;
+    --border-pop: #2c2e33;
+    --paper-surface: #181a1e;
+    --paper-hover: #222428;
     --ink: #fff;
     --ink-2: #f1f3f6;
     --ink-3: #e3e6eb;

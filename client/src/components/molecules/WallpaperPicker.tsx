@@ -11,7 +11,7 @@ import { UNSPLASH_LINK, WALLPAPERS, wallpaperLink, wallpaperThumb } from '../../
 
 const Grid = styled.div`
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   gap: 12px;
   /* Room for the chosen tile's outline (2px out, 2px wide), which a clipping parent
      cut off at the left and right edges */
@@ -20,7 +20,7 @@ const Grid = styled.div`
 
 export const Tile = styled.div<{ $on: boolean }>`
   position: relative;
-  aspect-ratio: 16 / 10;
+  aspect-ratio: 3 / 1; /* header strips, like the photo on the page */
   border-radius: 10px;
   overflow: hidden;
   background: var(--bg-sunken);

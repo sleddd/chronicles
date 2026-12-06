@@ -16,7 +16,7 @@ import { useInitializeData } from '../hooks/useInitializeData.js';
 import { useUIStore } from '../stores/uiStore.js';
 import type { DecryptedPost } from '@shared/crypto/types';
 import { entryTopicIds, hasMixedTopics } from '../utils/mixedTopics.js';
-import { DEFAULT_ACCENT_COLOR } from '../styles/accent.js';
+import { DEFAULT_ACCENT_COLOR, accentFor } from '../styles/accent.js';
 import { TopBarAction } from '../components/organisms/TopBarAction.js';
 
 /* ── Layout (mirrors TopicDetailView / TopicsView) ── */
@@ -84,7 +84,7 @@ export function TopicEntriesView({ title, topicNames, navBar }: TopicEntriesView
   const { isReady, isLoading } = useInitializeData();
   const entries = useEntriesStore(s => s.decryptedEntries);
   const allTopics = useEntriesStore(s => s.allTopics);
-  const accentColor = useUIStore(s => s.accentColor) || DEFAULT_ACCENT_COLOR;
+  const accentColor = useUIStore(s => accentFor(s.accentColor || DEFAULT_ACCENT_COLOR, s.themeMode));
   const topicCustomFields = useUIStore(s => s.topicCustomFields);
   const openInJournal = useOpenInJournal();
 
@@ -125,7 +125,7 @@ export function TopicEntriesView({ title, topicNames, navBar }: TopicEntriesView
 
 
   if (isLoading || !isReady) return (
-    <ContentTemplate>
+    <ContentTemplate surface="canvas">
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 1 }}>
         <Spinner size={40} />
       </div>
@@ -133,7 +133,7 @@ export function TopicEntriesView({ title, topicNames, navBar }: TopicEntriesView
   );
 
   return (
-    <ContentTemplate>
+    <ContentTemplate surface="canvas">
       <Page>
         <Inner>
           <Head>

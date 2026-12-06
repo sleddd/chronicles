@@ -129,7 +129,7 @@ export function PlanRoadmapView() {
   const step = SCALE_STEP[scale];
 
   return (
-    <PlanningShell wide actions={<>
+    <PlanningShell wide surface="canvas" actions={<>
       <FilterTabs options={TIMELINE_SCALES} active={scale} onChange={setScale} />
       {goalTopicId && (
         <TopBarAction>

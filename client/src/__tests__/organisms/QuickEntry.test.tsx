@@ -15,6 +15,8 @@ vi.mock('@/stores/entriesStore', () => {
   return { useEntriesStore };
 });
 vi.mock('@/stores/uiStore', () => ({ useUIStore: (sel: (s: unknown) => unknown) => sel({ topicCustomFields: {} }) }));
+// Expand (open in the journal) navigates; these tests never press it
+vi.mock('react-router-dom', () => ({ useNavigate: () => () => {} }));
 vi.mock('@/utils/getOrCreateJournalTopic', () => ({ getOrCreateJournalTopic: async () => 1 }));
 vi.mock('@/utils/entrySave', () => ({
   hasEntryData: (content: string) => !!content,

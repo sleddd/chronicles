@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { EntryForm } from './EntryForm.js';
 import { QUICK_PLACEHOLDER } from '../../utils/quickPlaceholder.js';
 import { useEncryption } from '../../contexts/EncryptionContext.js';
@@ -42,6 +43,7 @@ export function QuickEntry() {
   const [status, setStatus] = useState('');
   // Always open, ready to type: no topic picked = Journal ("a journal entry"); saving or
   // clearing empties it back to Journal
+  const navigate = useNavigate();
   const reset = () => { setContent(''); setTopicId(null); setCustomFields({}); setFinance(null); };
 
   // Unsaved writing survives the session ending (15 minutes away, a reload):
@@ -122,6 +124,17 @@ export function QuickEntry() {
     if (id !== null) useTimeStore.getState().apply(list => startTimer(list, id, new Date(), crypto.randomUUID()));
   }, [saveEntry]);
 
+  // Expand: carry what's typed (topic, text, fields) into the journal's full editor, unsaved, and
+  // start the Quick entry blank again. Its sealed draft goes: the journal seals its own from here
+  const openInJournal = () => {
+    const quickDraft = { topicId, fields: typedFields, content: typedContent };
+    reset();
+    draftRef.current.clear();
+    useUIStore.getState().setSelectedEntryId(null);
+    useUIStore.getState().setShowMobileEditor(true);
+    navigate('/journal', { state: { quickDraft, from: '/dashboard' } });
+  };
+
   return (
     <>
     {draft.found && <DraftNote savedAt={draft.found.savedAt} onRestore={restoreDraft} onDiscard={draft.discard} />}
@@ -143,6 +156,7 @@ export function QuickEntry() {
       onSave={handleSave}
       onSaveAndStartTimer={handleSaveAndStartTimer}
       onNew={reset}
+      onToggleExpand={finance ? undefined : openInJournal}
       isEditing={false}
       isSaving={isSaving}
       saveStatus={status}

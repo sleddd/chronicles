@@ -30,7 +30,7 @@ import { IdleWarning } from './components/organisms/IdleWarning.js';
 import { KITCHEN_TITLE, MealsTabBar } from './components/molecules/MealsTabBar.js';
 import { RECIPE_COLUMNS, recipeNote } from './components/organisms/kitchenTables.js';
 import { autoThemeFor, PAGE_COLOR } from './utils/autoTheme.js';
-import { DEFAULT_ACCENT_COLOR } from './styles/accent.js';
+import { DEFAULT_ACCENT_COLOR, accentFor } from './styles/accent.js';
 import { useEncryptedSetting } from './hooks/useEncryptedSetting.js';
 import { resolveWallpaper, customWallpaperFrom, type WallpaperSetting } from './utils/wallpapers.js';
 import { pinImageKeys } from './services/imageStorage.js';
@@ -139,70 +139,78 @@ function HomeRoute() {
 /* Light greys are darkened a step for readability on the white canvas
    (tertiary ≈ 6:1, disabled/placeholder ≈ 3.7:1). */
 const LIGHT_CSS_VARS: Record<string, string> = {
-  /* Light theme colours measured from the user's mockups (2026-11-26; colours
-     only): page #fef9f5, rail #faf5f0, cards #f9f4ee, chips / tiles #eee9e3,
-     the chosen item #eee9e3, card edges #eae5e1 / #ece7e1, row rules #f4efe9,
-     ink #231e1a, body #575350, labels / icons #5c5753, times #837e7b,
-     checkbox outlines #aca9a4. */
+  /* Light theme colours from the user's palette (2026-12-06 — a cool blue-grey; it replaces the
+     warm cream of 2026-11-26): page #edf2f7, rail #e3eaf1, cards #fcfdff, tiles #eaf0f6,
+     the chosen item #e3eaf1, borders #d6dfe8, ink #263648 (the mockup's accent is #367f82; the
+     accent itself stays the person's own choice). The steps between them (hover #f3f6fa,
+     hairlines #dee5ec, body #4f5f72, labels #5b6b7d, hints #7e8b9a, control outlines #a4afbc)
+     are worked out from those. */
+  /* The three global surface roles (light): every page's ground is one of them.
+     Canvas — topics, the journal editor, the roadmap, tables, media.
+     Workspace — the dashboards, widget-based views and secondary panes (the page's default).
+     Recessed — navigation, nested controls and inactive surfaces. */
+  '--surface-canvas':    '#fafcfe',  /* a white with a touch of the palette's blue: pure #ffffff read warm beside the cool Workspace and rail (the user's call, 2026-12-06) */
+  '--surface-workspace': '#f5f7fa',
+  '--surface-recessed':  '#eef2f6',
   /* DS semantic surfaces */
-  '--bg-app':            '#fef9f5',
-  '--bg-surface':        '#f9f4ee',
-  '--bg-panel':          '#f9f4ee', /* report panels (Health → Reports) */
-  '--border-control':    '#cdc6bf', /* outlined controls: filter pills, switches, search boxes, month pills (dark: unset, each keeps its own) */
-  '--bg-menu':           '#fef8f2', /* floating drop-down menus (⋯ menus, pickers, type-aheads) */
-  '--bg-dash-panel':     'transparent', /* the widget panels on the dashboards other than home (Health, Kitchen, Planning's Vision): no fill, just their edge */
-  '--bg-elevated':       '#fef9f5',
-  '--bg-sunken':         '#eee9e3',
-  '--bg-hover':          '#f4efe9',
-  '--bg-active':         '#eee9e3',
-  '--bg-tab-active':     '#eee9e3',  /* the chosen sub-tab / segmented option — lighter than --bg-active so its text reads */
+  '--bg-app':            '#f5f7fa',  /* = workspace; a canvas page sets it to canvas for everything inside (ContentTemplate surface="canvas") */
+  '--bg-surface':        '#fcfdff',
+  '--bg-panel':          '#fcfdff', /* report panels (Health → Reports) */
+  '--border-control':    '#b4c0cc', /* outlined controls: filter pills, switches, search boxes, month pills (dark: unset, each keeps its own) */
+  '--bg-menu':           '#fcfdff', /* floating drop-down menus (⋯ menus, pickers, type-aheads) */
+  '--bg-dash-panel':     '#fcfdff', /* the widget panels on the dashboards other than home (Health, Kitchen, Planning's Vision): no fill, just their edge */
+  '--bg-elevated':       '#fcfdff',
+  '--bg-sunken':         '#eef2f6',  /* = recessed (nested controls: filled inputs) */
+  '--bg-hover':          '#f3f6fa',
+  '--bg-active':         '#e3eaf1',
+  '--bg-tab-active':     '#e3eaf1',  /* the chosen sub-tab / segmented option — lighter than --bg-active so its text reads */
   '--bg-inverse':        '#1b1d26',
   /* DS text */
-  '--text-primary':      '#231e1a',
-  '--text-secondary':    '#231e1a',
-  '--text-tertiary':     '#35302b',
-  '--text-disabled':     '#837e7b',
-  '--text-tab':          '#41342b',  /* inactive section tabs */
-  '--text-meta':         '#5c5753',  /* list-row topic + date: recede behind the entry */
-  '--text-muted':        '#5c5753',  /* card subtitles, chevrons, + icons */
-  '--text-placeholder':  '#5c5753',
-  '--control-border':    '#aca9a4',  /* unticked round checks */
-  '--border-card':       '#eae5e1',  /* card outlines + their inner rules/boxes */
-  '--bg-row-hover':      '#f4efe9',  /* a row lifting inside a card on hover */
-  '--text-soft':         '#575350',  /* toolbar text buttons, chevrons */
-  '--text-faint':        '#aca9a4',  /* quiet + marks in empty slots */
-  '--bg-tile':           '#eee9e3',  /* a filled tile on the canvas (menu meals) */
-  '--bg-lane':           '#eee9e3',  /* planning board swim lanes */
-  '--bg-lane-over':      '#e6e0d9',  /* a lane while a card is dragged over it: the lane's own colour (#eee9e3) a step deeper */
-  '--bg-lane-card':      '#fef9f5',  /* cards sitting in a lane */
-  '--bg-today-col':      '#f9f4ee',  /* today's column band */
-  '--border-pop':        '#eae5e1',  /* floating menus' outline */
-  '--border-dashed':     '#d9d4ce',  /* dashed outline of an empty slot on hover */
-  '--text-hint':         '#837e7b',  /* placeholders in big borderless fields (4.8:1) */
+  '--text-primary':      '#263648',
+  '--text-secondary':    '#263648',
+  '--text-tertiary':     '#33455a',
+  '--text-disabled':     '#7e8b9a',
+  '--text-tab':          '#3d4d61',  /* inactive section tabs */
+  '--text-meta':         '#5b6b7d',  /* list-row topic + date: recede behind the entry */
+  '--text-muted':        '#5b6b7d',  /* card subtitles, chevrons, + icons */
+  '--text-placeholder':  '#5b6b7d',
+  '--control-border':    '#98a5b3',  /* unticked round checks */
+  '--border-card':       '#d6dfe8',  /* card outlines + their inner rules/boxes */
+  '--bg-row-hover':      '#f3f6fa',  /* a row lifting inside a card on hover */
+  '--text-soft':         '#4f5f72',  /* toolbar text buttons, chevrons */
+  '--text-faint':        '#a4afbc',  /* quiet + marks in empty slots */
+  '--bg-tile':           '#eef1f5',  /* a filled tile on the canvas (menu meals) */
+  '--bg-lane':           '#eef1f5',  /* planning board swim lanes */
+  '--bg-lane-over':      '#dde5ee',  /* a lane while a card is dragged over it: the lane's own colour (#eaf0f6) a step deeper */
+  '--bg-lane-card':      '#fcfdff',  /* cards sitting in a lane */
+  '--bg-today-col':      '#e8eef4',  /* today's column band */
+  '--border-pop':        '#d6dfe8',  /* floating menus' outline */
+  '--border-dashed':     '#c9d3de',  /* dashed outline of an empty slot on hover */
+  '--text-hint':         '#7e8b9a',  /* placeholders in big borderless fields (4.8:1) */
   '--text-inverse':      '#ffffff',
   /* DS borders — hairlines only */
-  '--border-subtle':     '#ece7e1',
-  '--border-faint':      '#f4efe9', /* the lightest hairline (topic picker) */
-  '--border-pill':       '#aca9a4',  /* pills, ± buttons, round controls (light only) */
-  '--focus-ring':        '#837e7b',  /* keyboard focus: a neutral grey ring, never the accent (3.4:1) */
-  '--progress-track':    '#eee9e3',  /* empty part of a progress rule or roadmap bar: the agenda's tile colour, never yellow */
+  '--border-subtle':     '#dee5ec',
+  '--border-faint':      '#f3f6fa', /* the lightest hairline (topic picker) */
+  '--border-pill':       '#98a5b3',  /* pills, ± buttons, round controls (light only) */
+  '--focus-ring':        '#7e8b9a',  /* keyboard focus: a neutral grey ring, never the accent (3.4:1) */
+  '--progress-track':    '#e3eaf1',  /* empty part of a progress rule or roadmap bar: the agenda's tile colour, never yellow */
   '--bg-control':        'transparent',  /* pills, chips, the topic picker, ± buttons: outlines only — never a fill */
-  '--bg-tracker':        '#f9f4ee',  /* the wellness four-square card (light only) */
-  '--border-default':    '#d9d4ce',
-  '--border-strong':     '#d3ccc4',
-  '--border-field':      '#eae5e1',  /* faint outline on styled-form boxes + nutrition panel */
+  '--bg-tracker':        '#fcfdff',  /* the wellness four-square card (light only) */
+  '--border-default':    '#c9d3de',
+  '--border-strong':     '#bfcad6',
+  '--border-field':      '#c3cdd8',  /* faint outline on styled-form boxes + nutrition panel */
   /* Nav rail — its own toned panel: darker logo cell, active item lifted */
-  '--bg-rail':           '#faf5f0',
+  '--bg-rail':           '#eef2f6',  /* = recessed */
   /* The open section's row: a light step from the rail toward the tile
      colour, worked out from the rail's own colour — never a fixed grey */
-  '--bg-rail-logo':      'color-mix(in srgb, var(--bg-rail) 30%, var(--bg-tile))', /* a lighter shade of the tile colour (#eee9e3): about #eee7e1 */
+  '--bg-rail-logo':      'color-mix(in srgb, var(--bg-rail) 30%, var(--bg-tile))', /* a lighter shade of the tile colour (#eaf0f6): about #edf1f6 */
   '--bg-rail-active':    'var(--bg-rail-logo)', /* the current page's row: the same light shade as an open section's row */
   /* Chart series — muted, same chroma as the accent presets */
   '--chart-blue':        '#4f8fd1',
   '--chart-violet':      '#8a6fd1',
   '--chart-amber':       '#c98f3e',
   '--chart-green':       '#4f9e74',
-  '--chart-ghost':       '#d5c8b6',  /* the pale comparison line on report charts */
+  '--chart-ghost':       '#c7d0da',  /* the pale comparison line on report charts */
   /* Mood faces, very low → great (wellness check-in) */
   '--mood-1': '#cf6a62', '--mood-2': '#d48a63', '--mood-3': '#c49a45', '--mood-4': '#5c9e78', '--mood-5': '#3f9a8c',
   /* Status */
@@ -212,25 +220,25 @@ const LIGHT_CSS_VARS: Record<string, string> = {
   '--color-info':        '#2f7fd8',  '--color-info-subtle':    '#e1eefb',
 
   /* DS neutral grays for light theme */
-  '--neutral-300': '#eae5e1',
-  '--neutral-700': '#aca9a4',
+  '--neutral-300': '#d6dfe8',
+  '--neutral-700': '#a4afbc',
 
   /* ── Legacy aliases → DS values ── */
-  '--paper':             '#fef9f5',
-  '--paper-deep':        '#eee9e3',
-  '--paper-surface':     '#f9f4ee',
-  '--paper-well':        '#eee9e3',
-  '--paper-hover':       '#f4efe9',
-  '--ink':               '#231e1a',
-  '--ink-2':             '#231e1a',
-  '--ink-3':             '#41342b',
-  '--ink-4':             '#5c5753',
-  '--rule':              '#eae5e1',
-  '--rule-2':            '#eae5e1',
-  '--btn-primary':       '#231e1a',
+  '--paper':             '#f5f7fa',
+  '--paper-deep':        '#eef1f5',
+  '--paper-surface':     '#fcfdff',
+  '--paper-well':        '#eef1f5',
+  '--paper-hover':       '#f3f6fa',
+  '--ink':               '#263648',
+  '--ink-2':             '#263648',
+  '--ink-3':             '#3d4d61',
+  '--ink-4':             '#5b6b7d',
+  '--rule':              '#d6dfe8',
+  '--rule-2':            '#d6dfe8',
+  '--btn-primary':       '#263648',
   '--btn-primary-ink':   '#ffffff',
-  '--btn-primary-hover': '#35302b',
-  '--accent-fill':       '#231e1a',
+  '--btn-primary-hover': '#33455a',
+  '--accent-fill':       '#263648',
   '--accent-fill-ink':   '#ffffff',
   '--danger':            '#d8483f',
   '--success':           '#2f9e6b',
@@ -245,61 +253,69 @@ const LIGHT_CSS_VARS: Record<string, string> = {
   /* Dashboard cards' soft shadow: even on every side, never offset to one corner */
   /* …with a light edge drawn round it (a 1px ring in the card-edge colour): on
      the cream page a card set off by its shadow alone had no edge to speak of */
-  '--edge-card':         'rgba(70, 45, 20, 0.18)', /* a card's edge: see-through, so it reads darker than whatever is behind (the page ≈ #ddd4cd, the photo too) */
-  '--edge-card-firm':    '#cfc7bf', /* the finance cards' edge: one solid colour all round, firm enough to show where a card sits on the photo */
-  '--shadow-soft':       '0 2px 8px rgba(70, 45, 20, 0.05)', /* the very slight warm shadow under widgets (light) */
+  '--edge-card':         'rgba(38, 54, 72, 0.12)', /* a card's edge: see-through, so it reads darker than whatever is behind (on the page ≈ #d6dfe8, the palette's border) */
+  '--edge-card-firm':    '#c3cdd8', /* the finance cards' edge: one solid colour all round, firm enough to show where a card sits on the photo */
+  '--shadow-soft':       '0 2px 8px rgba(38, 54, 72, 0.05)', /* the very slight shadow under widgets (light) */
   '--shadow-card':       '0 0 0 1px var(--edge-card), var(--shadow-soft)', /* the card's edge and a very slight warm shadow */
 };
 
 const DARK_CSS_VARS: Record<string, string> = {
-  '--bg-app':            '#15171d',
-  '--bg-surface':        '#1a1c24',
-  '--bg-panel':          '#181a22', /* cards and panels (widgets): the colour the user chose. Do not retint */
-  '--bg-dash-panel':     '#181a22', /* = --bg-panel in dark */
-  '--border-control':    '',
-  '--bg-menu':           'var(--bg-tile)', /* dark: menus keep the tile colour */
-  '--bg-elevated':       '#1e2029',
-  '--bg-sunken':         '#0a0b0f',
-  '--bg-hover':          '#1d1f28',
-  '--bg-active':         'rgba(255, 255, 255, 0.13)', /* chosen toggles: a light veil, brighter than what it sits on — never a darker fill */
-  '--bg-tab-active':     'rgba(255, 255, 255, 0.13)',
-  '--bg-inverse':        '#f1f2f5',
-  '--text-primary':      '#f7f8fa',
-  '--text-secondary':    '#c8c6c6',
-  '--text-tertiary':     '#cdd2da',
-  '--text-disabled':     '#a3a9b5',
-  '--text-tab':          '#aeb4bf',  /* inactive section tabs — a step under tertiary */
-  '--text-meta':         '#a9b0c8',  /* list-row topic + date: recede behind the entry */
-  '--text-muted':        '#8a8d96',  /* card subtitles, chevrons, + icons (5.2:1 on cards) */
-  '--text-placeholder':  '#84878f',  /* 4.7:1 on cards, a touch dimmer than muted text */
-  '--control-border':    '#6b6f79',  /* unticked round checks (3.5:1) */
-  '--border-card':       '#2f323d',  /* card outlines + their inner rules/boxes */
-  '--bg-row-hover':      '#1d1f28',  /* a row lifting inside a card on hover */
-  '--text-soft':         '#a5a8b0',  /* toolbar text buttons, chevrons */
-  '--text-faint':        '#464a54',  /* quiet + marks in empty slots */
-  '--bg-tile':           '#1b1d25',  /* a filled tile on the canvas (menu meals) */
-  '--bg-lane':           '#0e1015',  /* planning board swim lanes */
-  '--bg-lane-over':      '#13151b',  /* a lane while a card is dragged over it */
-  '--bg-lane-card':      '#15171d',  /* cards sitting in a lane */
-  '--bg-today-col':      '#14161c',  /* today's column band */
-  '--border-pop':        '#2a2d37',  /* floating menus' outline */
-  '--border-dashed':     '#3b3f49',  /* dashed outline of an empty slot on hover */
-  '--text-hint':         '#84878f',  /* placeholders in big borderless fields (4.7:1) */
-  '--text-inverse':      '#14161b',
-  '--border-subtle':     '#1f222b',
-  '--border-faint':      '#1f222b', /* same as --border-subtle in dark */
-  '--border-default':    '#292c36',
+  /* Dark palette — the user's scale (2026-12-06, the final one: one neutral base stepped evenly,
+     so every surface shares an undertone): navigation #111317 (−2), workspace #131519 (the base),
+     widgets / canvas #181a1e (+5), nested surfaces #1d1f23 (+10), hover #222428 (+15), dividers
+     #27292d (+20). Worked out on the same scale: borders #2c2e33, strong border #3a3c42; inputs
+     sit on the base. Text and status colours are unchanged. */
+  '--surface-canvas':    '#181a1e',
+  '--surface-workspace': '#131519',
+  '--surface-recessed':  '#111317',
+  '--bg-app':            '#131519',
+  '--bg-surface':        '#181a1e',
+  '--bg-panel':          '#181a1e', /* cards and panels (widgets): the colour the user chose. Do not retint */
+  '--bg-dash-panel':     '#181a1e', /* = --bg-panel in dark */
+  '--border-control':    '#27292d', /* outlined controls (filter pills, switches, search boxes, the ⋯ button): a faint outline, the divider colour */
+  '--bg-menu':           '#1d1f23', /* floating menus: the secondary surface (the tiles have their own colour) */
+  '--bg-elevated':       '#1d1f23',
+  '--bg-sunken':         '#131519',
+  '--bg-hover':          '#222428',
+  '--bg-active':         '#222428', /* chosen toggles: one solid colour (the user's value), never a see-through veil */
+  '--bg-tab-active':     '#222428',
+  '--bg-inverse':        '#e6e9ed',
+  '--text-primary':      '#e6e9ed',
+  '--text-secondary':    '#cdd2d9',
+  '--text-tertiary':     '#aab2bc',
+  '--text-disabled':     '#949eaa',
+  '--text-tab':          '#aab2bc',  /* inactive section tabs — a step under tertiary */
+  '--text-meta':         '#aab2bc',  /* list-row topic + date: recede behind the entry */
+  '--text-muted':        '#949eaa',  /* card subtitles, chevrons, + icons (5.2:1 on cards) */
+  '--text-placeholder':  '#8f99a6',  /* 4.7:1 on cards, a touch dimmer than muted text */
+  '--control-border':    '#6b7684',  /* unticked round checks (3.5:1) */
+  '--border-card':       '#2c2e33',  /* card outlines + their inner rules/boxes */
+  '--bg-row-hover':      '#222428',  /* a row lifting inside a card on hover */
+  '--text-soft':         '#aab2bc',  /* toolbar text buttons, chevrons */
+  '--text-faint':        '#4b4f59',  /* quiet + marks in empty slots */
+  '--bg-tile':           '#1d1f23',  /* a filled tile on the canvas (menu meals) */
+  '--bg-lane':           '#111317',  /* planning board swim lanes */
+  '--bg-lane-over':      '#1d1f23',  /* a lane while a card is dragged over it */
+  '--bg-lane-card':      '#181a1e',  /* cards sitting in a lane */
+  '--bg-today-col':      '#1d1f23',  /* today's column band */
+  '--border-pop':        '#2c2e33',  /* floating menus' outline */
+  '--border-dashed':     '#3a3c42',  /* dashed outline of an empty slot on hover */
+  '--text-hint':         '#8f99a6',  /* placeholders in big borderless fields (4.7:1) */
+  '--text-inverse':      '#131519',
+  '--border-subtle':     '#27292d',
+  '--border-faint':      '#27292d', /* same as --border-subtle in dark */
+  '--border-default':    '#2c2e33',
   /* Light-only tokens: empty = unset, so components use their own dark values */
   '--border-pill':       '',
-  '--focus-ring':        '#8a8d96',  /* keyboard focus: a neutral grey ring, never the accent (5.2:1) */
+  '--focus-ring':        '#949eaa',  /* keyboard focus: a neutral grey ring, never the accent (5.2:1) */
   '--progress-track':    '',
   '--bg-control':        '',
   '--bg-tracker':        '',
-  '--border-strong':     '#3e4350',
-  '--border-field':      '#31343f',  /* faint outline on styled-form boxes + nutrition panel */
+  '--border-strong':     '#3a3c42',
+  '--border-field':      '#2c2e33',  /* faint outline on styled-form boxes + nutrition panel */
   /* Nav rail — one strip a shade darker than the page with the logo in it (no darker cell); the active
      item is its white icon and name, a thin accent bar and a slightly darker row, never a lifted block */
-  '--bg-rail':           '#12141a',
+  '--bg-rail':           '#111317',
   /* The current page's row and an open section's row: a little darker than the rail
      (the user's call), worked out from the rail's own colour */
   '--bg-rail-logo':      'color-mix(in srgb, var(--bg-rail) 82%, #000)',
@@ -309,38 +325,38 @@ const DARK_CSS_VARS: Record<string, string> = {
   '--chart-violet':      '#a68cf0',
   '--chart-amber':       '#e0ae68',
   '--chart-green':       '#6cc093',
-  '--chart-ghost':       '#6c6f78',
+  '--chart-ghost':       '#5f6b7a',
   '--mood-1': '#ea8a83', '--mood-2': '#eba584', '--mood-3': '#e0b468', '--mood-4': '#7cc49a', '--mood-5': '#6cc4b4',
   '--color-success':     '#2f9e6b',  '--color-success-subtle': '#1c3a2c',
-  '--color-warning':     '#d8941f',  '--color-warning-subtle': '#3a2f14',
-  '--color-danger':      '#e86058',  '--color-danger-subtle':  '#3a1e1c',
-  '--color-info':        '#2f7fd8',  '--color-info-subtle':    '#16283a',
+  '--color-warning':     '#d5b16e',  '--color-warning-subtle': '#3a3222',
+  '--color-danger':      '#d48181',  '--color-danger-subtle':  '#3a2426',
+  '--color-info':        '#86a9ce',  '--color-info-subtle':    '#1f2c3a',
 
   /* DS neutral grays for dark theme */
-  '--neutral-300': '#3e4350',
-  '--neutral-700': '#cdd2da',
+  '--neutral-300': '#3a3c42',
+  '--neutral-700': '#aab2bc',
 
   /* ── Legacy aliases → DS values ── */
-  '--paper':             '#12141a',
-  '--paper-deep':        '#0a0b0f',
-  '--paper-surface':     '#1a1c24',
-  '--paper-well':        '#20232c',
-  '--paper-hover':       '#1d1f28',
-  '--ink':               '#f7f8fa',
-  '--ink-2':             '#e6e9ee',
-  '--ink-3':             '#cdd2da',
-  '--ink-4':             '#a3a9b5',
-  '--rule':              '#1f222b',
-  '--rule-2':            '#1f222b',
-  '--btn-primary':       '#f7f8fa',
-  '--btn-primary-ink':   '#20232a',
-  '--btn-primary-hover': '#d4d7df',
-  '--accent-fill':       '#f7f8fa',
-  '--accent-fill-ink':   '#20232a',
-  '--danger':            '#d8483f',
+  '--paper':             '#131519',
+  '--paper-deep':        '#111317',
+  '--paper-surface':     '#181a1e',
+  '--paper-well':        '#1d1f23',
+  '--paper-hover':       '#222428',
+  '--ink':               '#e6e9ed',
+  '--ink-2':             '#cdd2d9',
+  '--ink-3':             '#aab2bc',
+  '--ink-4':             '#949eaa',
+  '--rule':              '#27292d',
+  '--rule-2':            '#27292d',
+  '--btn-primary':       '#e6e9ed',
+  '--btn-primary-ink':   '#131519',
+  '--btn-primary-hover': '#cdd2d9',
+  '--accent-fill':       '#e6e9ed',
+  '--accent-fill-ink':   '#131519',
+  '--danger':            '#d48181',
   '--success':           '#2f9e6b',
-  '--warning':           '#d8941f',
-  '--info':              '#2f7fd8',
+  '--warning':           '#d5b16e',
+  '--info':              '#86a9ce',
   '--shadow-1':          'none',
   '--shadow-2':          '0 1px 2px rgba(0,0,0,0.4)',
   '--shadow-3':          '0 8px 24px rgba(0,0,0,0.5)',
@@ -458,11 +474,10 @@ function mix(hex: string, target: number, amt: number): string {
   return `rgb(${m(r)},${m(g)},${m(b)})`;
 }
 
-/** White text on an accent fill, unless the fill is light enough that white
-    fades (< 2:1 — yellows, pastels, light greys); then near-black. The muted
-    mid-tone presets (teal, coral, blue…) keep white. */
+/** The text on an accent fill: whichever of white and near-black reads better on it — white on
+    the deep light-theme shades, near-black on the lighter dark-theme ones. */
 function onAccentFor(fill: string): string {
-  return contrast('#ffffff', fill) >= 2 ? '#ffffff' : '#18181c';
+  return contrast('#ffffff', fill) >= contrast('#18181c', fill) ? '#ffffff' : '#18181c';
 }
 
 /* WCAG relative luminance / contrast of two hex colours. */
@@ -701,7 +716,8 @@ export function App() {
 
   // Layout effect: the theme's tokens are on the page before it paints (no flash of the other theme)
   useLayoutEffect(() => {
-    const color = accentColor || DEFAULT_ACCENT_COLOR;
+    // The accent's shade for the theme showing: an identity's deeper light shade or its lighter dark one
+    const color = accentFor(accentColor || DEFAULT_ACCENT_COLOR, isDark ? 'dark' : 'light');
     const [r, g, b] = hexToRgbParts(color);
 
     root.setAttribute('data-theme', isDark ? 'dark' : 'light');
@@ -725,30 +741,31 @@ export function App() {
     root.style.setProperty('--logo-low', isDark ? color : mix(color, 0, 0.15));
     root.style.setProperty('--logo-end', isDark ? mix(color, 0, 0.15) : color);
 
-    /* DS interactive accent tokens: the user's exact accent in both themes (no
-       dark-mode lift). Hover/pressed step lighter in dark, darker in light. */
+    /* DS interactive accent tokens: the accent's shade for this theme (a deeper one in light, a
+       lighter one in dark — the palette gives both), used as it is for fills, outlines and text.
+       Hover/pressed step lighter in dark, darker in light. */
     // Text on a solid accent fill: white unless the accent is too light for it
     const onAccent = onAccentFor(color);
     root.style.setProperty('--color-accent',        color);
     root.style.setProperty('--color-accent-hover',  isDark ? mix(color, 255, 0.18) : deriveDarker(color, 0.85));
     root.style.setProperty('--color-accent-active', isDark ? mix(color, 255, 0.34) : deriveDarker(color, 0.70));
     root.style.setProperty('--color-accent-subtle', isDark ? `rgba(${r},${g},${b},0.22)` : `rgba(${r},${g},${b},0.10)`);
-    root.style.setProperty('--color-accent-text',   isDark ? color : deriveDarker(color, 0.68));
+    root.style.setProperty('--color-accent-text', color);
     // Accent outlines + their text (pills, chosen chips, Save): a deeper accent in light so it holds on white (Teal → ~#23706e, 5.2–5.9:1)
-    root.style.setProperty('--color-accent-line',   isDark ? color : deriveDarker(color, 0.68));
+    root.style.setProperty('--color-accent-line', color);
     // Progress-rule fills: the accent in dark; a touch deeper in light (Teal → ~#2c8b88, 4.1:1)
-    root.style.setProperty('--color-accent-fill',   isDark ? color : deriveDarker(color, 0.84));
+    root.style.setProperty('--color-accent-fill', color);
     // Chosen pill / mood behind its accent text — light only (Teal → ~#daefee); unset in dark
     // Chosen chips are an accent outline and text only — never a tinted fill, in either theme
     root.style.removeProperty('--bg-selected');
     root.style.setProperty('--on-accent', onAccent);
     // Lighter accent shades for text on dark (links, today's label); deeper in light
-    root.style.setProperty('--color-accent-link', isDark ? mix(color, 255, 0.24) : deriveDarker(color, 0.68));
-    root.style.setProperty('--color-accent-soft', isDark ? mix(color, 255, 0.40) : deriveDarker(color, 0.68));
+    root.style.setProperty('--color-accent-link', color);
+    root.style.setProperty('--color-accent-soft', color);
 
     /* Nav accent (active rail icon + tab): the exact accent in dark, the deeper
        text accent in light */
-    root.style.setProperty('--color-accent-nav', isDark ? color : deriveDarker(color, 0.68));
+    root.style.setProperty('--color-accent-nav', color);
 
     /* Legacy accent tokens (existing components still read these) */
     root.style.setProperty('--accent', color);

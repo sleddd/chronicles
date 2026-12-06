@@ -3,57 +3,54 @@ import { useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
 import { useNavItems } from '../../hooks/useNavItems.js';
 import { useEntriesStore } from '../../stores/entriesStore.js';
-import { cardLabel } from '../../styles/cardLabel.js';
+import { WidgetHead } from '../../styles/widgetHead.js';
+import { ICON_MAP } from '../molecules/IconPicker.js';
 import { MAX_SHORTCUTS, addableShortcuts, chipLabels, cleanShortcuts, shortcutCatalog, shownShortcuts } from '../../utils/shortcuts.js';
 
-/* The home dashboard's Shortcuts card: chips to the pages you use most. A chip opens its page;
+/* The home dashboard's Shortcuts card: tiles to the pages you use most. A tile opens its page;
    Edit shows a × on each and a "+ Add a shortcut" picker (every nav page, its views and each
    topic). Saved as paths in dashboardConfig.shortcuts by the dashboard. */
 
-const Head = styled.div`
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--border-subtle);
-  h2 { margin: 0; ${cardLabel} }
-  button { padding: 0; border: none; background: none; font-family: var(--font-sans); font-size: 14px; font-weight: 400; color: var(--text-muted); cursor: pointer; white-space: nowrap; transition: color 120ms; }
-  button:hover { color: var(--color-accent-link); }
-`;
-
+/* Icon-only tiles, as many across as fit: each a filled square with the page's icon in the accent;
+   the name is the tile's tooltip and accessible name */
 const Chips = styled.div`
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: 12px;
 `;
 
 const Pill = styled.span`
-  display: inline-flex;
-  align-items: center;
-  height: 38px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--border-pill, var(--border-card)) 75%, transparent);
-  transition: border-color 120ms;
-  &:hover, &:focus-within { border-color: var(--color-accent-line); }
+  position: relative;
+  display: flex;
+  min-width: 0;
+  border-radius: 12px;
+  background: var(--bg-tile);
+  /* Dark: the tiles' colour, stated outright (--bg-tile) */
+  html[data-theme='dark'] & { background: var(--bg-tile); }
+  transition: box-shadow 120ms;
+  &:hover, &:focus-within { box-shadow: 0 0 0 1px var(--color-accent-line); }
 `;
 
 const Go = styled.button`
-  display: inline-flex;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 8px;
-  height: 100%;
-  padding: 0 16px 0 14px;
+  justify-content: center;
+  min-height: 64px;
+  padding: 10px;
   border: none;
-  border-radius: 999px;
+  border-radius: 12px;
   background: transparent;
   font-family: var(--font-sans);
-  font-size: 14px;
-  color: var(--text-secondary);
+  font-size: 15px;
+  line-height: 1.25;
+  text-align: center;
+  color: var(--text-primary);
   cursor: pointer;
-  &:hover { color: var(--color-accent-soft); }
+  & > span { font-size: 26px; color: var(--color-accent-soft); }
   &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-  [data-editing] & { padding-right: 4px; }
 `;
 
 const Glyph = styled.span`
@@ -70,33 +67,37 @@ const Glyph = styled.span`
   font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 24;
 `;
 
+/* Edit: a × in the tile's top-right corner */
 const Remove = styled.button`
+  position: absolute;
+  top: 2px;
+  right: 2px;
   display: inline-grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
-  margin-right: 4px;
+  width: 22px;
+  height: 22px;
   padding: 0;
   border: none;
   border-radius: 50%;
   background: transparent;
   color: var(--text-muted);
-  font-size: 18px;
+  font-size: 16px;
   line-height: 1;
   cursor: pointer;
   &:hover { color: var(--color-danger, var(--text-primary)); }
   &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 `;
 
-/* "+ Add a shortcut": a dashed pill with the real <select> invisible over it */
+/* "+ Add a shortcut": a dashed tile with the real <select> invisible over it */
 const Add = styled.label`
   position: relative;
-  display: inline-flex;
+  display: flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  height: 38px;
-  padding: 0 16px;
-  border-radius: 999px;
+  min-height: 64px;
+  padding: 0;
+  border-radius: 12px;
   border: 1px dashed var(--border-dashed, var(--border-card));
   font-family: var(--font-sans);
   font-size: 14px;
@@ -104,6 +105,15 @@ const Add = styled.label`
   cursor: pointer;
   &:hover, &:focus-within { border-color: var(--color-accent-line); color: var(--color-accent-soft); }
   select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
+`;
+
+const EditBtn = styled.button`
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+  transition: color 120ms;
+  &:hover { color: var(--color-accent-link); }
 `;
 
 const Note = styled.p`
@@ -117,7 +127,7 @@ export function Shortcuts({ links, onChange }: { links: string[] | undefined; on
   const navigate = useNavigate();
   const nav = useNavItems();
   const topics = useEntriesStore(s => s.allTopics);
-  const catalog = useMemo(() => shortcutCatalog(nav, topics), [nav, topics]);
+  const catalog = useMemo(() => shortcutCatalog(nav, topics, icon => (icon && ICON_MAP[icon]) || 'book_2'), [nav, topics]);
   const saved = useMemo(() => cleanShortcuts(links), [links]);
   const shown = useMemo(() => shownShortcuts(saved, catalog), [saved, catalog]);
   const names = useMemo(() => chipLabels(shown), [shown]);
@@ -130,26 +140,29 @@ export function Shortcuts({ links, onChange }: { links: string[] | undefined; on
   const remove = (path: string) => onChange(saved.filter(p => p !== path));
 
   return (
-    <section aria-label="Shortcuts">
-      <Head>
-        <h2>Shortcuts</h2>
+    <section aria-label="Shortcuts" style={{ containerType: 'inline-size' }}>
+      <WidgetHead>
+        <div className="title">
+          <Glyph aria-hidden="true" style={{ fontSize: 24 }}>stacks</Glyph>
+          <h2>Shortcuts</h2>
+        </div>
         {shown.length > 0 && (
-          <button type="button" aria-pressed={editing} onClick={() => setEditing(e => !e)}>{editing ? 'Done' : 'Edit'}</button>
+          <EditBtn type="button" className="aside" aria-pressed={editing} onClick={() => setEditing(e => !e)}>{editing ? 'Done' : 'Edit'}</EditBtn>
         )}
-      </Head>
+      </WidgetHead>
       {shown.length === 0 && <Note>Pin the pages you use most for one tap.</Note>}
       <Chips data-editing={editing || undefined}>
         {shown.map(s => (
           <Pill key={s.path}>
-            <Go type="button" onClick={() => navigate(s.path)}>
-              <Glyph aria-hidden="true">{s.icon}</Glyph>{names.get(s.path) ?? s.label}
+            <Go type="button" aria-label={names.get(s.path) ?? s.label} title={names.get(s.path) ?? s.label} onClick={() => navigate(s.path)}>
+              <Glyph aria-hidden="true">{s.icon}</Glyph>
             </Go>
             {editing && <Remove type="button" aria-label={`Remove ${names.get(s.path) ?? s.label}`} onClick={() => remove(s.path)}>×</Remove>}
           </Pill>
         ))}
         {picking && saved.length < MAX_SHORTCUTS && addable.length > 0 && (
           <Add>
-            <span aria-hidden="true">+</span> Add a shortcut
+            <span aria-hidden="true" title="Add a shortcut" style={{ fontSize: 22 }}>+</span>
             <select aria-label="Add a shortcut" value="" onChange={e => add(e.target.value)}>
               <option value="" disabled>Add a shortcut…</option>
               {addable.map(g => (

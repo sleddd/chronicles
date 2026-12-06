@@ -107,8 +107,8 @@ const Backlog = styled.section<{ $over: boolean }>`
   border-radius: 14px;
   background: ${({ $over }) => ($over ? 'var(--bg-lane-over)' : 'color-mix(in srgb, var(--bg-sunken) 45%, transparent)')};
   transition: background 120ms ease;
-  /* Light: no fill at rest, just the cards' edge (a ring, so nothing moves); the lane colour while a card is dragged over */
-  html[data-theme='light'] & { background: ${({ $over }) => ($over ? 'var(--bg-lane-over)' : 'transparent')}; box-shadow: 0 0 0 1px var(--edge-card); }
+  /* Light: the card colour at rest, with the cards' edge (a ring, so nothing moves); the lane colour while a card is dragged over */
+  html[data-theme='light'] & { background: ${({ $over }) => ($over ? 'var(--bg-lane-over)' : 'var(--bg-panel)')}; box-shadow: 0 0 0 1px var(--edge-card); }
   @media (max-width: 900px) { margin-left: 0; padding: 16px; height: auto; min-height: 200px; }
 `;
 
@@ -456,23 +456,22 @@ const TaskCard = styled.article<{ $dragging?: boolean }>`
   transition: border-color 120ms;
   &:hover { border-color: var(--border-strong); }
   &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-  /* Light: the planner's cards on their own warm tone; in the Unscheduled list a near-white */
-  html[data-theme='light'] & { background: #f2ede9; }
-  html[data-theme='light'] ${BacklogList} & { background: #f9f4ef; }
+  /* Light: on the days (the Workspace page) a card is the card colour with its hairline outline;
+     in the Unscheduled list (itself a card) it takes the tile colour, a step under it */
+  html[data-theme='light'] & { background: var(--bg-panel); border-color: var(--border-card); }
+  html[data-theme='light'] ${BacklogList} & { background: var(--bg-tile); border-color: transparent; }
   /* A short card: one line, the title shortened (the full title is its tooltip) */
   &[data-tiny] { justify-content: center; }
   &[data-tiny] .card-line { flex-wrap: nowrap; align-items: center; }
   &[data-tiny] .card-text { min-width: 0; }
   &[data-tiny] h4 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; line-height: 1.2; }
-  /* Dark: frosted glass, a shade lighter than the page — a light veil with a blur */
+  /* Dark: one solid colour, the tiles' (--bg-tile) — no veil or blur — with the palette's border */
   html[data-theme='dark'] & {
-    background: rgba(255, 255, 255, 0.07);
-    border-top-color: rgba(255, 255, 255, 0.09);
-    border-right-color: rgba(255, 255, 255, 0.09);
-    border-bottom-color: rgba(255, 255, 255, 0.09);
-    border-left-color: rgba(255, 255, 255, 0.09);
-    -webkit-backdrop-filter: blur(16px) saturate(1.1);
-    backdrop-filter: blur(16px) saturate(1.1);
+    background: var(--bg-tile);
+    border-top-color: var(--border-card);
+    border-right-color: var(--border-card);
+    border-bottom-color: var(--border-card);
+    border-left-color: var(--border-card);
   }
   html[data-theme='dark'] &:hover {
     border-top-color: rgba(255, 255, 255, 0.2);

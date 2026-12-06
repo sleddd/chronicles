@@ -36,21 +36,34 @@ export const GlobalStyle = createGlobalStyle`
   /* A page's main action beside its title (TopBarAction, desktop): a smoked glass
      pill on the photo, whatever button it is */
   html[data-wallpaper] .page-action button:not([data-solid]) {
-    background: rgba(18, 20, 26, 0.5) !important;
+    background: rgba(20, 21, 25, 0.5) !important;
     border: 1px solid transparent !important;
     color: #fff !important;
     text-shadow: 0 1px 8px rgba(0, 0, 0, 0.35);
     -webkit-backdrop-filter: blur(14px);
     backdrop-filter: blur(14px);
   }
-  html[data-wallpaper] .page-action button:not([data-solid]):hover { background: rgba(18, 20, 26, 0.66) !important; }
-  /* Light: light frosted glass with the theme's dark text (never the dark smoked fill) */
-  html[data-wallpaper][data-theme='light'] .page-action button:not([data-solid]) {
-    background: rgba(254, 249, 245, 0.74) !important;
+  html[data-wallpaper] .page-action button:not([data-solid]):hover { background: rgba(20, 21, 25, 0.66) !important; }
+  /* Dark: the controls' one solid colour (the widget surface, --bg-panel) with the palette's border — no see-through fill,
+     blur or text shadow */
+  html[data-wallpaper][data-theme='dark'] .page-action button:not([data-solid]) {
+    background: var(--bg-panel) !important;
+    border: 1px solid var(--border-card) !important;
     color: var(--text-primary) !important;
     text-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
-  html[data-wallpaper][data-theme='light'] .page-action button:not([data-solid]):hover { background: rgba(254, 249, 245, 0.92) !important; }
+  html[data-wallpaper][data-theme='dark'] .page-action button:not([data-solid]):hover { background: var(--bg-hover) !important; }
+  /* Light: clear glass that sinks into the photo — a faint white veil over the blur, a light
+     outline, white words (the bright frosted fill stood out too much) */
+  html[data-wallpaper][data-theme='light'] .page-action button:not([data-solid]) {
+    background: rgba(255, 255, 255, 0.16) !important;
+    border: 1px solid rgba(255, 255, 255, 0.3) !important;
+    color: #fff !important;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+  }
+  html[data-wallpaper][data-theme='light'] .page-action button:not([data-solid]):hover { background: rgba(255, 255, 255, 0.26) !important; }
 
   html[data-wallpaper] .view-title {
     color: #fff !important;

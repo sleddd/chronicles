@@ -83,11 +83,11 @@ export function ExerciseHistoryView() {
     newEntry(topic.id);
   };
 
-  if (isLoading || !isReady) return (<ContentTemplate><div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 1 }}><Spinner size={40} /></div></ContentTemplate>);
+  if (isLoading || !isReady) return (<ContentTemplate surface="canvas"><div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 1 }}><Spinner size={40} /></div></ContentTemplate>);
 
   const multiYear = range.from.slice(0, 4) !== range.to.slice(0, 4);
   return (
-    <ContentTemplate>
+    <ContentTemplate surface="canvas">
       <Page>
         <Inner>
           <Head>

@@ -56,8 +56,8 @@ export const Panel = styled.section`
   background: var(--bg-panel);
   border-radius: 12px;
   @media (max-width: 480px) { padding: 18px 16px; }
-  /* Light: no fill, just the Health widgets' edge (a ring, so nothing moves) */
-  html[data-theme='light'] & { background: transparent; box-shadow: 0 0 0 1px var(--edge-card); }
+  /* Light: the card colour, with the Health widgets' edge (a ring, so nothing moves) */
+  html[data-theme='light'] & { background: var(--bg-panel); box-shadow: 0 0 0 1px var(--edge-card); }
 `;
 
 const PanelHead = styled.div`

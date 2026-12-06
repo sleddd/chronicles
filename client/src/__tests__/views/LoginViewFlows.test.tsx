@@ -33,7 +33,7 @@ import { PasskeyCancelled } from '@/services/passkeys';
 const WRAP = { encryptionEnabled: true, kekSalt: 's', encryptedMasterKey: 'k', kekWrapIv: 'i', kekIterations: 600000, recoveryWrappedMK: null, recoveryWrapIv: null };
 
 const typeAndSubmit = () => {
-  fireEvent.change(screen.getByPlaceholderText('Email'), { target: { value: 'o@example.com' } });
+  fireEvent.change(screen.getByPlaceholderText('Email address'), { target: { value: 'o@example.com' } });
   fireEvent.change(screen.getByPlaceholderText('Password'), { target: { value: 'Correct-horse-9' } });
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
 };
@@ -91,7 +91,7 @@ describe('LoginView – passkey', () => {
     available.mockResolvedValue(false);
     renderWithTheme(<LoginView />);
     await waitFor(() => expect(available).toHaveBeenCalled());
-    expect(screen.queryByRole('button', { name: 'Sign in with a passkey' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Use a passkey' })).toBeNull();
   });
 
   it('one touch signs in and opens the key, then the secret is zeroed', async () => {
@@ -101,7 +101,7 @@ describe('LoginView – passkey', () => {
     let seenAtUnlock: number[] = [];
     enc.unlockWithPasskey.mockImplementation(async (given: Uint8Array) => { seenAtUnlock = Array.from(given); });
     renderWithTheme(<LoginView />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign in with a passkey' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Use a passkey' }));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith('/dashboard'));
     expect(enc.unlockWithPasskey).toHaveBeenCalledWith(prf, wrap);
     expect(seenAtUnlock.every(b => b === 6)).toBe(true);
@@ -114,7 +114,7 @@ describe('LoginView – passkey', () => {
   it('closing the sheet says nothing and leaves nothing claimed', async () => {
     auth.loginWithPasskey.mockRejectedValue(new PasskeyCancelled());
     renderWithTheme(<LoginView />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign in with a passkey' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Use a passkey' }));
     await waitFor(() => expect(enc.clearKey).toHaveBeenCalled());
     expect(screen.queryByRole('alert')).toBeNull();
     expect(auth.endSession).not.toHaveBeenCalled();
@@ -125,7 +125,7 @@ describe('LoginView – passkey', () => {
     auth.loginWithPasskey.mockResolvedValue({ user: {}, wrap: { credentialId: 'c', wrappedMK: 'w', wrapIv: 'i' }, prf });
     enc.unlockWithPasskey.mockRejectedValue(new Error('OperationError'));
     renderWithTheme(<LoginView />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign in with a passkey' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Use a passkey' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('couldn’t be opened with that passkey');
     expect(auth.endSession).toHaveBeenCalledTimes(1);
     expect(Array.from(prf).every(b => b === 0)).toBe(true);
@@ -145,7 +145,7 @@ describe('LoginView – a passkey on a 2FA account', () => {
     let seenAtUnlock: number[] = [];
     enc.unlockWithPasskey.mockImplementation(async (given: Uint8Array) => { seenAtUnlock = Array.from(given); });
     const { rerender } = renderWithTheme(<LoginView />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign in with a passkey' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Use a passkey' }));
     await waitFor(() => expect(auth.loginWithPasskey).toHaveBeenCalled());
     // Not signed in yet: no unlock, the secret still held
     expect(enc.unlockWithPasskey).not.toHaveBeenCalled();
@@ -170,7 +170,7 @@ describe('LoginView – a passkey on a 2FA account', () => {
       return { requires2FA: true, pendingToken: 'p', prf };
     });
     const { rerender } = renderWithTheme(<LoginView />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign in with a passkey' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Use a passkey' }));
     await waitFor(() => expect(auth.loginWithPasskey).toHaveBeenCalled());
     rerender(<LoginView />);
     fireEvent.click(screen.getByRole('button', { name: 'Back to sign in' }));

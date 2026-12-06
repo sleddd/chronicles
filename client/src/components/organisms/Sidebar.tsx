@@ -25,7 +25,8 @@ const SidebarRoot = styled.aside<{ $open: boolean }>`
   background: var(--bg-rail);
   border-right: 1px solid var(--border-subtle);
   /* Dark: one quiet blue-black strip — no edge line */
-  html[data-theme='dark'] & { border-right-color: transparent; }
+  /* Dark: the items that aren't the current page are #d3d3d3 (--nav-idle); the current one stays white */
+  html[data-theme='dark'] & { border-right-color: transparent; --nav-idle: #d3d3d3; }
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
@@ -129,7 +130,7 @@ const NavIconBtn = styled.button<{ $active?: boolean; $tab?: boolean; $fullTab?:
   cursor: pointer;
   background: ${({ $active }) => $active ? 'var(--bg-rail-active)' : 'transparent'};
   /* Idle rows recede (about 55%) so only the active one reads bright */
-  color: ${({ $active }) => $active ? 'var(--text-primary)' : 'color-mix(in srgb, var(--text-secondary) 55%, transparent)'};
+  color: ${({ $active }) => $active ? 'var(--text-primary)' : 'var(--nav-idle, color-mix(in srgb, var(--text-secondary) 55%, transparent))'};
   transition: background 120ms ease, color 120ms ease;
 
 
@@ -213,7 +214,7 @@ const SectionChevron = styled.button<{ $open: boolean; $active?: boolean }>`
   border-radius: 50%;
   background: none;
   /* The same colour as its row's name: bright on the current section, receding with the others */
-  color: ${({ $active }) => ($active ? 'var(--text-primary)' : 'color-mix(in srgb, var(--text-secondary) 55%, transparent)')};
+  color: ${({ $active }) => ($active ? 'var(--text-primary)' : 'var(--nav-idle, color-mix(in srgb, var(--text-secondary) 55%, transparent))')};
   cursor: pointer;
   & > svg { transition: transform 160ms ease; transform: rotate(${({ $open }) => ($open ? 180 : 0)}deg); }
   @media (prefers-reduced-motion: reduce) { & > svg { transition: none; } }
@@ -232,7 +233,7 @@ const ViewList = styled.ul`
   background: color-mix(in srgb, var(--bg-rail) 82%, #fff);
   html[data-theme='dark'] & { background: color-mix(in srgb, var(--bg-rail) 98%, #c8d4ff); } /* a hair lighter than the rail, with its cool cast — never bright */
   /* Light: the views sit a little lighter than the current page's row, both shades of the
-     tile colour (#eee9e3) worked out from the menu's own colour */
+     tile colour (#eaf0f6) worked out from the menu's own colour */
   html[data-theme='light'] & { background: color-mix(in srgb, var(--bg-rail) 75%, var(--bg-tile)); }
   /* Lines only between rows: none above the first or below the last, so it sits right against
      the section's row and the next item */
@@ -254,7 +255,7 @@ const ViewBtn = styled.button<{ $active: boolean }>`
   font-family: var(--font-sans);
   font-size: 14px;
   font-weight: ${({ $active }) => ($active ? 500 : 400)};
-  color: ${({ $active }) => ($active ? 'var(--text-primary)' : 'color-mix(in srgb, var(--text-secondary) 72%, transparent)')};
+  color: ${({ $active }) => ($active ? 'var(--text-primary)' : 'var(--nav-idle, color-mix(in srgb, var(--text-secondary) 72%, transparent))')};
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -291,7 +292,7 @@ const Foot = styled.div`
 /* Settings, then expand / collapse, then ⋯ (Sign out), under the last item */
 const ToggleBtn = styled(NavIconBtn)`
   height: 44px;
-  color: var(--text-muted);
+  color: var(--nav-idle, var(--text-muted));
 `;
 
 const Dots = styled.span`

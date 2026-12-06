@@ -42,7 +42,7 @@ import { taskTypeList, taskTypeOf, taskTypeRank, sameTaskType } from '../utils/t
 import { taskPassesFilter, checklistProgress } from '../utils/taskLists.js';
 import { blockedByText } from '../utils/taskBlockers.js';
 import { entryTitleText } from '../utils/entryTitle.js';
-import { DEFAULT_ACCENT_COLOR } from '../styles/accent.js';
+import { DEFAULT_ACCENT_COLOR, accentFor } from '../styles/accent.js';
 import {
   EMPTY_GOAL_CATEGORIES, parseGoalCategories, goalCategoryList, goalCategoryOf, categoriesInUse, sameCategory,
   type GoalCategoryConfig,
@@ -372,7 +372,7 @@ export function GoalsView() {
   const entries = useEntriesStore(s => s.decryptedEntries);
   const allTopics = useEntriesStore(s => s.allTopics);
   const updateDecryptedEntry = useEntriesStore(s => s.updateDecryptedEntry);
-  const accentColor = useUIStore(s => s.accentColor) || DEFAULT_ACCENT_COLOR;
+  const accentColor = useUIStore(s => accentFor(s.accentColor || DEFAULT_ACCENT_COLOR, s.themeMode));
   const setSelectedEntryId = useUIStore(s => s.setSelectedEntryId);
   const setShowMobileEditor = useUIStore(s => s.setShowMobileEditor);
   const navigate = useNavigate();
@@ -904,7 +904,7 @@ export function GoalsView() {
   })();
 
   if (isLoading || !isReady) {
-    return (<ContentTemplate><div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 1 }}><Spinner size={40} /></div></ContentTemplate>);
+    return (<ContentTemplate surface="canvas"><div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 1 }}><Spinner size={40} /></div></ContentTemplate>);
   }
 
   const addIn = (fields: Record<string, unknown>) => () => { if (activeAddTopic) newEntry(activeAddTopic.id, fields); };
@@ -1067,7 +1067,7 @@ export function GoalsView() {
 </>);
 
   return (
-    <ContentTemplate>
+    <ContentTemplate surface="canvas">
       <Page>
         <Inner>
           <Head>

@@ -13,72 +13,46 @@ import { useEntriesStore } from '../../stores/entriesStore.js';
    over its background. While it shows, <html data-wallpaper> turns the
    cards and controls over it to glass (styles/wallpaper.ts). */
 
-const Layer = styled.div<{ $src: string; $shown: boolean; $height: string; $solid?: number; $shade: number; $footFade?: boolean }>`
+/** The standard header height (like the header-* photos, ~4.5:1): a page's top padding, its title
+ *  row and section tabs. The photo never runs taller than this, on any page. */
+export const HEADER_HEIGHT = 200;
+
+const Layer = styled.div<{ $src: string; $shown: boolean; $height: string; $shade: number }>`
   position: absolute;
   inset: 0 0 auto 0;
-  height: ${({ $height }) => $height};
+  height: min(${({ $height }) => $height}, ${HEADER_HEIGHT}px);
   z-index: -1;
   pointer-events: none;
   opacity: ${({ $shown }) => ($shown ? 1 : 0)};
-  /* The photo itself, on its own layer under the shade */
+  /* The photo itself, on its own layer under the shade — 60% down (the picture sits
+     higher than pinned to the very top, moved up at the user's request), never centre-cropped */
   &::before {
     content: '';
     position: absolute;
     inset: 0;
-    background: url(${({ $src }) => $src}) center 65% / cover no-repeat;
+    background: url(${({ $src }) => $src}) center 60% / cover no-repeat;
   }
   transition: opacity 0.4s ease;
-  /* A long, eased fade (no visible edge): solid at the top, thinning out
-     gradually from a quarter of the way down */
-  --fade: linear-gradient(to bottom, #000 0%, #000 22%, rgba(0, 0, 0, 0.88) 34%, rgba(0, 0, 0, 0.7) 46%,
-    rgba(0, 0, 0, 0.48) 58%, rgba(0, 0, 0, 0.28) 70%, rgba(0, 0, 0, 0.12) 82%, rgba(0, 0, 0, 0.03) 92%, transparent 100%);
+  /* Solid behind the title row, then a long eased fade to nothing at the header's foot (no visible
+     edge) — the same in both themes and on every page */
+  --fade: linear-gradient(to bottom, #000 0%, #000 45%, rgba(0, 0, 0, 0.9) 53%, rgba(0, 0, 0, 0.74) 61%,
+    rgba(0, 0, 0, 0.55) 69%, rgba(0, 0, 0, 0.36) 77%, rgba(0, 0, 0, 0.2) 85%, rgba(0, 0, 0, 0.08) 93%, transparent 100%);
+  /* Light: the page under the photo is light, so an early fade washed the white greeting out.
+     The photo stays solid (and shaded) behind the title, and fades only beneath it */
+  html[data-theme='light'] & {
+    --fade: linear-gradient(to bottom, #000 0%, #000 70%, rgba(0, 0, 0, 0.86) 76%, rgba(0, 0, 0, 0.62) 82%,
+      rgba(0, 0, 0, 0.36) 88%, rgba(0, 0, 0, 0.14) 94%, transparent 100%);
+  }
   -webkit-mask-image: var(--fade);
   mask-image: var(--fade);
-  /* Light theme fades differ by page (the photo itself never moves):
-     - content pages: full strength behind the title row (LIGHT_TITLE_ROW, so the white title reads),
-       then a quick fade that has all but gone by the tabs, and is gone by 62% — so the tabs and
-       what's under them (the Planner's days, a list's first rows) sit on the page, not on the photo
-     - the journal ($footFade): full strength for its top four-fifths, blending out over the last fifth
-     - the dashboard ($solid, below): solid down to the Quick entry, then its usual fade */
-  ${({ $solid, $footFade }) => ($solid !== undefined ? '' : $footFade ? `
-    html[data-theme='light'] & {
-      --fade: linear-gradient(to bottom, #000 0%, #000 80%, rgba(0, 0, 0, 0.82) 86%, rgba(0, 0, 0, 0.55) 91%,
-        rgba(0, 0, 0, 0.25) 96%, transparent 100%);
-    }
-  ` : `
-    html[data-theme='light'] & {
-      /* Eased (no visible line where it starts): it begins a little above the title row's foot and
-         thins out gradually through the tabs */
-      --fade: linear-gradient(to bottom, #000 0, #000 ${LIGHT_TITLE_ROW - 40}px, rgba(0, 0, 0, 0.95) ${LIGHT_TITLE_ROW - 24}px,
-        rgba(0, 0, 0, 0.86) ${LIGHT_TITLE_ROW - 8}px, rgba(0, 0, 0, 0.72) ${LIGHT_TITLE_ROW + 10}px,
-        rgba(0, 0, 0, 0.55) ${LIGHT_TITLE_ROW + 30}px, rgba(0, 0, 0, 0.38) ${LIGHT_TITLE_ROW + 52}px,
-        rgba(0, 0, 0, 0.22) ${LIGHT_TITLE_ROW + 76}px, rgba(0, 0, 0, 0.1) ${LIGHT_TITLE_ROW + 102}px,
-        rgba(0, 0, 0, 0.03) ${LIGHT_TITLE_ROW + 130}px, transparent 62%);
-    }
-  `)}
-  /* The same dark shade in both themes, so the white title and buttons read on the photo in light
-     theme as they do in dark — no page-colour wash */
-  /* A light shade at the top, so the white title reads on a bright photo */
-  /* A bright photo ($shade, measured when it loads) gets as much more as its
-     white text needs; a dark one keeps these */
+  /* A shade at the top, so the white title reads; a bright photo ($shade, measured when it loads)
+     gets as much more as its white text needs */
   &::after {
     content: '';
     position: absolute;
     inset: 0;
     background: linear-gradient(to bottom, ${({ $shade }) => `rgba(0, 0, 0, ${Math.max(0.35, $shade + 0.01)}), rgba(0, 0, 0, ${Math.max(0.29, $shade - 0.01)}) 60%, rgba(0, 0, 0, ${Math.max(0.17, $shade * 0.6 - 0.01)})`});
   }
-  /* Solid down to a point (the dashboard's Quick entry, written straight on the
-     photo), then the same eased fade over the last FADE px; shaded a step
-     deeper in both themes so the white text over it reads */
-  ${({ $solid, $shade }) => ($solid === undefined ? '' : `
-    --fade: linear-gradient(to bottom, #000 0, #000 ${$solid}px, rgba(0, 0, 0, 0.88) ${$solid + FADE * 0.14}px,
-      rgba(0, 0, 0, 0.62) ${$solid + FADE * 0.34}px, rgba(0, 0, 0, 0.32) ${$solid + FADE * 0.58}px,
-      rgba(0, 0, 0, 0.1) ${$solid + FADE * 0.82}px, transparent ${$solid + FADE}px);
-    &::after {
-      background: linear-gradient(to bottom, rgba(0, 0, 0, ${Math.max(0.35, $shade + 0.01)}), rgba(0, 0, 0, ${Math.max(0.29, $shade - 0.01)}) ${$solid}px, rgba(0, 0, 0, ${Math.max(0.15, $shade * 0.6 - 0.01)}));
-    }
-  `)}
-  /* The picture sits at center 65% in both themes (55% before — lifted a little) — there is no light-only position */
   @media print { display: none; }
 `;
 
@@ -128,21 +102,15 @@ function measureShade(img: HTMLImageElement): number {
   }
 }
 
-/** How far the photo takes to fade out below its solid part (`solid`) */
-const FADE = 260;
-/** Light theme, content pages: how far down the photo stays solid — to the foot of the title and its
- *  controls; it has all but faded by the section tabs under them (dark text in light), ~50px lower */
-const LIGHT_TITLE_ROW = 80;
 /** The photo's height on an ordinary page */
-const STANDARD_HEIGHT = 'min(520px, 60vh)';
+const STANDARD_HEIGHT = `${HEADER_HEIGHT}px`;
 
 /** height: how far down the page the photo reaches before it has faded out.
- *  solid: instead, stay solid down to this many px, then fade over FADE px.
  *  follow: scroll away with the page. Most pages scroll inside a panel of their
  *  own (a full-height overflow box), not the element the photo sits in, so the
  *  photo follows that panel's scroll (smaller scrolling boxes — tables, the
  *  menu grid — are ignored). The journal passes false: its title row stays put. */
-/** `footFade`: light theme keeps the photo at full strength, fading only at its foot (the journal) */
+/** `solid` / `footFade` are no longer used (the photo is always the header strip); kept so older callers compile */
 type LayerProps = { height?: string; follow?: boolean; solid?: number; footFade?: boolean };
 
 export function Wallpaper(props: LayerProps = {}) {
@@ -169,7 +137,7 @@ function OwnWallpaper(props: LayerProps) {
   return <PhotoLayer {...props} paper={stock?.id ?? null} src={stock ? wallpaperSrc(stock.id) : ''} />;
 }
 
-function PhotoLayer({ height = STANDARD_HEIGHT, follow = true, solid, footFade, paper, src }: LayerProps & { paper: string | null; src: string }) {
+function PhotoLayer({ height = STANDARD_HEIGHT, follow = true, paper, src }: LayerProps & { paper: string | null; src: string }) {
   const [loaded, setLoaded] = useState<string | null>(null);
   const [shade, setShade] = useState(0);
   const layerRef = useRef<HTMLDivElement>(null);
@@ -211,5 +179,5 @@ function PhotoLayer({ height = STANDARD_HEIGHT, follow = true, solid, footFade, 
   }, [src]);
 
   if (!paper) return null;
-  return <Layer ref={layerRef} $src={src} $shown={loaded === src} $height={solid === undefined ? height : `${solid + FADE}px`} $solid={solid} $shade={shade} $footFade={footFade} aria-hidden="true" data-print-hide />;
+  return <Layer ref={layerRef} $src={src} $shown={loaded === src} $height={height} $shade={shade} aria-hidden="true" data-print-hide />;
 }

@@ -36,13 +36,13 @@ const LogoMark = styled.div`
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 22px;
-  padding-bottom: 26px;
+  gap: 14px;
+  padding-bottom: 24px;
 `;
 
 const LogoText = styled.div`
   font-family: var(--font-display);
-  font-size: 22px;
+  font-size: 16px;
   font-weight: 300;
   letter-spacing: 0.32em;
   /* The tracking adds room after the last letter; this keeps the word centred */
@@ -72,7 +72,7 @@ const WideHead = styled.div`
   margin-bottom: 28px;
   border-bottom: 1px solid var(--border-subtle);
   & > div { display: flex; align-items: center; gap: 22px; }
-  & ${LogoText} { font-size: 20px; margin-right: 0; }
+  & ${LogoText} { font-size: 16px; margin-right: 0; }
   h1 { margin: 0; font-family: var(--font-display); font-size: 30px; font-weight: 300; color: var(--text-primary); }
   @media (max-width: 560px) { h1 { font-size: 26px; } }
 `;
@@ -86,7 +86,7 @@ const Footer = styled.div`
   a { font-weight: 600; color: var(--color-accent-link, var(--color-accent)); text-decoration: none; &:hover { text-decoration: underline; } }
 `;
 
-/* Privacy policy and terms under every sign-in screen (new tab, so nothing typed is lost) */
+/* Privacy policy and terms under Create account (new tab, so nothing typed is lost) */
 const Legal = styled.nav`
   margin-top: 26px;
   padding-top: 20px;
@@ -122,7 +122,7 @@ export function AuthTemplate({ title, children, footer, brand, wide = false, srT
     <Wrapper>
       <Card $wide>
         <WideHead>
-          <div><BrandMark size={44} gradientId="logo-auth" /><LogoText>Chronicles</LogoText></div>
+          <div><BrandMark size={34} gradientId="logo-auth" /><LogoText>Chronicles</LogoText></div>
           <h1>{title}</h1>
         </WideHead>
         {children}
@@ -135,14 +135,15 @@ export function AuthTemplate({ title, children, footer, brand, wide = false, srT
     <Wrapper>
       <Card $wide={false}>
         <LogoMark>
-          <BrandMark size={64} gradientId="logo-auth" />
+          <BrandMark size={44} gradientId="logo-auth" />
           <LogoText>Chronicles</LogoText>
         </LogoMark>
         {!brand && <PageTitle>{title}</PageTitle>}
         {brand && srTitle && <h1 className="sr-only">{srTitle}</h1>}
         {children}
         {footer && <Footer>{footer}</Footer>}
-        {legal}
+        {/* No policy links under sign in, recovery or the code screen (the user's call): they are on
+            Create account — where they are agreed to — the landing page and Settings → Account */}
       </Card>
     </Wrapper>
   );

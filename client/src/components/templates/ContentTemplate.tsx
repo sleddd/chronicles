@@ -53,6 +53,9 @@ const Main = styled.main`
      the light page grey) */
   background: var(--bg-app, ${({ theme }) => theme.colors.background});
   ${onBackdrop}
+  /* A Canvas page (topics, tables, the roadmap, media): the Canvas surface in both themes, and
+     everything inside that reads the page colour (list rows, bars) reads it too */
+  html[data-theme='light'] &[data-surface='canvas'], html[data-theme='dark'] &[data-surface='canvas'] { --bg-app: var(--surface-canvas); background: var(--surface-canvas); }
   /* Phones: a little more room at the sides on top of each page's own 16px
      gutter, so content never runs close to the screen edge */
   @media (max-width: 768px) { padding-inline: 8px; }
@@ -67,10 +70,13 @@ interface ContentTemplateProps {
   wallpaperHeight?: string;
   /** The wallpaper stays solid down to this many px, then fades (the dashboard: its Quick entry's foot) */
   wallpaperSolid?: number;
+  /** The page's ground in light theme: 'workspace' (the default — dashboards, widget-based views)
+   *  or 'canvas' (white — topics, tables, the roadmap, media) */
+  surface?: 'canvas' | 'workspace';
 }
 
 /** Full-height template: left sidebar (full height) + main column (header bar + scrollable content). */
-export function ContentTemplate({ children, hideSidebar, wallpaperHeight, wallpaperSolid }: ContentTemplateProps) {
+export function ContentTemplate({ children, hideSidebar, wallpaperHeight, wallpaperSolid, surface }: ContentTemplateProps) {
   /* Same as AppTemplate: hide the mobile chrome while a full-view overlay
      (e.g. dashboard Quick Entry) is open so it can fill the whole viewport. */
   const focusMode = useUIStore(s => s.editorFocusMode);
@@ -83,7 +89,7 @@ export function ContentTemplate({ children, hideSidebar, wallpaperHeight, wallpa
         {!hideSidebar && <div data-print-hide><Sidebar /></div>}
         <MainColumn>
           <div data-print-hide><Header /></div>
-          <Main id="main-content" tabIndex={-1}><Wallpaper height={wallpaperHeight} solid={wallpaperSolid} />{children}</Main>
+          <Main id="main-content" tabIndex={-1} data-surface={surface === 'canvas' ? 'canvas' : undefined}><Wallpaper height={wallpaperHeight} solid={wallpaperSolid} />{children}</Main>
         </MainColumn>
       </Layout>
     </>

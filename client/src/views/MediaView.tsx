@@ -266,8 +266,14 @@ const TitleRow = styled.div`
 const SectionSwitch = styled.div`
   display: contents;
   html[data-wallpaper][data-theme='light'] & > * {
-    background: rgba(254, 249, 245, 0.74) !important;
-    border-color: transparent !important;
+    /* Clear glass that sinks into the photo: a faint white veil over the blur, a light outline,
+       white words (the bright frosted fill stood out too much) */
+    background: rgba(255, 255, 255, 0.16) !important;
+    border-color: rgba(255, 255, 255, 0.3) !important;
+    --text-primary: #fff;
+    --text-muted: rgba(255, 255, 255, 0.78);
+    --bg-tab-active: rgba(255, 255, 255, 0.24);
+    --bg-active: rgba(255, 255, 255, 0.24);
     -webkit-backdrop-filter: blur(14px);
     backdrop-filter: blur(14px);
   }
@@ -383,7 +389,7 @@ export function MediaView() {
 
 
   if (isLoading || !isReady) return (
-    <ContentTemplate>
+    <ContentTemplate surface="canvas">
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 1 }}>
         <Spinner size={40} />
       </div>
@@ -392,7 +398,7 @@ export function MediaView() {
 
 
   return (
-    <ContentTemplate>
+    <ContentTemplate surface="canvas">
       <Page>
         <Inner>
           <Head>

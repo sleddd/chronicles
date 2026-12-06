@@ -332,7 +332,7 @@ export function JournalView() {
   }, []);
 
   useEffect(() => {
-    const state = location.state as { newEntry?: number; newEntryDate?: string; newEntryTopicId?: number; newEntryFields?: Record<string, unknown>; from?: string } | null;
+    const state = location.state as { newEntry?: number; newEntryDate?: string; newEntryTopicId?: number; newEntryFields?: Record<string, unknown>; from?: string; quickDraft?: { topicId: number | null; fields?: Record<string, unknown>; content?: string } } | null;
     // The logo (home): a fresh blank entry, even when the journal is already open
     if (state?.newEntry) {
       setSelectedEntryId(null);
@@ -343,6 +343,21 @@ export function JournalView() {
       setEditorExpanded(false);
       setShowMobileEditor(true);
       navigate(location.pathname, { replace: true, state: null });
+      return;
+    }
+    // The Quick entry's expand: what was typed there (topic, fields, text) opens here as a new
+    // entry, still unsaved — the text counts as an edit, so the autosave keeps it
+    if (state?.quickDraft) {
+      const d = state.quickDraft;
+      const fields = d.fields && Object.keys(d.fields).length ? d.fields : null;
+      setSelectedEntryId(null);
+      setPendingEntryDate(null);
+      setPendingNewTopicId(d.topicId ?? null);
+      setPendingNewFields(fields);
+      showBlankEntryRef.current(d.topicId ?? null, fields);
+      if (typeof d.content === 'string' && d.content) setEditorContent(d.content);
+      setShowMobileEditor(true);
+      navigate(location.pathname, { replace: true, state: state.from ? { from: state.from } : null });
       return;
     }
     if (state?.newEntryTopicId) {

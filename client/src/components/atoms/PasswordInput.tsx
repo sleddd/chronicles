@@ -1,11 +1,14 @@
 import { useState, type InputHTMLAttributes } from 'react';
 import styled from 'styled-components';
 import { Input as DSInput } from './core/Input.jsx';
+import { MaterialIcon } from './MaterialIcon.js';
 
 interface PasswordInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> {
   error?: boolean | string;
   label?: string;
   hint?: string;
+  /** Show / Hide as an eye icon in place of the words (the sign-in form) */
+  iconToggle?: boolean;
 }
 
 const ToggleButton = styled.button`
@@ -37,7 +40,7 @@ const Wrapper = styled.div`
   }
 `;
 
-export function PasswordInput({ error, label, hint, ...props }: PasswordInputProps) {
+export function PasswordInput({ error, label, hint, iconToggle, ...props }: PasswordInputProps) {
   const [visible, setVisible] = useState(false);
   const errorMessage = typeof error === 'string' ? error : error ? 'Error' : undefined;
 
@@ -53,7 +56,9 @@ export function PasswordInput({ error, label, hint, ...props }: PasswordInputPro
       {/* The name changes with the state (and keeps the visible word in it), so it
           carries no aria-pressed as well — "Hide password, pressed" would say it twice */}
       <ToggleButton type="button" onClick={() => setVisible(!visible)} aria-label={visible ? 'Hide password' : 'Show password'}>
-        {visible ? 'Hide' : 'Show'}
+        {iconToggle
+          ? <MaterialIcon $size={22} aria-hidden="true">{visible ? 'visibility_off' : 'visibility'}</MaterialIcon>
+          : visible ? 'Hide' : 'Show'}
       </ToggleButton>
     </Wrapper>
   );

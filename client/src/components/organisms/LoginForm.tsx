@@ -5,9 +5,10 @@ import { MaterialIcon } from '../atoms/MaterialIcon.js';
 import { authFields, HiddenLabel } from '../atoms/AuthForm.js';
 import { PasswordInput } from '../atoms/PasswordInput.js';
 
-/* Sign in: Email and Password as filled boxes named by their placeholders (the labels
-   kept for screen readers), Show inside the password box, "Forgot password?" under it on
-   the right, a full-width accent Sign in pill, "or", then an outlined passkey pill */
+/* Sign in (the user's mockup, 2026-12-06): Email address and Password as outlined boxes named by
+   their placeholders (the labels kept for screen readers), an eye in the password box to show it,
+   "Forgot password?" under it on the right, a full-width solid accent Sign in pill, "or" between
+   two rules, then an outlined "Use a passkey" pill */
 
 const Form = styled.form`
   display: flex;
@@ -37,7 +38,7 @@ const Forgot = styled.button`
   &:hover { text-decoration: underline; }
 `;
 
-/* The main action: a full-width accent pill with white text */
+/* The main action: a full-width pill filled in the accent, its words in the colour that reads on it */
 const Primary = styled.button`
   display: inline-flex;
   align-items: center;
@@ -46,19 +47,17 @@ const Primary = styled.button`
   width: 100%;
   height: 54px;
   margin-top: 10px;
-  /* An accent outline pill (accent text, no fill); hover fills it */
-  border: 1px solid var(--color-accent-line, var(--color-accent));
+  border: 1px solid var(--color-accent);
   border-radius: 999px;
-  background: transparent;
+  background: var(--color-accent);
   font-family: var(--font-sans);
-  font-size: 17px;
-  font-weight: 600;
-  color: var(--color-accent-line, var(--color-accent));
-  transition: border-color 150ms, color 150ms;
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--on-accent, #15181d);
+  transition: background 150ms, border-color 150ms;
   cursor: pointer;
-  /* Hover: the background a step darker (the white text stays white) */
-  /* Hover: no fill, the outline and text a brighter accent */
-  &:hover:not(:disabled) { border-color: color-mix(in srgb, var(--color-accent) 65%, #fff); color: color-mix(in srgb, var(--color-accent) 65%, #fff); }
+  /* Hover: the accent a step brighter */
+  &:hover:not(:disabled) { background: var(--color-accent-hover, var(--color-accent)); border-color: var(--color-accent-hover, var(--color-accent)); }
   &:disabled { opacity: 0.55; cursor: default; }
   &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 `;
@@ -72,6 +71,7 @@ const Secondary = styled(Primary)`
   color: var(--text-primary);
   & > span:first-child { color: var(--color-accent); }
   &:hover:not(:disabled) { filter: none; background: transparent; border-color: var(--border-strong); color: var(--text-primary); }
+  &:disabled { background: transparent; }
 `;
 
 const Quiet = styled.button`
@@ -161,12 +161,12 @@ export function LoginForm({ onSubmit, onForgotPassword, onPasskey, passkeyChoice
       <Field>
         <HiddenLabel htmlFor="email">Email</HiddenLabel>
         <input id="email" type="email" value={email} onChange={e => setEmail(e.target.value)}
-          placeholder="Email" required autoComplete="email" />
+          placeholder="Email address" required autoComplete="email" />
       </Field>
 
       <Field>
         <HiddenLabel htmlFor="password">Password</HiddenLabel>
-        <PasswordInput id="password" value={password} onChange={e => setPassword(e.target.value)}
+        <PasswordInput id="password" iconToggle value={password} onChange={e => setPassword(e.target.value)}
           placeholder="Password" required autoComplete="current-password" />
       </Field>
 
@@ -182,7 +182,7 @@ export function LoginForm({ onSubmit, onForgotPassword, onPasskey, passkeyChoice
         <>
           <Or>or</Or>
           <Secondary type="button" disabled={passkeyBusy || loading} onClick={() => void handlePasskey()}>
-            {passkeyBusy ? <Spinner size={18} /> : <><MaterialIcon $size={20} aria-hidden="true">key</MaterialIcon>Sign in with a passkey</>}
+            {passkeyBusy ? <Spinner size={18} /> : <><MaterialIcon $size={20} aria-hidden="true">key</MaterialIcon>Use a passkey</>}
           </Secondary>
           {passkeyChoice && passkeyTried && (
             <Quiet type="button" disabled={passkeyBusy || loading} onClick={() => void handlePasskey(true)}>

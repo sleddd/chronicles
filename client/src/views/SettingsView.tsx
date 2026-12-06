@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, Fragment, type ReactNode } from 'react';
+import { ACCENT_IDENTITIES, accentIdentity } from '../styles/accent.js';
 import styled from 'styled-components';
 import { SettingsTemplate } from '../components/templates/SettingsTemplate.js';
 import { SettingsCard, SettingsRow } from '../components/molecules/SettingsCard.js';
@@ -92,46 +93,8 @@ const TIMEZONES = [
   { value: 'UTC', label: 'UTC' },
 ];
 
-/* Accent presets, ordered by hue then neutrals. All toned to roughly the same
-   muted chroma as the original Teal so any of them sits calmly on the canvas. */
-const ACCENT_PRESETS: { name: string; color: string }[] = [
-  // Reds & pinks
-  { name: 'Brick', color: '#b54a3c' },
-  { name: 'Rose', color: '#b8455e' },
-  { name: 'Berry', color: '#9c3f6b' },
-  { name: 'Blush', color: '#c06f86' },
-  // Oranges & yellows
-  { name: 'Coral', color: '#c9694f' },
-  { name: 'Terracotta', color: '#b0653f' },
-  { name: 'Amber', color: '#b8853d' },
-  { name: 'Ochre', color: '#9f8a35' },
-  // Greens
-  { name: 'Olive', color: '#7d8a3e' },
-  { name: 'Sage', color: '#6f9a58' },
-  { name: 'Moss', color: '#5b7a4a' },
-  { name: 'Forest', color: '#3f6e4f' },
-  { name: 'Jade', color: '#3c8f73' },
-  { name: 'Mint', color: '#4fa38a' },
-  // Blues
-  { name: 'Teal', color: '#34a5a2' },
-  { name: 'Ocean', color: '#2f7f9e' },
-  { name: 'Sky', color: '#4a8fc0' },
-  { name: 'Steel', color: '#4f7390' },
-  { name: 'Denim', color: '#3d64b8' },
-  { name: 'Navy', color: '#2e4a7d' },
-  // Purples
-  { name: 'Indigo', color: '#4d4fa3' },
-  { name: 'Purple', color: '#6e53ac' },
-  { name: 'Lavender', color: '#8a74b8' },
-  { name: 'Violet', color: '#8a4fa3' },
-  { name: 'Plum', color: '#7e4a7f' },
-  // Neutrals
-  { name: 'Slate', color: '#5a6b7d' },
-  { name: 'Taupe', color: '#a39080' },
-  { name: 'Cocoa', color: '#6e4f3f' },
-  { name: 'Graphite', color: '#4a4a4a' },
-  { name: 'Ink', color: '#1f2937' },
-];
+/* The accent presets are the palette's identities (styles/accent.ts): each has a light-theme and a
+   dark-theme shade, and the swatch shows the one for the theme you're in */
 
 const FEATURES = [
   { key: 'foodEnabled', title: 'Meals', description: 'Track meals and nutrition' },
@@ -188,9 +151,9 @@ const IMPORT_BATCH = 50;
    set them off the page */
 const BorderlessCard = styled.div`
   & > section { border: none; box-shadow: 0 0 0 1px var(--border-card), 0 0 12px rgba(0, 0, 0, 0.04); }
-  html[data-theme='light'] & > section { box-shadow: 0 0 0 1px var(--edge-card); background: transparent; } /* light: no fill, just the cards' edge */
+  html[data-theme='light'] & > section { box-shadow: 0 0 0 1px var(--edge-card); background: var(--bg-panel); } /* light: the card colour and the cards' edge */
   /* Light: the Account section filled with the page's own colour (solid) */
-  html[data-theme='light'] &[data-section='account'] > section { background: var(--bg-app); }
+  html[data-theme='light'] &[data-section='account'] > section { background: var(--bg-panel); }
   html[data-theme='dark'] & > section { box-shadow: 0 0 22px rgba(0, 0, 0, 0.12); }
 `;
 
@@ -1508,23 +1471,30 @@ export function SettingsView() {
           <ColorSectionTitle>Accent Color</ColorSectionTitle>
           <ColorSectionDesc>Choose an accent color for highlights and interactive elements</ColorSectionDesc>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-            {ACCENT_PRESETS.map(a => (
-              <button
-                key={a.color}
-                onClick={() => handleAccentColorChange(a.color)}
-                title={a.name}
-                style={{
-                  width: 40,
-                  height: 40,
-                  borderRadius: 999,
-                  border: accentColor === a.color ? `2px solid ${a.color}` : '1px solid var(--border-subtle)',
-                  background: a.color,
-                  cursor: 'pointer',
-                  transition: 'all 0.2s',
-                  boxShadow: accentColor === a.color ? `0 0 0 2px var(--bg-app)` : 'none',
-                }}
-              />
-            ))}
+            {ACCENT_IDENTITIES.map(a => {
+              const shade = a[themeMode === 'dark' ? 'dark' : 'light'];
+              const on = accentIdentity(accentColor) === a;
+              return (
+                <button
+                  key={a.name}
+                  type="button"
+                  onClick={() => handleAccentColorChange(a.light)}
+                  title={a.name}
+                  aria-label={a.name}
+                  aria-pressed={on}
+                  style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 999,
+                    border: on ? `2px solid ${shade}` : '1px solid var(--border-subtle)',
+                    background: shade,
+                    cursor: 'pointer',
+                    transition: 'all 0.2s',
+                    boxShadow: on ? `0 0 0 2px var(--bg-app)` : 'none',
+                  }}
+                />
+              );
+            })}
           </div>
         </ColorSection>
         <ColorSection>

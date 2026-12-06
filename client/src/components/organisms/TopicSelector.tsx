@@ -5,7 +5,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { SearchInput } from '../molecules/SearchInput.js';
 import { TopicIcon as TopicGlyph } from '../molecules/IconPicker.js';
 import { useUIStore } from '../../stores/uiStore.js';
-import { DEFAULT_ACCENT_COLOR } from '../../styles/accent.js';
+import { DEFAULT_ACCENT_COLOR, accentFor } from '../../styles/accent.js';
 
 const dropdownSlide = keyframes`
   from { opacity: 0; transform: translateY(-8px) scaleY(0.95); }
@@ -210,7 +210,7 @@ export function TopicSelector({ selectedId, onSelect, topics, filled, hideIcon =
   const wrapperRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listId = useId();
-  const accentColor = useUIStore(s => s.accentColor) || DEFAULT_ACCENT_COLOR;
+  const accentColor = useUIStore(s => accentFor(s.accentColor || DEFAULT_ACCENT_COLOR, s.themeMode));
 
   const journalTopic = topics.find(isJournal);
   const journal: PickerTopic = journalTopic ?? { id: null, name: 'Journal', icon: 'book' };

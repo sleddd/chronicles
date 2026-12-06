@@ -785,7 +785,7 @@ export const StatBoxRow = styled.div<{ $cols: number; $flush?: boolean }>`
   @media (max-width: 640px) {
     margin: ${({ $flush }) => ($flush ? '0 -16px -16px' : '0')};
   }
-  html[data-theme='light'] & { background: transparent; border-color: var(--edge-card-firm); ${({ $flush }) => ($flush ? '' : 'box-shadow: var(--shadow-soft);')} } /* light: no fill on the finance cards, just their edge and a very slight shadow */
+  html[data-theme='light'] & { background: var(--bg-panel); border-color: var(--edge-card-firm); ${({ $flush }) => ($flush ? '' : 'box-shadow: var(--shadow-soft);')} } /* light: the card colour on the finance cards, with their edge and a very slight shadow */
 `;
 
 const StatCellBox = styled.div`
@@ -857,7 +857,7 @@ export const PanelCard = styled.div`
   /* Light: a light edge round the card (the cream panel alone barely shows on the cream
      page). A ring, so nothing moves */
   html[data-theme='light'] & { box-shadow: 0 0 0 1px var(--edge-card-firm); }
-  html[data-theme='light'] & { background: transparent; border-color: var(--edge-card-firm); } /* light: no fill on the finance cards, just their edge, as dark as the dashboard widgets' */
+  html[data-theme='light'] & { background: var(--bg-panel); border-color: var(--edge-card-firm); } /* light: the card colour on the finance cards, with their edge, as dark as the dashboard widgets' */
 `;
 
 export const CardTitle = styled.h3`
