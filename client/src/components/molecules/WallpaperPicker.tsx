@@ -20,7 +20,11 @@ const Grid = styled.div`
 
 export const Tile = styled.div<{ $on: boolean }>`
   position: relative;
-  aspect-ratio: 3 / 1; /* header strips, like the photo on the page */
+  /* Header strips (3:1), like the photo on the page — sized from the tile's own width with padding,
+     which holds on iPhone / iPad Safari where an aspect-ratio box with only placed children could
+     collapse and the tiles overlap */
+  height: 0;
+  padding-bottom: 33.333%;
   border-radius: 10px;
   overflow: hidden;
   background: var(--bg-sunken);

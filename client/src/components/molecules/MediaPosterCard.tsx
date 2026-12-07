@@ -74,6 +74,10 @@ const coverLook = `
   color: rgba(255, 255, 255, 0.6);
   text-align: center;
   img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+  /* Square art (music): the whole cover, centred, over a soft blurred copy of itself so the 2:3
+     frame stays full — never cropped to a strip of the middle */
+  &[data-square] img { object-fit: contain; }
+  & > .backdrop { position: absolute; inset: -12px; background-size: cover; background-position: center; filter: blur(16px) brightness(0.55); transform: scale(1.1); }
 `;
 
 const CoverBtn = styled.button`
@@ -215,8 +219,12 @@ interface MediaPosterCardProps {
 export function MediaPosterCard({ item, coverSrc, coverStyle, readOnly = false, href, onOpen, onRate, onShelve, onProgress, corner }: MediaPosterCardProps) {
   const sub = mediaSubtitle({ ...item, album: item.album ?? '', season: item.season ?? '' });
   const tip = sub ? `${item.title} · ${sub}` : item.title;
+  // Music covers are square: shown whole over a blurred copy of themselves (data-square on the frame)
+  const square = !!coverSrc && item.type === 'music';
   const inside = coverSrc ? (
-    <img src={coverSrc} alt="" style={coverStyle} />
+    square
+      ? <><i className="backdrop" aria-hidden="true" style={{ backgroundImage: `url("${coverSrc}")` }} /><img src={coverSrc} alt="" /></>
+      : <img src={coverSrc} alt="" style={coverStyle} />
   ) : (
     <>
       <MaterialIcon $size={28} aria-hidden="true">{mediaTypeInfo(item.type).glyph}</MaterialIcon>
@@ -227,10 +235,10 @@ export function MediaPosterCard({ item, coverSrc, coverStyle, readOnly = false, 
   return (
     <Card>
       {readOnly && href
-        ? <CoverLink href={href} target="_blank" rel="noopener noreferrer" aria-label={`${tip} (opens in a new tab)`} title={tip}>{inside}</CoverLink>
+        ? <CoverLink data-square={square ? '' : undefined} href={href} target="_blank" rel="noopener noreferrer" aria-label={`${tip} (opens in a new tab)`} title={tip}>{inside}</CoverLink>
         : readOnly
-        ? <CoverStill role="img" aria-label={tip} title={tip}>{inside}</CoverStill>
-        : <CoverBtn type="button" onClick={onOpen} aria-label={`Open ${item.title}`} title={tip}>{inside}</CoverBtn>}
+        ? <CoverStill data-square={square ? '' : undefined} role="img" aria-label={tip} title={tip}>{inside}</CoverStill>
+        : <CoverBtn data-square={square ? '' : undefined} type="button" onClick={onOpen} aria-label={`Open ${item.title}`} title={tip}>{inside}</CoverBtn>}
       {corner && <Corner>{corner}</Corner>}
       {!readOnly && onProgress && showsProgress({ shelf: item.shelf, progress: item.progress ?? 0 }) && (
         <CardProgress item={item} onProgress={onProgress} />

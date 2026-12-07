@@ -17,6 +17,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { ContentTemplate } from '../components/templates/ContentTemplate.js';
 import { Spinner } from '../components/atoms/Spinner.js';
 import { MaterialIcon } from '../components/atoms/MaterialIcon.js';
+import { PillButton } from '../components/atoms/PillButton.js';
 import { TickMark } from '../components/atoms/TickMark.js';
 import { Icon } from '../components/atoms/core/Icon.jsx';
 import { Checkbox } from '../components/atoms/core/Checkbox.jsx';
@@ -452,8 +453,15 @@ const ViewBtn = styled.button<{ $on: boolean }>`
 
 /* The theme switch at the top of the Theme and layout panel, at most 380px wide */
 const ThemeRow = styled.div`
-  max-width: 380px;
-  margin-bottom: 28px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  padding: 2px 0 22px;
+  margin-bottom: 22px;
+  border-bottom: 1px solid var(--border-subtle);
+  & > span { font-size: 16px; color: var(--text-secondary); }
 `;
 
 /* Light | Dark | Auto: one rounded pill, an icon before each, the chosen one on
@@ -461,20 +469,20 @@ const ThemeRow = styled.div`
 const ThemeSwitch = styled.div`
   display: flex;
   gap: 2px;
-  height: 38px;
-  padding: 3px;
+  height: 42px;
+  padding: 4px;
   border: 1px solid var(--border-card);
   border-radius: 999px;
   background: var(--bg-control, transparent);
 `;
 
 const ThemeOpt = styled.button<{ $on: boolean }>`
-  flex: 1;
+  flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 30px;
+  height: 32px;
   padding: 0 14px;
   border: none;
   border-radius: 999px;
@@ -923,9 +931,9 @@ const CustomizeHead = styled.div`
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  /* A rule under the head, then room before the switches */
-  padding-bottom: 14px;
-  margin-bottom: 20px;
+  /* A rule under the head, then room before the theme row */
+  padding-bottom: 16px;
+  margin-bottom: 22px;
   border-bottom: 1px solid var(--border-subtle);
   h3 { margin: 0 !important; }
 `;
@@ -936,53 +944,126 @@ const Customize = styled.div`
   background: var(--bg-panel);
   border-radius: 12px;
   font-family: var(--font-sans);
-  h3 { margin: 0 0 12px; font-size: 14px; font-weight: 500; color: var(--text-soft); }
+  h3 { margin: 0 0 12px; font-size: 18px; font-weight: 500; color: var(--text-primary); }
+  /* A section's line under its heading */
+  h3 + p { margin: -4px 0 16px; font-size: 15px; color: var(--text-secondary); }
+  /* A quieter heading, like the theme row's name ("Show on this page") */
+  h3.sub { margin-bottom: 10px; font-size: 16px; font-weight: 400; color: var(--text-secondary); }
+`;
+
+/* Between the panel's sections */
+const PanelRule = styled.hr`
+  margin: 8px 0 24px;
+  border: none;
+  border-top: 1px solid var(--border-subtle);
 `;
 
 const ToggleGrid = styled.div`
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 32px;
-  /* A stacked pair (Coming up over its Bills option) is taller: its row-mate stays at the top */
+  /* Two columns of a name and its switch (the user's mockup): roomy rows, the switch at the right */
+  gap: 16px 40px;
   align-items: start;
   margin-bottom: 24px;
-  label { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; color: var(--text-secondary); }
+  label { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; font-size: 16px; color: var(--text-secondary); }
   @media (max-width: 640px) { grid-template-columns: minmax(0, 1fr); }
 `;
 
+/* A city: its grip, its name (the home one with a house) over its time zone, and Home or × at the right */
 const PlaceRow = styled.div`
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
-  min-height: 40px;
-  font-size: 14px;
-  color: var(--text-secondary);
-  & + & { border-top: 1px solid var(--border-subtle); }
-  small { margin-left: 8px; color: var(--text-muted); }
-  button { display: inline-flex; padding: 4px; border: none; background: none; color: var(--text-muted); cursor: pointer; }
-  button:hover { color: var(--color-danger); }
+  min-height: 64px;
+  padding: 6px 0;
+  font-family: var(--font-sans);
+  & > .grip { flex: none; display: grid; place-items: center; width: 24px; height: 32px; padding: 0; border: none; background: none; color: var(--text-faint); cursor: grab; touch-action: none; }
+  & > .grip:hover { color: var(--text-secondary); }
+  & > .name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  & > .name > b { display: inline-flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 400; color: var(--text-primary); }
+  & > .name > b > span { color: var(--color-accent-soft); }
+  & > .name > small { font-size: 14px; color: var(--text-muted); }
+  & > .home { flex: none; font-size: 15px; color: var(--color-accent-soft); }
+  & > .remove { flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: none; border-radius: 6px; background: none; color: var(--text-muted); cursor: pointer; }
+  & > .remove:hover { color: var(--color-danger); }
+  button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 `;
 
+/* Search for a city: an outlined box with a search icon, Add city beside it */
 const AddPlace = styled.form`
   display: flex;
-  gap: 8px;
-  margin-top: 12px;
+  gap: 12px;
+  margin-top: 8px;
+  padding-top: 24px;
+  border-top: 1px solid var(--border-subtle);
+  label {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 48px;
+    padding: 0 14px;
+    border: 1px solid var(--border-control, var(--border-card));
+    border-radius: 10px;
+    color: var(--text-muted);
+  }
+  label:focus-within { border-color: var(--color-accent-line); }
   input {
     flex: 1;
     min-width: 0;
-    height: 38px;
-    padding: 0 14px;
-    border: 1px solid var(--border-card) !important;
-    border-radius: 10px;
+    height: 100%;
+    padding: 0;
+    border: none !important;
     background: transparent !important;
     outline: none;
     font-family: var(--font-sans);
-    font-size: 14px;
-    color: var(--text-secondary);
+    font-size: 16px;
+    color: var(--text-primary);
   }
-  input:focus { border-color: var(--color-accent) !important; }
 `;
+
+/* "Your city list is encrypted…": a lock and the note */
+const PrivacyNote = styled.p`
+  display: flex;
+  gap: 10px;
+  margin: 18px 0 0;
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  & > span:first-child { flex: none; margin-top: 2px; color: var(--text-muted); }
+`;
+
+/** A city's time zone in words: "Pacific Time", "Central European Time" (else its IANA name) */
+function zoneName(timezone: string): string {
+  try {
+    const part = new Intl.DateTimeFormat('en-US', { timeZone: timezone, timeZoneName: 'longGeneric' })
+      .formatToParts(new Date()).find(x => x.type === 'timeZoneName')?.value;
+    if (part && !/^GMT/.test(part)) return part;
+  } catch { /* an unknown zone */ }
+  return timezone.replace(/_/g, ' ').replace(/^.*\//, '');
+}
+
+/** One city in the list, dragged by its grip to another place (the first is home) */
+function SortablePlace({ id, place, home, onRemove }: { id: string; place: Place; home: boolean; onRemove: () => void }) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id });
+  return (
+    <PlaceRow ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition, position: 'relative', zIndex: isDragging ? 2 : undefined, opacity: isDragging ? 0.7 : 1 }}>
+      <button type="button" className="grip" ref={setActivatorNodeRef} {...attributes} {...listeners}
+        aria-label={`Move ${place.name}`} title="Drag to reorder (the first is home)">
+        <Icon name="grip" size={16} strokeWidth={2.6} />
+      </button>
+      <span className="name">
+        <b>{place.name}{home && <MaterialIcon $size={18} aria-hidden="true">home</MaterialIcon>}</b>
+        <small>{zoneName(place.timezone)}</small>
+      </span>
+      {home
+        ? <span className="home">Home</span>
+        : <button type="button" className="remove" aria-label={`Remove ${place.name}`} title="Remove" onClick={onRemove}><Icon name="x" size={16} strokeWidth={1.8} /></button>}
+    </PlaceRow>
+  );
+}
 
 /* ── Helpers ── */
 
@@ -2486,6 +2567,11 @@ export function DashboardView() {
   // Back from editing an entry opened here (the journal's modal or editor): the same place on the page
   useScrollMemory(pageRef, 'dashboard', !isLoading && isReady && configLoaded);
 
+  // The cities' drag sensors (a hook: above the early return)
+  const placeSensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
   if (isLoading || !isReady || !configLoaded) return (
     <ContentTemplate><div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 1 }}><Spinner size={40} /></div></ContentTemplate>
   );
@@ -2548,6 +2634,8 @@ export function DashboardView() {
     }
     void saveDash({ ...config, hidden: on ? (config.hidden ?? []).filter(x => x !== k) : [...(config.hidden ?? []), k] });
   };
+  // The cities, dragged into order by their grips (the first is home)
+  const placeIds = places.map((p, i) => `${p.latitude},${p.longitude},${i}`);
   const addPlace = async (e: React.FormEvent) => {
     e.preventDefault();
     const q = placeQuery.trim();
@@ -2758,11 +2846,13 @@ export function DashboardView() {
           {customizing && (
             <Customize aria-label="Theme and layout">
               <CustomizeHead>
-                <h3>Theme</h3>
+                <h3>Customize dashboard</h3>
                 <OutlineBtn type="button" onClick={() => setCustomizing(false)}>Done</OutlineBtn>
               </CustomizeHead>
+              {/* Theme: its name at the left, Light | Dark | Auto at the right, a hairline under the row */}
               <ThemeRow>
-                <ThemeSwitch role="group" aria-label="Theme">
+                <span id="customize-theme">Theme</span>
+                <ThemeSwitch role="group" aria-labelledby="customize-theme">
                   {(['light', 'dark', 'auto'] as const).map(m => (
                     <ThemeOpt key={m} type="button" $on={themePreference === m} aria-pressed={themePreference === m} onClick={() => changeTheme(m)}
                       title={m === 'auto' ? 'Light from 7 AM, dark from 7 PM' : undefined}>
@@ -2772,28 +2862,42 @@ export function DashboardView() {
                   ))}
                 </ThemeSwitch>
               </ThemeRow>
-              <h3>Show on this page</h3>
+              <h3 className="sub">Show on this page</h3>
               <ToggleGrid>
-                {SECTIONS.filter(s => s.key !== 'focus' || canFocus).map(s => <label key={s.key}>{s.label}<Toggle checked={shown(s.key)} aria-label={s.label} onChange={v => toggleSection(s.key, v)} /></label>)}
+                {SECTIONS.filter(s => s.key !== 'focus' || canFocus).map(s => <label key={s.key}>{s.label}<Toggle look="soft" checked={shown(s.key)} aria-label={s.label} onChange={v => toggleSection(s.key, v)} /></label>)}
               </ToggleGrid>
-              <h3>Cities (the first is home)</h3>
+              <PanelRule />
+              <h3>World clocks &amp; weather</h3>
+              <p>Choose your locations and arrange their display order.</p>
               {places.length === 0 && <Muted style={{ marginTop: 0 }}>Add your city for the weather, then up to seven more for world clocks.</Muted>}
-              {places.map((p, i) => (
-                <PlaceRow key={`${p.name}-${i}`}>
-                  <span>{p.name}<small>{i === 0 ? 'Home' : p.timezone.replace(/_/g, ' ')}</small></span>
-                  <button type="button" aria-label={`Remove ${p.name}`} onClick={() => void saveDash({ ...config, places: places.filter((_, j) => j !== i) })}>
-                    <Icon name="x" size={14} strokeWidth={2} />
-                  </button>
-                </PlaceRow>
-              ))}
+              <DndContext sensors={placeSensors} collisionDetection={closestCenter}
+                onDragEnd={({ active, over }) => {
+                  if (!over || active.id === over.id) return;
+                  const from = placeIds.indexOf(String(active.id)), to = placeIds.indexOf(String(over.id));
+                  if (from < 0 || to < 0) return;
+                  void saveDash({ ...config, places: arrayMove(places, from, to) });
+                }}>
+                <SortableContext items={placeIds} strategy={verticalListSortingStrategy}>
+                  {places.map((p, i) => (
+                    <SortablePlace key={placeIds[i]} id={placeIds[i]} place={p} home={i === 0}
+                      onRemove={() => void saveDash({ ...config, places: places.filter((_, j) => j !== i) })} />
+                  ))}
+                </SortableContext>
+              </DndContext>
               {places.length < MAX_PLACES && (
                 <AddPlace onSubmit={e => void addPlace(e)}>
-                  <input value={placeQuery} onChange={e => setPlaceQuery(e.target.value)} placeholder="Add a city, e.g. Portland, OR" aria-label="Add a city" />
-                  <OutlineBtn type="submit" disabled={!placeQuery.trim()}>Add</OutlineBtn>
+                  <label>
+                    <MaterialIcon $size={20} aria-hidden="true">search</MaterialIcon>
+                    <input value={placeQuery} onChange={e => setPlaceQuery(e.target.value)} placeholder="Search for a city" aria-label="Search for a city" />
+                  </label>
+                  <PillButton type="submit" disabled={!placeQuery.trim()}>Add city</PillButton>
                 </AddPlace>
               )}
               {placeError && <Muted style={{ color: 'var(--color-danger)' }}>{placeError}</Muted>}
-              <Muted>Only the cities' coordinates are sent to Open-Meteo for the weather; the list itself is stored encrypted.</Muted>
+              <PrivacyNote>
+                <MaterialIcon $size={16} aria-hidden="true">lock</MaterialIcon>
+                <span>Your city list is encrypted. Only coordinates are shared with Open-Meteo for weather information.</span>
+              </PrivacyNote>
             </Customize>
           )}
 

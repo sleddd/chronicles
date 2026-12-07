@@ -2049,7 +2049,8 @@ export function EntryForm({
               {customType === 'wellness' && <WellnessFields values={{ date: '', waterGlasses: 0, waterGoal: 8, moodScore: 0, sleepHours: 0, sleepQuality: 0, ...customFields } as WellnessFieldValues} onChange={v => onCustomFieldsChange(v as unknown as Record<string, unknown>)} cycleTrackingEnabled={cycleTrackingEnabled} onAutoSave={onAutoSave} />}
               {customType === 'media' && <MediaFieldsWithTags values={{ ...MEDIA_DEFAULTS, ...customFields } as MediaFieldValues} onChange={v => onCustomFieldsChange(v as unknown as Record<string, unknown>)} onAiDetails={aiReady && !hiddenFromAi ? aiMediaDetails : undefined} allTags={mediaTagOptions} entryId={entryId}
                 photo={entryImageRef({ _images: images, _featuredKey: featuredKey })}
-                onAddFiles={imagesReady && !imagesFull && onImagesSelected ? onImagesSelected : undefined} addingImage={imageUploading} />}
+                onAddFiles={imagesReady && !imagesFull && onImagesSelected ? onImagesSelected : undefined} addingImage={imageUploading}
+                onPickFromLibrary={imagesReady && !imagesFull && onExistingImagesSelected ? () => setLibraryOpen(true) : undefined} />}
               {customType === 'time_tracking' && <TimeTrackingFields values={{ activityName: '', notes: '', ...customFields } as TimeTrackingFieldValues} onChange={v => onCustomFieldsChange(v as unknown as Record<string, unknown>)} />}
               {customType && !['exercise', 'routine', 'goal', 'milestone'].includes(customType) && TIME_TRACKED_TYPES.has(customType) && quick && onSaveAndStartTimer && (
                 <div style={{ marginTop: 32 }}>

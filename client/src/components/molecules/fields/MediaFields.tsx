@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import styled from 'styled-components';
 import {
   FormWrap, Section, SectionHead, SectionLabel, TitleInput, Chips, Chip, RowBox, LabelledRow, RowLabel, BareInput, BoxText, FieldNote, TextAction, AddChip, AddChipBox,
@@ -52,6 +52,9 @@ const CoverBox = styled.div`
   justify-content: center;
   color: var(--text-muted);
   img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  /* Square art (music): the whole cover, centred, over a soft blurred copy of itself */
+  &[data-square] img { position: relative; object-fit: contain; }
+  & > .backdrop { position: absolute; inset: -12px; background-size: cover; background-position: center; filter: blur(16px) brightness(0.55); transform: scale(1.1); }
 `;
 
 const CoverActions = styled.div`
@@ -82,7 +85,7 @@ const Candidate = styled.button<{ $chosen: boolean }>`
   cursor: pointer;
   img {
     width: 92px;
-    aspect-ratio: 2 / 3;
+    aspect-ratio: var(--cover-ratio, 2 / 3);
     object-fit: cover;
     border-radius: 8px;
     border: 2px solid ${({ $chosen }) => ($chosen ? 'var(--color-accent-line)' : 'transparent')};
@@ -128,6 +131,8 @@ interface MediaFieldsProps {
   onAddImage?: () => void;
   /** A photo is on its way up */
   addingImage?: boolean;
+  /** Pick one of the photos already on your entries (the media library) as the cover */
+  onPickFromLibrary?: () => void;
 }
 
 /* Tags: the shelf's tags as chips — tap to put one on this item or take it off, any number;
@@ -234,7 +239,7 @@ const OpenLink = styled.a`
   &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 `;
 
-export function MediaFields({ values, onChange, onAiDetails, allTags, onRenameTag, onRemoveTag, photoUrl, photoPosition, onAddImage, addingImage = false }: MediaFieldsProps) {
+export function MediaFields({ values, onChange, onAiDetails, allTags, onRenameTag, onRemoveTag, photoUrl, photoPosition, onAddImage, addingImage = false, onPickFromLibrary }: MediaFieldsProps) {
   // Cover fetches finish after more typing: patch the latest values, never a stale copy
   const latest = useRef(values);
   latest.current = values;
@@ -342,11 +347,13 @@ export function MediaFields({ values, onChange, onAiDetails, allTags, onRenameTa
         <Details>
           <CoverCol>
             {/* The entry's own photo wins over a found cover, as on the shelf */}
-            <CoverBox aria-label={photoUrl ? 'Your photo, shown as the cover' : chosenUrl ? 'Cover' : 'No cover yet'}>
+            <CoverBox data-square={!photoUrl && chosenUrl && type === 'music' ? '' : undefined} aria-label={photoUrl ? 'Your photo, shown as the cover' : chosenUrl ? 'Cover' : 'No cover yet'}>
               {photoUrl
                 ? <img src={photoUrl} alt="" style={photoPosition ? { objectPosition: photoPosition } : undefined} />
                 : chosenUrl
-                  ? <img src={chosenUrl} alt="" />
+                  ? (type === 'music'
+                    ? <><i className="backdrop" aria-hidden="true" style={{ backgroundImage: `url("${chosenUrl}")` }} /><img src={chosenUrl} alt="" /></>
+                    : <img src={chosenUrl} alt="" />)
                   : addingImage
                     ? <Spinner size={20} />
                     : <MaterialIcon $size={44} aria-hidden="true">{info.glyph}</MaterialIcon>}
@@ -365,6 +372,10 @@ export function MediaFields({ values, onChange, onAiDetails, allTags, onRenameTa
                 <TextAction type="button" onClick={onAddImage} disabled={addingImage}>
                   {addingImage ? 'Adding…' : 'Add an image'}
                 </TextAction>
+              )}
+              {/* …or one of the photos already on your entries */}
+              {onPickFromLibrary && !photoUrl && (
+                <TextAction type="button" onClick={onPickFromLibrary} disabled={addingImage}>From library</TextAction>
               )}
             </CoverActions>
           </CoverCol>
@@ -413,7 +424,7 @@ export function MediaFields({ values, onChange, onAiDetails, allTags, onRenameTa
         {linkRefused && <FieldNote id={`${ids.link}-note`} role="status">That link won’t open: links can only go to the major book, film and music sites, like Goodreads, Barnes &amp; Noble, Amazon, IMDb, Rotten Tomatoes, Letterboxd, Apple, Spotify or YouTube.</FieldNote>}
         {lookupNote && <FieldNote role="status">{lookupNote}</FieldNote>}
         {found && found.length > 1 && (
-          <Candidates role="list" aria-label="Covers found">
+          <Candidates role="list" aria-label="Covers found" style={type === 'music' ? { '--cover-ratio': '1 / 1' } as CSSProperties : undefined}>
             {found.map((f, i) => (
               <Candidate key={`${f.imageUrl}-${i}`} type="button" role="listitem" $chosen={f.cover.dataUrl === chosenUrl}
                 onClick={() => { const keys = choose(f); setLookupNote(keys.length ? `Filled ${listWords(keys)} from ${SOURCE_NAMES[f.source] ?? 'the catalogue'}.` : ''); }} aria-pressed={f.cover.dataUrl === chosenUrl}>

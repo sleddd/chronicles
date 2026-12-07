@@ -33,3 +33,18 @@ describe('MediaPosterCard', () => {
     expect(screen.queryByRole('slider')).not.toBeInTheDocument();
   });
 });
+
+describe('MediaPosterCard: square music covers', () => {
+  it('shows an album cover whole over a blurred copy, never cropped to the 2:3 frame', () => {
+    const album = { ...item, title: 'Abbey Road', type: 'music' as const, creator: 'The Beatles' };
+    renderWithTheme(<MediaPosterCard item={album} coverSrc="data:image/jpeg;base64,AAAA" onOpen={vi.fn()} />);
+    const frame = screen.getByRole('button', { name: 'Open Abbey Road' });
+    expect(frame).toHaveAttribute('data-square');
+    expect(frame.querySelector('.backdrop')).not.toBeNull();
+  });
+
+  it('leaves a book cover filling its frame', () => {
+    renderWithTheme(<MediaPosterCard item={item} coverSrc="data:image/jpeg;base64,AAAA" onOpen={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'Open Dune' })).not.toHaveAttribute('data-square');
+  });
+});

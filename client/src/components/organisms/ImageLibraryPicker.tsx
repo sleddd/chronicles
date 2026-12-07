@@ -18,27 +18,47 @@ import type { EntryImage } from '../../services/imageStorage.js';
 const Grid = styled.div`
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  /* Rows as tall as their squares — never squeezed to fit the scroll box (iPhone / iPad Safari
+     shrank them, and the photos sat on top of each other) */
+  grid-auto-rows: max-content;
+  align-content: start;
   gap: 10px;
   max-height: 50vh;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   padding: 4px 0;
+  /* Never shrunk by the dialog's column either */
+  flex: none;
+  @media (max-width: 560px) { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; max-height: 60vh; }
 `;
 
 const Cell = styled.button<{ $selected?: boolean }>`
   position: relative;
-  aspect-ratio: 1;
-  padding: 0;
+  /* A square from its own width (padding, not aspect-ratio, which a <button> in a scrolling grid
+     didn't hold on iOS); the photo fills it */
+  display: block;
+  width: 100%;
+  height: 0;
+  padding: 0 0 100%;
   border: 2px solid ${({ $selected }) => $selected ? 'var(--color-accent)' : 'transparent'};
   border-radius: var(--r-lg, 2px);
   background: var(--bg-sunken);
   cursor: pointer;
   overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+`;
+
+/* A spinner (or an image glyph) while a photo opens: centred in the square */
+const Placeholder = styled.span`
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
 `;
 
 const CellImg = styled.img`
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -110,7 +130,7 @@ const CancelBtn = styled.button`
 function LibraryThumb({ image }: { image: EntryImage }) {
   const { url, loading } = useDecryptedImage(image.thumbKey, image.thumbIv, image.mimeType);
   if (url) return <CellImg src={url} alt="" />;
-  return loading ? <Spinner size={16} /> : <Icon name="image" size={18} strokeWidth={1.5} />;
+  return <Placeholder>{loading ? <Spinner size={16} /> : <Icon name="image" size={18} strokeWidth={1.5} />}</Placeholder>;
 }
 
 interface ImageLibraryPickerProps {
