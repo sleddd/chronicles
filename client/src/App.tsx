@@ -126,9 +126,8 @@ function HomeRoute() {
 }
 
 /* ── Design token CSS variable sets ─────────────────────────────────────────
-   Chronicles design tokens (originally from the design-system package). Light = pure white canvas; dark =
-   slate (#20232a) with bright, high-contrast grey text. Borderless tonal panels: surfaces separate by FILL,
-   not outline; shadows are reserved for floating overlays only.
+   Chronicles design tokens. Both themes use Canvas, Workspace, and Recessed
+   surface roles. Canvas is cool off-white in light and uses the widget tone in dark.
 
    Legacy aliases (--paper*, --ink*, --rule*, --btn-*, --accent-fill*) are kept
    pointing at the DS values so the ~147 existing components recolor without
@@ -136,14 +135,12 @@ function HomeRoute() {
    names (--bg-*, --text-*, --border-*, --color-accent*) directly.
    ─────────────────────────────────────────────────────────────────────────── */
 
-/* Light greys are darkened a step for readability on the white canvas
-   (tertiary ≈ 6:1, disabled/placeholder ≈ 3.7:1). */
 const LIGHT_CSS_VARS: Record<string, string> = {
   /* Light theme colours from the user's palette (2026-12-06 — a cool blue-grey; it replaces the
      warm cream of 2026-11-26): page #edf2f7, rail #e3eaf1, cards #fcfdff, tiles #eaf0f6,
      the chosen item #e3eaf1, borders #d6dfe8, ink #263648 (the mockup's accent is #367f82; the
      accent itself stays the person's own choice). The steps between them (hover #f3f6fa,
-     hairlines #dee5ec, body #4f5f72, labels #5b6b7d, hints #7e8b9a, control outlines #a4afbc)
+     hairlines #dee5ec, body #4f5f72, labels and hints #5b6b7d, control outlines #788797)
      are worked out from those. */
   /* The three global surface roles (light): every page's ground is one of them.
      Canvas — topics, the journal editor, the roadmap, tables, media.
@@ -156,7 +153,7 @@ const LIGHT_CSS_VARS: Record<string, string> = {
   '--bg-app':            '#f5f7fa',  /* = workspace; a canvas page sets it to canvas for everything inside (ContentTemplate surface="canvas") */
   '--bg-surface':        '#fcfdff',
   '--bg-panel':          '#fcfdff', /* report panels (Health → Reports) */
-  '--border-control':    '#b4c0cc', /* outlined controls: filter pills, switches, search boxes, month pills (dark: unset, each keeps its own) */
+  '--border-control':    '#788797', /* outlined controls: filter pills, switches, search boxes, month pills */
   '--bg-menu':           '#fcfdff', /* floating drop-down menus (⋯ menus, pickers, type-aheads) */
   '--bg-dash-panel':     '#fcfdff', /* the widget panels on the dashboards other than home (Health, Kitchen, Planning's Vision): no fill, just their edge */
   '--bg-elevated':       '#fcfdff',
@@ -174,7 +171,7 @@ const LIGHT_CSS_VARS: Record<string, string> = {
   '--text-meta':         '#5b6b7d',  /* list-row topic + date: recede behind the entry */
   '--text-muted':        '#5b6b7d',  /* card subtitles, chevrons, + icons */
   '--text-placeholder':  '#5b6b7d',
-  '--control-border':    '#98a5b3',  /* unticked round checks */
+  '--control-border':    '#788797',  /* unticked round checks */
   '--border-card':       '#d6dfe8',  /* card outlines + their inner rules/boxes */
   '--bg-row-hover':      '#f3f6fa',  /* a row lifting inside a card on hover */
   '--text-soft':         '#4f5f72',  /* toolbar text buttons, chevrons */
@@ -186,12 +183,12 @@ const LIGHT_CSS_VARS: Record<string, string> = {
   '--bg-today-col':      '#e8eef4',  /* today's column band */
   '--border-pop':        '#d6dfe8',  /* floating menus' outline */
   '--border-dashed':     '#c9d3de',  /* dashed outline of an empty slot on hover */
-  '--text-hint':         '#7e8b9a',  /* placeholders in big borderless fields (4.8:1) */
+  '--text-hint':         '#5b6b7d',  /* placeholders in borderless fields, shared forms, and search */
   '--text-inverse':      '#ffffff',
   /* DS borders — hairlines only */
   '--border-subtle':     '#dee5ec',
   '--border-faint':      '#f3f6fa', /* the lightest hairline (topic picker) */
-  '--border-pill':       '#98a5b3',  /* pills, ± buttons, round controls (light only) */
+  '--border-pill':       '#788797',  /* pills, ± buttons, round controls (light only) */
   '--focus-ring':        '#7e8b9a',  /* keyboard focus: a neutral grey ring, never the accent (3.4:1) */
   '--progress-track':    '#e3eaf1',  /* empty part of a progress rule or roadmap bar: the agenda's tile colour, never yellow */
   '--bg-control':        'transparent',  /* pills, chips, the topic picker, ± buttons: outlines only — never a fill */
