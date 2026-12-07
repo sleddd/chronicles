@@ -266,3 +266,17 @@ describe('AiChat safety', () => {
     expect(screen.getAllByText(/In-App AI is paused until/).length).toBeGreaterThan(0);
   });
 });
+
+describe('AiChat orb', () => {
+  it('a rub across the orb makes it giggle and does not open the chat', () => {
+    // jsdom has no PointerEvent: a mouse event carries the pointer's position the same way
+    if (!('PointerEvent' in window)) (window as any).PointerEvent = class extends MouseEvent {};
+    render(<MemoryRouter><AiChat /></MemoryRouter>);
+    const orb = screen.getByLabelText('Open In-App AI');
+    fireEvent.pointerDown(orb, { clientX: 0, clientY: 0, pointerId: 1 });
+    for (const x of [10, 0, 10, 0]) fireEvent.pointerMove(orb, { clientX: x, clientY: 0, pointerId: 1 });
+    fireEvent.pointerUp(orb, { pointerId: 1 });
+    fireEvent.click(orb);
+    expect(screen.getByLabelText('Open In-App AI')).toHaveAttribute('aria-expanded', 'false');
+  });
+});

@@ -1,8 +1,8 @@
 import { useEndSession } from '../../hooks/useSignOut.js';
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import styled, { keyframes } from 'styled-components';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { MaterialIcon } from '../atoms/MaterialIcon.js';
+import { ChatOrb, expressionFromCue, type OrbExpression } from '../atoms/ChatOrb.js';
 import { Icon } from '../atoms/core/Icon.jsx';
 import { PillButton } from '../atoms/PillButton.js';
 import { useEncryption } from '../../contexts/EncryptionContext.js';
@@ -29,10 +29,12 @@ import { CrisisCard, SupportNotice } from '../molecules/CrisisCard.js';
 
 /* ── Styles (floating overlay: the one place a shadow is allowed) ── */
 
-/* High enough to clear the bottom Save bars (journal editor, forms). The
-   panel opens just above the bubble (bubble + 52px + 12px gap). */
+/* In the bottom-right corner. The panel opens just above the bubble
+   (bubble + 52px + 12px gap). In the journal it sits higher, clear of the editor's Save entry
+   at the foot (and still under the floating timer, at 184px / 168px) */
 const POS = {
-  default: { bubble: '112px', bubblePhone: '96px', panel: '176px', panelPhone: '160px' },
+  default: { bubble: '24px', bubblePhone: '16px', panel: '88px', panelPhone: '80px' },
+  journal: { bubble: '104px', bubblePhone: '96px', panel: '168px', panelPhone: '160px' },
 };
 type Pos = typeof POS.default;
 
@@ -43,17 +45,20 @@ const Bubble = styled.button<{ $pos: Pos }>`
   z-index: 900;
   width: 52px;
   height: 52px;
+  padding: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--on-accent, #fff);
-  background: var(--color-accent);
+  /* The orb draws its own body, glow and shadow */
+  background: none;
   border: none;
   border-radius: var(--r-full, 999px);
-  box-shadow: var(--shadow-lg, 0 8px 24px rgba(0,0,0,0.25));
+  /* A rub across it is the orb's, not a scroll of the page */
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
   cursor: pointer;
-  transition: transform 150ms ease-out, background 150ms;
-  &:hover { background: var(--color-accent-hover, var(--color-accent)); transform: translateY(-1px); }
+  transition: transform 150ms ease-out;
+  &:hover { transform: translateY(-1px); }
   &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
   @media (max-width: 640px) { right: 16px; bottom: ${({ $pos }) => $pos.bubblePhone}; }
   @media (prefers-reduced-motion: reduce) { transition: none; &:hover { transform: none; } }
@@ -384,7 +389,7 @@ export function AiChat() {
   const openInJournal = useOpenInJournal();
   const navigate = useNavigate();
   const location = useLocation();
-  const pos = POS.default;
+  const pos = location.pathname.startsWith('/journal') ? POS.journal : POS.default;
 
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -395,6 +400,11 @@ export function AiChat() {
   // The medical note shows once a session (memory only; Clear starts again)
   const medicalNotedRef = useRef(false);
   const bubbleRef = useRef<HTMLButtonElement>(null);
+  // The orb: a face from the latest reply's cue (*smiles*), and a giggle when it's rubbed
+  const [orbFace, setOrbFace] = useState<{ kind: OrbExpression; at: number } | null>(null);
+  const [giggledAt, setGiggledAt] = useState(-Infinity);
+  const rubRef = useRef<{ x: number; y: number; travel: number } | null>(null);
+  const rubbedAtRef = useRef(-Infinity);
   // Safety (memory only, kept through Clear, gone with the session): once a
   // risk sign appears the AI answers under the safe conversation rules; an
   // urgent sign pins the crisis card at the top for the rest of the session
@@ -456,6 +466,27 @@ export function AiChat() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
+
+  // A new reply with a cue in asterisks: the orb makes that face
+  const lastReplyId = useRef<number | null>(null);
+  useEffect(() => {
+    const reply = [...messages].reverse().find(m => m.role === 'assistant');
+    if (!reply || reply.id === lastReplyId.current) return;
+    lastReplyId.current = reply.id;
+    const kind = expressionFromCue(reply.text);
+    if (kind) setOrbFace({ kind, at: performance.now() });
+  }, [messages]);
+
+  /** A drag back and forth across the orb: it giggles (again as each giggle winds down). */
+  const onOrbPointerMove = (e: PointerEvent) => {
+    const rub = rubRef.current;
+    if (!rub) return;
+    rub.travel += Math.hypot(e.clientX - rub.x, e.clientY - rub.y);
+    rub.x = e.clientX; rub.y = e.clientY;
+    const now = performance.now();
+    if (rub.travel > 10) rubbedAtRef.current = now;
+    if (rub.travel > 18 && now - giggledAt > 1050) { setGiggledAt(now); rub.travel = 0; }
+  };
 
   const push = (...msgs: Omit<ChatMessage, 'id'>[]) => {
     const withIds = msgs.map(m => ({ ...m, id: nextId++ }));
@@ -830,13 +861,16 @@ export function AiChat() {
         ref={bubbleRef}
         $pos={pos}
         type="button"
-        onClick={() => setOpen(o => !o)}
+        // A rub that lifts off is not a click
+        onClick={() => { if (performance.now() - rubbedAtRef.current > 350) setOpen(o => !o); }}
+        onPointerDown={e => { rubRef.current = { x: e.clientX, y: e.clientY, travel: 0 }; e.currentTarget.setPointerCapture?.(e.pointerId); }}
+        onPointerMove={onOrbPointerMove}
+        onPointerUp={() => { rubRef.current = null; }}
+        onPointerCancel={() => { rubRef.current = null; }}
         aria-label={open ? 'Close In-App AI' : 'Open In-App AI'}
         aria-expanded={open}
       >
-        {open
-          ? <Icon name="x" size={22} strokeWidth={2} aria-hidden="true" />
-          : <MaterialIcon $size={26} aria-hidden="true">forum</MaterialIcon>}
+        <ChatOrb mode={busy ? 'thinking' : open ? 'listening' : 'idle'} size={44} expression={orbFace} giggledAt={giggledAt} />
       </Bubble>
     </>
   );
