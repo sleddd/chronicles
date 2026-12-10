@@ -71,8 +71,11 @@ export function assistantAllowedForEmail(email: string, env = process.env.ASSIST
     rather than holding one of its own. Both copies of the "Don't share with
     AI" choices: the app holds the key, so like a browser it believes the
     sealed one and lets the readable one only add to what is hidden — the
-    server's own copy alone must never be able to share more with it. */
-export const ASSISTANT_SETTING_KEYS = new Set(['displayName', 'timezone', 'habitLog', 'goalCategories', 'taskTypes', 'aiConfig', 'dashboardConfig', AI_PRIVACY_KEY, AI_PRIVACY_SEALED_KEY]);
+    server's own copy alone must never be able to share more with it.
+    `wallpaper` (Settings → Theme → Background) lets the app show the same
+    background on its home screen, and `wallpaperCopy` (a small sealed copy of
+    their own background photo) lets it show that one without the storage keys. */
+export const ASSISTANT_SETTING_KEYS = new Set(['displayName', 'timezone', 'habitLog', 'goalCategories', 'taskTypes', 'aiConfig', 'dashboardConfig', 'wallpaper', 'wallpaperCopy', AI_PRIVACY_KEY, AI_PRIVACY_SEALED_KEY]);
 /** Settings that go with a feature the account can keep from AI: left out while it is. */
 const SETTING_FEATURE: Record<string, AiFeatureKey> = { habitLog: 'habits', goalCategories: 'vision' };
 

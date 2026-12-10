@@ -250,6 +250,8 @@ describe('assistantMayReadSetting', () => {
   const on: AiPrivacy = { appEnabled: true, hiddenTopicIds: [], hiddenFeatures: [] };
   it('only the few settings the app needs', () => {
     expect(assistantMayReadSetting('displayName', on)).toBe(true);
+    expect(assistantMayReadSetting('wallpaper', on)).toBe(true);
+    expect(assistantMayReadSetting('wallpaperCopy', on)).toBe(true);
     expect(assistantMayReadSetting('themeMode', on)).toBe(false);
     // Both copies of the "Don't share with AI" choices: the app believes the sealed one, like a browser
     expect(assistantMayReadSetting('aiPrivacySealed', on)).toBe(true);
