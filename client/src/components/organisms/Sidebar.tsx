@@ -183,16 +183,15 @@ const Label = styled.span`
   color: inherit;
 `;
 
-/* "CHRONICLES" beside the logo when expanded — pulled in close to the mark
-   (so it sits off the rail's edge), not on the names' line */
+/* "Chronicles" beside the logo when expanded, in the logo's thin Work Sans —
+   pulled in close to the mark (so it sits off the rail's edge), not on the names' line */
 const Wordmark = styled.span`
   margin-left: -20px;
   padding-right: 16px;
   font-family: var(--font-display);
-  font-size: 14px;
-  font-weight: 300;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
+  font-size: 20px;
+  font-weight: 200;
+  letter-spacing: 0.01em;
   color: var(--text-primary);
   white-space: nowrap;
 `;
@@ -205,7 +204,7 @@ const RowWrap = styled.div`
   /* Open: the section's row a shade darker than the rail — in light its views a step darker again,
      in dark the other way round (the row darker, the views lifted lighter) */
   transition: background 240ms ease;
-  /* Open: the section's row in the logo cell's colour (the CHRONICLES cell at the top) */
+  /* Open: the section's row in the logo cell's colour (the logo cell at the top) */
   [data-open] > & { background: var(--bg-rail-logo); }
   /* Room for the chevron at the end of the name */
   & > button:first-child > span:last-child { padding-right: 44px; }

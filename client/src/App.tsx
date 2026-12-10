@@ -32,8 +32,9 @@ import { RECIPE_COLUMNS, recipeNote } from './components/organisms/kitchenTables
 import { autoThemeFor, PAGE_COLOR } from './utils/autoTheme.js';
 import { DEFAULT_ACCENT_COLOR, accentFor } from './styles/accent.js';
 import { useEncryptedSetting } from './hooks/useEncryptedSetting.js';
-import { resolveWallpaper, customWallpaperFrom, type WallpaperSetting } from './utils/wallpapers.js';
-import { pinImageKeys } from './services/imageStorage.js';
+import { resolveWallpaper, customWallpaperFrom, CUSTOM_WALLPAPER, type WallpaperSetting } from './utils/wallpapers.js';
+import { pinImageKeys, getImageObjectUrl } from './services/imageStorage.js';
+import { WALLPAPER_COPY_KEY, makeWallpaperCopy, copyIsOf, type WallpaperCopy } from './utils/wallpaperCopy.js';
 import { storedImageKeys } from './utils/storedImage.js';
 import { areaImageKeys, parseGoalCategories, EMPTY_GOAL_CATEGORIES, type GoalCategoryConfig } from './utils/goalCategories.js';
 import { useTimeStore } from './stores/timeStore.js';
@@ -472,6 +473,23 @@ function mix(hex: string, target: number, amt: number): string {
   return `rgb(${m(r)},${m(g)},${m(b)})`;
 }
 
+/* The accent made vivid and light (the logo ring's bright end in dark theme): its own hue,
+   saturation raised (a grey accent stays grey) and lightness set high — mixing with white
+   washed it toward mint. */
+function vivid(hex: string): string {
+  const [r, g, b] = hexToRgbParts(hex).map(c => c / 255);
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  const d = max - min;
+  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  let h = 0;
+  if (d) h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  const S = Math.min(0.9, s * 1.65), L = 0.72;
+  const C = (1 - Math.abs(2 * L - 1)) * S, X = C * (1 - Math.abs((h % 2 + 2) % 2 - 1)), m = L - C / 2;
+  const [R, G, B] = h < 1 ? [C, X, 0] : h < 2 ? [X, C, 0] : h < 3 ? [0, C, X] : h < 4 ? [0, X, C] : h < 5 ? [X, 0, C] : [C, 0, X];
+  return `rgb(${[R, G, B].map(v => Math.round((v + m) * 255)).join(',')})`;
+}
+
 /** The text on an accent fill: whichever of white and near-black reads better on it — white on
     the deep light-theme shades, near-black on the lighter dark-theme ones. */
 function onAccentFor(fill: string): string {
@@ -600,6 +618,31 @@ function WallpaperSync() {
     // The person's own background may be an entry's photo: deleting that entry leaves it in the bucket
     pinImageKeys('wallpaper', storedImageKeys(custom));
   }, [loaded, saved, setWallpaper, setCustomWallpaper]);
+  // The Smith app's copy of their own background photo: made while it is the background,
+  // cleared once it isn't (see utils/wallpaperCopy.ts)
+  const { decryptBytes } = useEncryption();
+  const [copy, saveCopy, copyLoaded] = useEncryptedSetting<WallpaperCopy | null>(WALLPAPER_COPY_KEY, null);
+  const copying = useRef<string | null>(null);
+  useEffect(() => {
+    if (!loaded || !copyLoaded) return;
+    const custom = customWallpaperFrom(saved);
+    const ownPhotoShown = !!custom && resolveWallpaper(saved) === CUSTOM_WALLPAPER;
+    if (!ownPhotoShown) {
+      if (copy) saveCopy(null).catch(err => console.error('Clearing the background copy failed:', err instanceof Error ? err.message : err));
+      return;
+    }
+    if (copyIsOf(copy, custom.key) || copying.current === custom.key) return;
+    copying.current = custom.key;
+    (async () => {
+      const url = await getImageObjectUrl(custom.key, custom.iv, custom.mimeType, decryptBytes);
+      const jpeg = await makeWallpaperCopy(url);
+      if (jpeg) await saveCopy({ source: custom.key, jpeg });
+    })().catch(err => {
+      // Photos not set up on this device, or offline: another device or visit makes it
+      console.error('Making the background copy failed:', err instanceof Error ? err.message : err);
+      copying.current = null;
+    });
+  }, [loaded, saved, copyLoaded, copy, saveCopy, decryptBytes]);
   // The same for the Vision areas' own photos
   const [areas, , areasLoaded] = useEncryptedSetting<GoalCategoryConfig>('goalCategories', EMPTY_GOAL_CATEGORIES);
   useEffect(() => {
@@ -730,11 +773,11 @@ export function App() {
     /* DS accent scale (--accent-100..800) derived from the chosen hex */
     Object.entries(deriveAccentScale(color)).forEach(([k, v]) => root.style.setProperty(k, v));
 
-    /* Logo mark (BrandMark) gradient, top → bottom: mostly the accent itself.
-       Dark: a light accent tint at the very top → the accent (most of the C) → a
-       slightly deeper shade at the bottom. Light: deep
-       accent into the accent, with ink hands — pale tints would vanish on a light nav. */
-    root.style.setProperty('--logo-top', isDark ? mix(color, 255, 0.6) : mix(color, 0, 0.55));
+    /* Logo ring (BrandMark) gradient, from its thick lower-left end to where it thins.
+       Dark: the accent made vivid and light (the new logo's bright aqua for Classic teal)
+       → the accent → a deeper shade, fading. Light: deep accent into the accent — pale
+       tints would vanish on a light nav. */
+    root.style.setProperty('--logo-top', isDark ? vivid(color) : mix(color, 0, 0.55));
     root.style.setProperty('--logo-mid', isDark ? color : mix(color, 0, 0.35));
     root.style.setProperty('--logo-low', isDark ? color : mix(color, 0, 0.15));
     root.style.setProperty('--logo-end', isDark ? mix(color, 0, 0.15) : color);

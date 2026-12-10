@@ -35,7 +35,7 @@ const Header = styled.header`
   gap: 10px;
   height: 64px;
   a { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: var(--text-primary); }
-  span { font-family: var(--font-label); font-size: 13px; font-weight: 600; letter-spacing: 0.14em; }
+  span { font-family: var(--font-display); font-size: 22px; font-weight: 200; letter-spacing: 0.01em; }
   /* The way back into the app (signed in), at the row's end */
   & > [data-aside] { margin-left: auto; }
 `;
@@ -64,7 +64,7 @@ export function PublicTemplate({ children, headerAside }: { children: ReactNode;
         <Header>
           <Link to="/" aria-label="Chronicles">
             <BrandMark size={26} gradientId="public-page-mark" />
-            <span>CHRONICLES</span>
+            <span>Chronicles</span>
           </Link>
           {headerAside && <div data-aside="">{headerAside}</div>}
         </Header>

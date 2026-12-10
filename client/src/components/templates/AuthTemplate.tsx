@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { BrandMark } from '../atoms/BrandMark.js';
 
 /* The sign-in screens' frame: one card on the page colour. Narrow (sign in,
-   recovery, the passkey and recovery-key steps): the mark and the CHRONICLES
+   recovery, the passkey and recovery-key steps): the mark and the Chronicles
    wordmark centred over a thin title, the form, the footer line, then the
    policy links under a hairline. Wide (create account): the mark and wordmark
    at the left of a header row with the title across from it, a hairline under
@@ -40,14 +40,12 @@ const LogoMark = styled.div`
   padding-bottom: 24px;
 `;
 
+/* "Chronicles" under (or beside) the ring, in the logo's thin Work Sans */
 const LogoText = styled.div`
   font-family: var(--font-display);
-  font-size: 16px;
-  font-weight: 300;
-  letter-spacing: 0.32em;
-  /* The tracking adds room after the last letter; this keeps the word centred */
-  margin-right: -0.32em;
-  text-transform: uppercase;
+  font-size: 26px;
+  font-weight: 200;
+  letter-spacing: 0.01em;
   color: var(--text-primary);
 `;
 
@@ -72,7 +70,7 @@ const WideHead = styled.div`
   margin-bottom: 28px;
   border-bottom: 1px solid var(--border-subtle);
   & > div { display: flex; align-items: center; gap: 22px; }
-  & ${LogoText} { font-size: 16px; margin-right: 0; }
+  & ${LogoText} { font-size: 22px; }
   h1 { margin: 0; font-family: var(--font-display); font-size: 30px; font-weight: 300; color: var(--text-primary); }
   @media (max-width: 560px) { h1 { font-size: 26px; } }
 `;

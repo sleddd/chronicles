@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import styled, { css } from 'styled-components';
 import { Link } from 'react-router-dom';
 import { PillButton } from '../atoms/PillButton.js';
-import { BOOK_5 } from '../atoms/BrandMark.js';
+import { RING_PATH } from '../atoms/BrandMark.js';
 import { BETA_DETAILS } from '@shared/legal/index.js';
 import { LIGHT_TOKENS } from '../../styles/lightTokens.js';
 
@@ -181,16 +181,16 @@ const HeaderRow = styled(Container)`
    in thin Work Sans — no tile; the tile is the app icon, for the home screen only */
 function DuskMark({ id }: { id: string }) {
   return (
-    <svg viewBox="0 -960 960 960" aria-hidden="true">
+    <svg viewBox="0 0 100 100" aria-hidden="true">
       <defs>
-        <linearGradient id={id} gradientUnits="userSpaceOnUse" x1="480" y1="-928" x2="480" y2="-80">
-          {/* Pale teal (pale taupe #efe8e1 → #d2c4b7 → #a89482 for a while) */}
-          <stop offset="0" stopColor="#e1f3f2" />
-          <stop offset="0.5" stopColor="#a6dedb" />
-          <stop offset="1" stopColor="#5cb6b2" />
+        <linearGradient id={id} gradientUnits="userSpaceOnUse" x1="12" y1="88" x2="88" y2="12">
+          {/* Bright aqua (the logo's own colour): bright at the ring's thick end, fading where it thins */}
+          <stop offset="0" stopColor="#a8f8f4" />
+          <stop offset="0.55" stopColor="#7eefe8" />
+          <stop offset="1" stopColor="#4cc8c0" stopOpacity="0.45" />
         </linearGradient>
       </defs>
-      <path d={BOOK_5} fill={`url(#${id})`} />
+      <path d={RING_PATH} fill={`url(#${id})`} fillRule="evenodd" />
     </svg>
   );
 }
