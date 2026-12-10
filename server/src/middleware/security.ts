@@ -9,6 +9,8 @@ const CONNECT_SRC = [
   "'self'",
   'https://api.open-meteo.com',
   'https://geocoding-api.open-meteo.com',
+  // Past weather for Health → Reports (utils/weatherHistory.ts): coordinates and dates only
+  'https://archive-api.open-meteo.com',
   // Google Calendar's API only (client/src/services/calendarSync.ts): a path,
   // so the rest of www.googleapis.com — Cloud Storage uploads among it — isn't
   // a way out for an injected script. The OAuth code exchange runs on the server

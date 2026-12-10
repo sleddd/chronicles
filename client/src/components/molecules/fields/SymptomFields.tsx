@@ -1,10 +1,11 @@
 import { useId, useState, type KeyboardEvent } from 'react';
 import { Icon } from '../../atoms/core/Icon.jsx';
 import { PillPick } from './TaskCardFields.js';
+import { Toggle } from '../../atoms/Toggle.js';
 import styled from 'styled-components';
 import type { SymptomFieldValues } from '../../../types/fields.js';
 import {
-  FormWrap, Section, SectionHead, SectionLabel, DateTimeBox, DateTimeField, Unit, BoxText, TitleInput, Chips, TextAction,
+  FormWrap, Section, SectionHead, SectionLabel, DateTimeBox, DateTimeField, Unit, BoxText, BoxInput, TitleInput, Chips, TextAction,
   RemoveChip, AddChipBox,
 } from './formKit.js';
 import { hasSymptom, toggleSymptom } from '../../../utils/symptomChips.js';
@@ -86,6 +87,18 @@ const Ticks = styled.div`
   span { width: 8px; text-align: center; }
 `;
 
+/* The Flare row: a note on the left, the switch on the right */
+const FlareLine = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 44px;
+  font-family: var(--font-sans);
+  font-size: 15px;
+  color: var(--text-muted);
+`;
+
 const ADD = '__add_symptom__';
 const EDIT = '__edit_symptoms__';
 
@@ -156,6 +169,9 @@ interface SymptomFieldsProps {
 export function SymptomFields({ values, onChange, chips = [], onAddChip, onRemoveChip }: SymptomFieldsProps) {
   const set = (patch: Partial<SymptomFieldValues>) => onChange({ ...values, ...patch });
   const notesId = useId();
+  const impactId = useId();
+  const recoveryId = useId();
+  const helpedId = useId();
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState('');
@@ -233,6 +249,35 @@ export function SymptomFields({ values, onChange, chips = [], onAddChip, onRemov
       </Section>
 
       <SeveritySection value={values.severity} onChange={n => set({ severity: n })} />
+
+      {/* What it stopped you doing: the report to take to a doctor lists these */}
+      <Section>
+        <SectionHead><SectionLabel as="label" htmlFor={impactId}>Impact</SectionLabel></SectionHead>
+        <BoxInput id={impactId} value={values.impact ?? ''} placeholder="What did it stop you doing?"
+          onChange={e => set({ impact: e.target.value })} />
+      </Section>
+
+      <Section aria-label="Flare">
+        <SectionHead><SectionLabel>Flare</SectionLabel></SectionHead>
+        <FlareLine>
+          <span>{values.flare ? 'Part of a flare' : 'Not part of a flare'}</span>
+          <Toggle checked={!!values.flare} aria-label="Part of a flare" onChange={v => set({ flare: v })} />
+        </FlareLine>
+      </Section>
+      {values.flare && (
+        <>
+          <Section>
+            <SectionHead><SectionLabel as="label" htmlFor={recoveryId}>Recovery</SectionLabel></SectionHead>
+            <BoxInput id={recoveryId} value={values.flareRecovery ?? ''} placeholder="How long did recovery take? e.g. 3 days"
+              onChange={e => set({ flareRecovery: e.target.value })} />
+          </Section>
+          <Section>
+            <SectionHead><SectionLabel as="label" htmlFor={helpedId}>What helped</SectionLabel></SectionHead>
+            <BoxText id={helpedId} value={values.flareHelped ?? ''} placeholder="Rest, heat, a medication…"
+              onChange={e => set({ flareHelped: e.target.value })} />
+          </Section>
+        </>
+      )}
 
 
       <Section>

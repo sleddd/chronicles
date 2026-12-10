@@ -65,9 +65,21 @@ describe('HealthReport', () => {
     fireEvent.click(within(group).getByRole('button', { name: 'Headache' }));
     fireEvent.click(screen.getByRole('button', { name: 'Daily Questions' }));
     expect(screen.getByText('Days with headache')).toBeInTheDocument();
-    expect(screen.getByText(/These are links, not causes/)).toBeInTheDocument();
+    expect(screen.getByText(/Averages only count days you logged/)).toBeInTheDocument();
     fireEvent.click(within(group).getByRole('button', { name: '× Clear' }));
     expect(screen.queryByText('Days with headache')).not.toBeInTheDocument();
+  });
+
+  it('says how much was logged, and shows the counts and days behind a finding', () => {
+    const onOpenDay = vi.fn();
+    renderReport({ onOpenDay });
+    expect(screen.getByText(/aren’t counted as symptom-free/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Daily Questions' }));
+    const show = screen.getAllByRole('button', { name: 'Show days' })[0];
+    fireEvent.click(show);
+    const day = screen.getAllByRole('button', { name: /Open the journal on this day/ })[0];
+    fireEvent.click(day);
+    expect(onOpenDay).toHaveBeenCalledWith(expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/));
   });
 
   it('lists a possible trigger and saves a verdict', () => {

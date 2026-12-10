@@ -14,6 +14,8 @@ const PAGES: [string, string][] = [
   ['/health/med-history', 'Med history'],
   ['/health/allergies', 'Allergies'],
   ['/health/reports', 'Health reports'],
+  ['/health/reporting', 'Health reports'],
+  ['/health/doctor-report', 'Report for your doctor'],
   ['/health', 'Health'],
   ['/goals/overview', 'Vision'],
   ['/goals/milestones', 'Milestones'],

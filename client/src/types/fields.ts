@@ -202,6 +202,14 @@ export interface SymptomFieldValues {
   occurredTime: string;
   duration: string;
   notes: string;
+  /** What it stopped you doing ("Left work early") */
+  impact?: string;
+  /** Part of a flare */
+  flare?: boolean;
+  /** How long recovery took ("3 days") — only with `flare` */
+  flareRecovery?: string;
+  /** What helped — only with `flare` */
+  flareHelped?: string;
 }
 
 export interface ExerciseFieldValues {

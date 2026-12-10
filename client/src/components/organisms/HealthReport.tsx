@@ -5,13 +5,15 @@ import { TrendChart, ChartLegend, type TrendSeries } from '../molecules/charts/T
 import { StatTile } from '../molecules/StatTile.js';
 import { FilterTabs } from '../molecules/FilterTabs.js';
 import { Icon } from '../atoms/core/Icon.jsx';
+import { MaterialIcon } from '../atoms/MaterialIcon.js';
 import { JoinedGroup, JoinedBtn } from '../molecules/fields/formKit.js';
 import { MOOD_WORDS, QUALITY_WORDS, STRESS_WORDS } from '../../utils/dailyInventory.js';
 import { TRIGGER_KIND_LABEL, triggerKey, type TriggerEvent, type TriggerReviews, type TriggerReview, type TriggerVerdict } from '../../utils/foodSymptoms.js';
 import {
   addDays, dayList, shortDay, lc, questionRows, habitRows, type ReportHabit, metricTiles, metricSeries, rankedSymptoms, dayTriggers, exerciseReport,
-  symptomGlance, loggedDays,
+  symptomGlance, loggedDays, coverage, delayedEffects, inventoryFactors, reportOutcomes,
   type ReportScope, type CompareTarget, type MetricKey, type DayTrigger, type GlanceCell, type Tone,
+  type Evidence, type DelayFactor, type DelayOutcome,
 } from '../../utils/healthReport.js';
 
 /* Health → Reports: the daily inventory report. Mood, sleep, social time,
@@ -468,6 +470,153 @@ function PastRow({ r, onReviewTrigger }: { r: TriggerReview; onReviewTrigger?: (
   );
 }
 
+/* ── How much was logged ── */
+
+const CoverageRow = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 20px;
+  margin-top: 20px;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  color: var(--text-muted);
+  b { font-weight: 500; color: var(--text-secondary); }
+`;
+
+const DoctorLink = styled.button`
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: none;
+  background: none;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  color: var(--color-accent-link);
+  cursor: pointer;
+  &:hover { text-decoration: underline; }
+  &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
+`;
+
+/* ── The counts behind a finding ── */
+
+const EvidenceWrap = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-muted);
+`;
+
+const EvidenceCounts = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 14px;
+  b { font-weight: 500; color: var(--text-secondary); }
+`;
+
+const EvidenceToggle = styled.button`
+  padding: 0;
+  border: none;
+  background: none;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  color: var(--color-accent-link);
+  cursor: pointer;
+  &:hover { text-decoration: underline; }
+  &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
+`;
+
+const DayGroup = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  & > span { font-size: 12px; color: var(--text-muted); }
+`;
+
+const DayChips = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+`;
+
+/* A day: an outline chip, the accent dot when it counted as a hit; opens the journal on that day */
+const DayChip = styled.button<{ $hit: boolean }>`
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border-pill, var(--border-card));
+  border-radius: 999px;
+  background: transparent;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  &::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: ${({ $hit }) => ($hit ? 'var(--color-accent)' : 'var(--border-default)')};
+  }
+  &:hover:enabled { color: var(--text-primary); border-color: var(--color-accent-line); }
+  &:disabled { cursor: default; }
+  &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+`;
+
+/** Both sides' counts, and — opened — every day each side counted, each opening the journal on that day */
+function EvidenceLine({ evidence, hitLabel, onOpenDay }: { evidence: Evidence; hitLabel?: string; onOpenDay?: (day: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const sides = [evidence.a, evidence.b];
+  return (
+    <EvidenceWrap>
+      <EvidenceCounts>
+        {sides.map(s => <span key={s.label}>{s.label}: <b>{s.summary}</b></span>)}
+        <EvidenceToggle type="button" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+          {open ? 'Hide days' : 'Show days'}
+        </EvidenceToggle>
+      </EvidenceCounts>
+      {open && sides.map(s => {
+        const hits = new Set(s.hits ?? []);
+        return (
+          <DayGroup key={s.label}>
+            <span>{s.label}{s.hits && hitLabel ? ` · a dot marks ${hitLabel}` : ''}</span>
+            <DayChips>
+              {s.days.map(d => (
+                <DayChip key={d} type="button" $hit={hits.has(d)} disabled={!onOpenDay} onClick={() => onOpenDay?.(d)}
+                  aria-label={`${shortDay(d)}${hits.has(d) && hitLabel ? `, ${hitLabel}` : ''}${onOpenDay ? '. Open the journal on this day' : ''}`}>
+                  {shortDay(d)}
+                </DayChip>
+              ))}
+            </DayChips>
+          </DayGroup>
+        );
+      })}
+    </EvidenceWrap>
+  );
+}
+
+const DELAY_WINDOWS = [
+  { value: '1', label: 'Next day' },
+  { value: '2', label: 'Within 2 days' },
+  { value: '3', label: 'Within 3 days' },
+] as const;
+type DelayWindow = typeof DELAY_WINDOWS[number]['value'];
+
+/** Weather in the report: off until turned on in this browser */
+export interface ReportWeather {
+  status: 'off' | 'loading' | 'ready' | 'error' | 'nocity';
+  onToggle: () => void;
+}
+
 /* ── Props ── */
 
 type TriggerRef = Pick<DayTrigger, 'kind' | 'trigger' | 'symptom'>;
@@ -487,19 +636,34 @@ interface HealthReportProps {
   triggerReviews?: TriggerReviews;
   /** Mark a trigger confirmed / not a trigger (null clears); omitted = no buttons */
   onReviewTrigger?: (t: TriggerRef, verdict: TriggerVerdict | null) => void;
+  /** Days with exercise, a busy day, a pressure drop… — checked for what follows them (short nights and stress come from the inventory) */
+  delayFactors?: DelayFactor[];
+  /** Outcomes beyond the symptoms and low-mood days (flares) */
+  delayOutcomes?: DelayOutcome[];
+  weather?: ReportWeather;
+  /** Opens the report to take to a doctor */
+  onDoctorReport?: () => void;
+  /** Opens the journal on a day (the days behind a finding); omitted = the days are just listed */
+  onOpenDay?: (day: string) => void;
 }
 
 /* ── Component ── */
 
 const NO_HABITS: ReportHabit[] = [];
+const NO_FACTORS: DelayFactor[] = [];
+const NO_OUTCOMES: DelayOutcome[] = [];
 
-export function HealthReport({ scope, rangeLabel, events, sessions, habits = NO_HABITS, triggerReviews, onReviewTrigger }: HealthReportProps) {
+export function HealthReport({
+  scope, rangeLabel, events, sessions, habits = NO_HABITS, triggerReviews, onReviewTrigger,
+  delayFactors = NO_FACTORS, delayOutcomes = NO_OUTCOMES, weather, onDoctorReport, onOpenDay,
+}: HealthReportProps) {
   // Opens comparing with mood, so "You feel better on days…" shows straight away (× Clear hides it)
   const [target, setTarget] = useState<CompareTarget | null>({ kind: 'mood' });
   const [chartKey, setChartKey] = useState<MetricKey>('mood');
   const [moreOpen, setMoreOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [win, setWin] = useState<WindowValue>('1');
+  const [delayWin, setDelayWin] = useState<DelayWindow>('2');
   const [exAll, setExAll] = useState(false);
   const [symAll, setSymAll] = useState(false);
   const [showDismissed, setShowDismissed] = useState(false);
@@ -523,6 +687,10 @@ export function HealthReport({ scope, rangeLabel, events, sessions, habits = NO_
   const exercise = useMemo(() => exerciseReport(scope, sessions), [scope, sessions]);
   // Symptoms at a glance always shows the last 30 days, whatever the range
   const glance = useMemo(() => symptomGlance({ ...scope, range: { from: addDays(scope.today, -29), to: scope.today } }), [scope]);
+  const covered = useMemo(() => coverage(scope), [scope]);
+  const delayed = useMemo(() => delayedEffects(
+    scope, [...delayFactors, ...inventoryFactors(scope)], [...reportOutcomes(scope), ...delayOutcomes], Number(delayWin),
+  ), [scope, delayFactors, delayOutcomes, delayWin]);
   const hasAnything = useMemo(() =>
     loggedDays(scope, scope.range.from, scope.range.to).length > 0, [scope]);
 
@@ -605,8 +773,22 @@ export function HealthReport({ scope, rangeLabel, events, sessions, habits = NO_
   const exMore = exAll ? exercise.moreOften : exercise.moreOften.slice(0, 4);
   const heatRows = symAll ? glance.rows : glance.rows.slice(0, 10);
 
+  const outcomeHit = target?.kind === 'symptom' ? lc(target.name) : undefined;
+
   return (
     <Report>
+      {/* How much of the range was logged: a missing day isn't a good day */}
+      <CoverageRow>
+        <span>
+          Logged <b>{covered.logged} of {covered.days}</b> {plural(covered.days, 'day', 'days')}. Days with nothing logged aren’t counted as symptom-free.
+        </span>
+        {onDoctorReport && (
+          <DoctorLink type="button" onClick={onDoctorReport}>
+            <MaterialIcon $size={18} aria-hidden="true">stethoscope</MaterialIcon>Report for your doctor
+          </DoctorLink>
+        )}
+      </CoverageRow>
+
       {/* Compare with: mood or a symptom */}
       <CompareRow ref={compareRef}>
         <span>Compare with</span>
@@ -679,7 +861,12 @@ export function HealthReport({ scope, rangeLabel, events, sessions, habits = NO_
                 <Cell data-label="7 days">{r.week}</Cell>
                 <Cell data-label={rangeLabel} $muted>{r.period}</Cell>
                 {comparing && (r.compare === null ? <WideCell $muted>—</WideCell>
-                  : r.compare.ready ? <CompareText>{r.compare.sentence}</CompareText>
+                  : r.compare.ready ? (
+                    <CompareText>
+                      {r.compare.sentence}
+                      {r.compare.evidence && <EvidenceLine evidence={r.compare.evidence} hitLabel={outcomeHit} onOpenDay={onOpenDay} />}
+                    </CompareText>
+                  )
                   : <NeedText>{r.compare.need}</NeedText>)}
               </Row>
             ))}
@@ -710,7 +897,12 @@ export function HealthReport({ scope, rangeLabel, events, sessions, habits = NO_
                   <Cell data-label="Days done">{h.days}</Cell>
                   <Cell data-label="Times" $muted>{h.times}</Cell>
                   {comparing && h.compare && (h.compare.ready
-                    ? <CompareText>{h.compare.sentence}</CompareText>
+                    ? (
+                      <CompareText>
+                        {h.compare.sentence}
+                        {h.compare.evidence && <EvidenceLine evidence={h.compare.evidence} hitLabel={outcomeHit} onOpenDay={onOpenDay} />}
+                      </CompareText>
+                    )
                     : <NeedText>{h.compare.need}</NeedText>)}
                 </Row>
               ))}
@@ -780,6 +972,40 @@ export function HealthReport({ scope, rangeLabel, events, sessions, habits = NO_
         {triggers.tooFew > 0 && (
           <Note>{triggers.tooFew} {plural(triggers.tooFew, 'thing was', 'things were')} logged on fewer than 3 days, too few to tell.</Note>
         )}
+      </Panel>
+
+      {/* Delayed effects: what tends to follow a day or more later */}
+      <SectionHeading>Delayed effects</SectionHeading>
+      <WindowRow>
+        <span>Looking at the</span>
+        <FilterTabs options={[...DELAY_WINDOWS]} active={delayWin} onChange={setDelayWin} />
+        {weather && (
+          <LinkBtn type="button" onClick={weather.onToggle} disabled={weather.status === 'loading'}>
+            {weather.status === 'off' || weather.status === 'nocity' ? 'Add weather'
+              : weather.status === 'loading' ? 'Getting weather…' : 'Remove weather'}
+          </LinkBtn>
+        )}
+      </WindowRow>
+      {weather?.status === 'nocity' && (
+        <Note>Add your city to the dashboard’s World clocks first. The first city is used for weather.</Note>
+      )}
+      {weather?.status === 'error' && <Note>The weather couldn’t be fetched. Try again later.</Note>}
+      <Panel aria-label="Delayed effects">
+        {delayed.length > 0 ? (
+          <Findings>
+            {delayed.map(d => (
+              <li key={d.key}>
+                {d.sentence}
+                <EvidenceLine evidence={d.evidence} hitLabel="it followed" onOpenDay={onOpenDay} />
+              </li>
+            ))}
+          </Findings>
+        ) : (
+          <Quiet>Nothing stands out yet. Something shows here once it has followed at least 3 times, and far more often than after other days.</Quiet>
+        )}
+        <Note>
+          Checks exercise, hard workouts, short nights, very stressed days and busy days (3 or more events, or 6 or more hours of tasks planned){weather?.status === 'ready' ? ', and days the air pressure dropped' : ''} against your symptoms, flares and low-mood days on the days after. The day itself isn’t counted. These are links, not causes.
+        </Note>
       </Panel>
 
       {/* Exercise */}

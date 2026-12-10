@@ -1,4 +1,5 @@
 import { useState, useMemo, useCallback, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { ContentTemplate } from '../components/templates/ContentTemplate.js';
 import { Spinner } from '../components/atoms/Spinner.js';
 import { HealthTabBar } from '../components/molecules/HealthTabBar.js';
@@ -12,7 +13,12 @@ import { useInitializeData } from '../hooks/useInitializeData.js';
 import { doses as dosesApi } from '../services/api.js';
 import { useEncryptedSetting } from '../hooks/useEncryptedSetting.js';
 import { setTriggerReview, triggerEvents, type TriggerReviews, type TriggerVerdict, type SymptomTrigger } from '../utils/foodSymptoms.js';
-import { addDays, shortDay, symptomDays, type ReportScope, type ReportHabit } from '../utils/healthReport.js';
+import { addDays, shortDay, symptomDays, type ReportScope, type ReportHabit, type DelayFactor, type DelayOutcome } from '../utils/healthReport.js';
+import { eventOccurrences } from '../utils/plannerEvents.js';
+import { plannedDay, hoursOf } from '../utils/planner.js';
+import { pressureHistory, pressureDropDays } from '../utils/weatherHistory.js';
+import type { Place } from '../utils/weather.js';
+import type { ReportWeather } from '../components/organisms/HealthReport.js';
 import { useHabits } from '../hooks/useHabits.js';
 import { useHabitStore } from '../stores/habitStore.js';
 import { firstLoggedDay } from '../utils/habits.js';
@@ -139,10 +145,23 @@ const createdDay = (e: { createdAt: Date | string }) => toDay(e.createdAt instan
 const toDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const fields = (e: { metadata?: unknown }) => (((e.metadata as Record<string, unknown> | undefined)?._customFields as Record<string, unknown>) ?? {});
 
+/* Weather in the report is off until turned on in this browser */
+const WEATHER_KEY = 'health-report-weather-v1';
+/** A busy day: this many events and meetings, or this many hours of tasks planned */
+const BUSY_EVENTS = 3;
+const BUSY_TASK_HOURS = 6;
+
 /* ── View ── */
 
 export function HealthReportingView() {
   const { isReady, isLoading } = useInitializeData();
+  const navigate = useNavigate();
+  // The dashboard's cities (the first is home), read only for the weather
+  const [dashConfig] = useEncryptedSetting<{ places?: Place[] }>('dashboardConfig', { places: [] });
+  const home = dashConfig.places?.[0];
+  const [weatherOn, setWeatherOn] = useState(() => { try { return localStorage.getItem(WEATHER_KEY) === '1'; } catch { return false; } });
+  const [pressureDrops, setPressureDrops] = useState<Set<string> | null>(null);
+  const [weatherError, setWeatherError] = useState(false);
   const entries = useEntriesStore(s => s.decryptedEntries);
   const allTopics = useEntriesStore(s => s.allTopics);
 
@@ -191,7 +210,7 @@ export function HealthReportingView() {
     const label = ((cf.symptomName as string) || stripHtml(e.content)).slice(0, 120);
     const names = splitSymptoms(label);
     const occurredAt = `${day}T${(cf.occurredTime as string) || '12:00'}:00`;
-    return (names.length ? names : [label]).map(name => ({ id: e.id, name, severity: Number(cf.severity) || 5, occurredAt }));
+    return (names.length ? names : [label]).map(name => ({ id: e.id, name, severity: Number(cf.severity) || 5, occurredAt, flare: cf.flare === true }));
   }), [entries, inTopic]);
 
   // Meals (a row synced from a ticked dose is already counted as that dose)
@@ -223,6 +242,65 @@ export function HealthReportingView() {
       performedAt: `${day}T${(cf.performedTime as string) || '12:00'}:00`,
     }];
   }), [entries, inTopic, inData]);
+
+  /* What the delayed-effects check looks after: exercise, hard workouts and busy
+     days (events and meetings, hours of tasks planned), and pressure drops once
+     weather is on. Short nights and stress come from the inventory */
+  const delayFactors: DelayFactor[] = useMemo(() => {
+    const exercised = new Set(exercises.map(x => x.performedAt.slice(0, 10)));
+    const hard = new Set(exercises.filter(x => x.intensity === 'high' || x.duration >= 45).map(x => x.performedAt.slice(0, 10)));
+    const events = new Map<string, number>();
+    for (const o of eventOccurrences(entries, allTopics, data.from, data.to)) {
+      if (o.start !== undefined) events.set(o.day, (events.get(o.day) ?? 0) + 1);
+    }
+    const taskHours = new Map<string, number>();
+    const taskTopic = topicIdMap['task'];
+    if (taskTopic) {
+      for (const e of entries) {
+        if ((e.metadata as Record<string, unknown>)?._taxonomyId !== taskTopic) continue;
+        const cf = fields(e);
+        const day = plannedDay(cf);
+        if (!day || !inData(day)) continue;
+        taskHours.set(day, (taskHours.get(day) ?? 0) + hoursOf(cf));
+      }
+    }
+    const busy = new Set<string>();
+    for (const [d, n] of events) if (n >= BUSY_EVENTS) busy.add(d);
+    for (const [d, h] of taskHours) if (h >= BUSY_TASK_HOURS) busy.add(d);
+    const out: DelayFactor[] = [
+      { key: 'exercise', name: 'a day you exercised', days: exercised },
+      { key: 'hard-workout', name: 'a hard workout', days: hard },
+      { key: 'busy', name: 'a busy day', days: busy },
+    ];
+    if (weatherOn && pressureDrops) out.push({ key: 'pressure', name: 'a drop in air pressure', days: pressureDrops });
+    return out;
+  }, [exercises, entries, allTopics, data, topicIdMap, inData, weatherOn, pressureDrops]);
+
+  // Flares (the symptom form's Flare switch) as something that can follow
+  const delayOutcomes: DelayOutcome[] = useMemo(() => {
+    const days = new Set(symptomList.filter(x => x.flare).map(x => x.occurredAt.slice(0, 10)));
+    return days.size >= 3 ? [{ key: 'flare', phrase: 'have a flare', days }] : [];
+  }, [symptomList]);
+
+  // Past air pressure for the home city, only while weather is on
+  useEffect(() => {
+    if (!weatherOn || !home) { setPressureDrops(null); return; }
+    let cancelled = false;
+    setWeatherError(false);
+    setPressureDrops(null);
+    pressureHistory(home, data.from, data.to, localToday())
+      .then(p => { if (!cancelled) setPressureDrops(pressureDropDays(p)); })
+      .catch(() => { if (!cancelled) setWeatherError(true); });
+    return () => { cancelled = true; };
+  }, [weatherOn, home, data]);
+
+  const weather: ReportWeather = useMemo(() => ({
+    status: !weatherOn ? 'off' : !home ? 'nocity' : weatherError ? 'error' : pressureDrops ? 'ready' : 'loading',
+    onToggle: () => setWeatherOn(on => {
+      try { if (on) localStorage.removeItem(WEATHER_KEY); else localStorage.setItem(WEATHER_KEY, '1'); } catch { /* storage unavailable */ }
+      return !on;
+    }),
+  }), [weatherOn, home, weatherError, pressureDrops]);
 
   // The daily inventory: the check-in, Meals and Exercise, scored per day
   const { inventory, startedOn } = useMemo(() => {
@@ -336,6 +414,11 @@ export function HealthReportingView() {
             habits={reportHabits}
             triggerReviews={triggerReviews}
             onReviewTrigger={reviewsLoaded ? reviewTrigger : undefined}
+            delayFactors={delayFactors}
+            delayOutcomes={delayOutcomes}
+            weather={weather}
+            onDoctorReport={() => navigate('/health/doctor-report')}
+            onOpenDay={day => navigate('/journal', { state: { newEntryDate: day, from: '/health/reporting' } })}
           />
         </Inner>
       </Page>

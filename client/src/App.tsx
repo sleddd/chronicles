@@ -86,6 +86,7 @@ const ExerciseScheduleView = lazy(() => import('./views/ExerciseScheduleView.js'
 const HealthDashboardView = lazy(() => import('./views/HealthDashboardView.js').then(m => ({ default: m.HealthDashboardView })));
 const MealsLogView = lazy(() => import('./views/MealsLogView.js').then(m => ({ default: m.MealsLogView })));
 const KitchenDashboardView = lazy(() => import('./views/KitchenDashboardView.js').then(m => ({ default: m.KitchenDashboardView })));
+const DoctorReportView = lazy(() => import('./views/DoctorReportView.js').then(m => ({ default: m.DoctorReportView })));
 const HealthReportingView = lazy(() => import('./views/HealthReportingView.js').then(m => ({ default: m.HealthReportingView })));
 const MenuView = lazy(() => import('./views/MenuView.js').then(m => ({ default: m.MenuView })));
 const ShoppingListsView = lazy(() => import('./views/ShoppingListsView.js').then(m => ({ default: m.ShoppingListsView })));
@@ -853,6 +854,7 @@ export function App() {
               <Route path="/health/exercise/training" element={<R><TrainingView /></R>} />
               <Route path="/health/allergies" element={<R><HealthView topicNames={['Allergy']} metaFields={[{ key: 'severity', label: 'Severity' }, { key: 'allergen', label: 'Allergen' }, { key: 'reaction', label: 'Reaction' }]} printable printTitle="Allergies" /></R>} />
               <Route path="/health/reporting" element={<R><HealthReportingView /></R>} />
+              <Route path="/health/doctor-report" element={<R><DoctorReportView /></R>} />
 
               {/* Media (the old Entertainment lists redirect here) */}
               <Route path="/media" element={<R><MediaView /></R>} />

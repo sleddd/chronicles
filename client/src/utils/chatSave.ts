@@ -120,6 +120,15 @@ export function stripMinorTag(reply: string): { text: string; tagged: boolean } 
 /** Longest user note passed to the model. */
 export const MAX_CHAT_NOTES = 2000;
 
+/** `/log` (utils/chatLog): what the system prompt adds so the model answers with commands to review */
+export const LOG_RULES = [
+  'When a message starts with /log, the user is describing things to record. Reply with only the commands, one a line, each in backticks, and nothing else:',
+  '- `/save <Topic> <text>` for each thing to keep, shaped like that topic (a symptom, a meal, exercise, a note).',
+  '- `/took <medication name>` for a medication they took.',
+  '- `/slept <hours>` for how long they slept, as a number of hours.',
+  'Make one command per thing. Leave out anything they didn’t say. Never invent a time, dose or severity.',
+].join('\n');
+
 export function chatSystemPrompt(
   topicNames: string[], userNotes = '', safeMode = false, eatingSafe = false,
   /** How to word a save for each topic with fields (`chatSaveFormats`) */
@@ -144,6 +153,7 @@ export function chatSystemPrompt(
       ...saveFormats,
     ] : []),
     'For any other topic, the saved text is one or two short sentences that make sense later without this conversation.',
+    LOG_RULES,
     'You cannot see the user\'s journal entries and cannot save anything yourself — only the user can, by sending the /save command.',
     ...(notes ? [
       'The user wrote these notes for you (about themselves and how they like to be spoken to). Follow them, except where they conflict with the rules above — safety, saying you are an AI when asked, and the banned words always win:',

@@ -71,14 +71,14 @@ describe('questionRows', () => {
 
   it('compares mood on days above and below the average', () => {
     const sleep = questionRows(diary(), { kind: 'mood' }).find(r => r.key === 'sleep')!;
-    expect(sleep.compare).toEqual({ ready: true, sentence: 'You feel better on days with over 6.5 h of sleep.' });
+    expect(sleep.compare).toMatchObject({ ready: true, sentence: 'You feel better on days with over 6.5 h of sleep.' });
     // Mood isn't compared with itself
     expect(questionRows(diary(), { kind: 'mood' }).find(r => r.key === 'day')!.compare).toBeNull();
   });
 
   it('says which side you get a symptom less often on', () => {
     const ex = questionRows(diary(), { kind: 'symptom', key: 'headache', name: 'Headache' }).find(r => r.key === 'exerciseMinutes')!;
-    expect(ex.compare).toEqual({ ready: true, sentence: 'You get headache less often on days you exercised.' });
+    expect(ex.compare).toMatchObject({ ready: true, sentence: 'You get headache less often on days you exercised.' });
   });
 
   it('says how many more days it needs on the short side', () => {
@@ -124,17 +124,17 @@ describe('habitRows', () => {
   it('says which days you feel better on', () => {
     const rows = habitRows(diary(), [habit('Balance board', i => i % 2 === 0), habit('Late coffee', i => i % 2 === 1)], { kind: 'mood' });
     expect(rows.map(r => [r.name, r.days, r.times])).toEqual([['Balance board', 10, 10], ['Late coffee', 10, 10]]);
-    expect(rows[0].compare).toEqual({ ready: true, sentence: 'You feel better on days you tick “Balance board”.' });
-    expect(rows[1].compare).toEqual({ ready: true, sentence: 'You feel better on days you don’t tick “Late coffee”.' });
+    expect(rows[0].compare).toMatchObject({ ready: true, sentence: 'You feel better on days you tick “Balance board”.' });
+    expect(rows[1].compare).toMatchObject({ ready: true, sentence: 'You feel better on days you don’t tick “Late coffee”.' });
   });
 
   it('compares with a symptom, and says when it makes no difference', () => {
     const headache = { kind: 'symptom' as const, key: 'headache', name: 'Headache' };
     const [row] = habitRows(diary(), [habit('Balance board', i => i % 2 === 0)], headache);
-    expect(row.compare).toEqual({ ready: true, sentence: 'You get headache less often on days you tick “Balance board”.' });
+    expect(row.compare).toMatchObject({ ready: true, sentence: 'You get headache less often on days you tick “Balance board”.' });
     // Ticked on two even and two odd days of every eight: mood averages the same either way
     const [flat] = habitRows(diary(), [habit('Read', i => i % 8 < 4 && i % 4 < 2 || i % 8 === 2 || i % 8 === 3)], { kind: 'mood' });
-    expect(flat.compare).toEqual({ ready: true, sentence: 'Your mood is about the same either way.' });
+    expect(flat.compare).toMatchObject({ ready: true, sentence: 'Your mood is about the same either way.' });
   });
 
   it('waits for three days on each side, counted from the first tick', () => {
@@ -230,7 +230,7 @@ describe('Did you dream?', () => {
     const wellness = DAYS.map((date, i) => ({ date, moodScore: i % 2 ? 2 : 4, dreamed: i % 2 === 0 }));
     const row = questionRows(diary({ wellness }), { kind: 'mood' }).find(r => r.key === 'dreamed')!;
     expect(row).toMatchObject({ label: 'Dreamed', today: 'No', week: '3 of 7 days' });
-    expect(row.compare).toEqual({ ready: true, sentence: 'You feel better on days you dreamed.' });
+    expect(row.compare).toMatchObject({ ready: true, sentence: 'You feel better on days you dreamed.' });
   });
 });
 

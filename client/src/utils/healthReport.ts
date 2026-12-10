@@ -106,6 +106,13 @@ export function loggedDays(scope: ReportScope, from: string, to: string): string
   return dayList(from, to).filter(d => (inv.get(d)?.score ?? null) !== null || (scope.symptoms.get(d)?.size ?? 0) > 0);
 }
 
+/** How much of the range was logged (never counting days after today) */
+export function coverage(scope: ReportScope): { logged: number; days: number } {
+  const to = scope.range.to < scope.today ? scope.range.to : scope.today;
+  if (to < scope.range.from) return { logged: 0, days: 0 };
+  return { logged: loggedDays(scope, scope.range.from, to).length, days: dayList(scope.range.from, to).length };
+}
+
 const hasSymptom = (scope: ReportScope, day: string, key: string) => (scope.symptoms.get(day)?.get(key)?.severity ?? 0) > 0;
 
 /** The symptoms logged in the range, most days first */
@@ -239,7 +246,32 @@ function formatMany(spec: QuestionSpec, vals: unknown[]): string {
   }
 }
 
-export type Comparison = { ready: true; sentence: string } | { ready: false; need: string };
+/** One side of a comparison: the days it counts and what happened on them */
+export interface EvidenceSide {
+  /** "With breakfast", "Without" */
+  label: string;
+  days: string[];
+  /** "2 of 9 days", "usually good over 8 days" */
+  summary: string;
+  /** The days that counted as a hit (had the symptom, or were followed by it) */
+  hits?: string[];
+}
+
+/** The counts behind a finding, so it can be checked: both sides and their days */
+export interface Evidence { a: EvidenceSide; b: EvidenceSide }
+
+export type Comparison = { ready: true; sentence: string; evidence?: Evidence } | { ready: false; need: string };
+
+/** A side's counts: how many of its days had the symptom, or the usual mood on them */
+function side(scope: ReportScope, label: string, days: string[], t: CompareTarget): EvidenceSide {
+  const g = group(scope, days, t);
+  const summary = !g ? '—' : t.kind === 'symptom' ? `${g.text} ${plural(days.length, 'day', 'days')}` : `usually ${g.text.toLowerCase()} over ${days.length} ${plural(days.length, 'day', 'days')}`;
+  const hits = t.kind === 'symptom' ? days.filter(d => (outcome(scope, d, t) ?? 0) > 0) : undefined;
+  return { label, days, summary, hits };
+}
+
+/** "on days you ate breakfast" → "Ate breakfast" style label for a side: the side's words, capitalised */
+const sideLabel = (text: string) => { const t = text.replace(/^days? /, ''); return t.charAt(0).toUpperCase() + t.slice(1); };
 
 export interface QuestionRow {
   key: InventoryKey;
@@ -279,15 +311,16 @@ function compareQuestion(scope: ReportScope, key: InventoryKey, spec: QuestionSp
   // Plain findings, not counts: which side you feel better on / get the symptom less often on
   const gh = group(scope, hi, t)!;
   const gl = group(scope, lo, t)!;
+  const evidence: Evidence = { a: side(scope, sideLabel(hiText), hi, t), b: side(scope, sideLabel(loText), lo, t) };
   if (t.kind === 'symptom') {
     const name = lc(outcomeName);
-    if (Math.abs(gh.score - gl.score) < 0.15) return { ready: true, sentence: `You get ${name} about as often either way.` };
-    return { ready: true, sentence: `You get ${name} less often on ${gh.score < gl.score ? hiText : loText}.` };
+    if (Math.abs(gh.score - gl.score) < 0.15) return { ready: true, sentence: `You get ${name} about as often either way.`, evidence };
+    return { ready: true, sentence: `You get ${name} less often on ${gh.score < gl.score ? hiText : loText}.`, evidence };
   }
   if (Math.abs(gh.score - gl.score) < 0.5 || gh.text === gl.text) {
-    return { ready: true, sentence: 'Your mood is about the same either way.' };
+    return { ready: true, sentence: 'Your mood is about the same either way.', evidence };
   }
-  return { ready: true, sentence: `You feel better on ${gh.score > gl.score ? hiText : loText}.` };
+  return { ready: true, sentence: `You feel better on ${gh.score > gl.score ? hiText : loText}.`, evidence };
 }
 
 /** One row per inventory question answered in the range or the last 7 days */
@@ -362,15 +395,16 @@ export function habitRows(scope: ReportScope, habits: ReportHabit[], target: Com
       } else {
         const gd = group(scope, did, target)!;
         const gs = group(scope, skipped, target)!;
+        const evidence: Evidence = { a: side(scope, 'Ticked', did, target), b: side(scope, 'Not ticked', skipped, target) };
         if (target.kind === 'symptom') {
           const symptom = lc(target.name);
           row.compare = Math.abs(gd.score - gs.score) < 0.15
-            ? { ready: true, sentence: `You get ${symptom} about as often either way.` }
-            : { ready: true, sentence: `You get ${symptom} less often on days you ${gd.score < gs.score ? 'tick' : 'don’t tick'} ${name}.` };
+            ? { ready: true, sentence: `You get ${symptom} about as often either way.`, evidence }
+            : { ready: true, sentence: `You get ${symptom} less often on days you ${gd.score < gs.score ? 'tick' : 'don’t tick'} ${name}.`, evidence };
         } else {
           row.compare = Math.abs(gd.score - gs.score) < 0.5 || gd.text === gs.text
-            ? { ready: true, sentence: 'Your mood is about the same either way.' }
-            : { ready: true, sentence: `You feel better on days you ${gd.score > gs.score ? 'tick' : 'don’t tick'} ${name}.` };
+            ? { ready: true, sentence: 'Your mood is about the same either way.', evidence }
+            : { ready: true, sentence: `You feel better on days you ${gd.score > gs.score ? 'tick' : 'don’t tick'} ${name}.`, evidence };
         }
       }
     }
@@ -805,4 +839,107 @@ export function symptomGlance(scope: ReportScope): SymptomGlance {
     });
   }
   return { rows, unit, first: days[0] ?? '', last: days[days.length - 1] ?? '', clusters };
+}
+
+
+/* ── Delayed effects ── */
+
+/** Something that happened on some days: exercise, a busy day, a pressure drop… */
+export interface DelayFactor {
+  key: string;
+  /** Read after "in the days after": "a busy day", "a short night (under 6 h)" */
+  name: string;
+  days: Set<string>;
+}
+
+/** What might follow: a symptom, a flare, a low-mood day */
+export interface DelayOutcome {
+  key: string;
+  /** "get headache", "have a flare", "have a low-mood day" */
+  phrase: string;
+  days: Set<string>;
+}
+
+export interface DelayedEffect {
+  key: string;
+  sentence: string;
+  evidence: Evidence;
+  p: number;
+}
+
+/** Short nights and very stressed days, read from the daily inventory */
+export function inventoryFactors(scope: ReportScope): DelayFactor[] {
+  const short = new Set<string>();
+  const stressed = new Set<string>();
+  for (const d of scope.inventory) {
+    const sleep = d.answers.sleep;
+    if (typeof sleep === 'number' && sleep > 0 && sleep < 6) short.add(d.date);
+    const stress = d.answers.stress;
+    if (typeof stress === 'number' && stress >= 4) stressed.add(d.date);
+  }
+  return [
+    { key: 'short-sleep', name: 'a short night (under 6 h)', days: short },
+    { key: 'stress', name: 'a very stressed day', days: stressed },
+  ];
+}
+
+/** Each symptom logged on 3+ days, and low-mood days (mood 1–2), as outcomes */
+export function reportOutcomes(scope: ReportScope): DelayOutcome[] {
+  const out: DelayOutcome[] = rankedSymptoms(scope).filter(s => s.days >= 3).map(s => {
+    const days = new Set<string>();
+    for (const [d, m] of scope.symptoms) if ((m.get(s.key)?.severity ?? 0) > 0) days.add(d);
+    return { key: `sym:${s.key}`, phrase: `get ${lc(s.name)}`, days };
+  });
+  const low = new Set(scope.inventory.filter(d => typeof d.answers.day === 'number' && (d.answers.day as number) <= 2).map(d => d.date));
+  if (low.size >= 3) out.push({ key: 'low-mood', phrase: 'have a low-mood day', days: low });
+  return out;
+}
+
+const DELAY_P = 0.02;
+const DELAY_GAP = 0.3;
+
+/**
+ * What tends to follow something a day or more later — a crash two days after
+ * a busy day. For each factor and outcome: of the logged days with the factor,
+ * how many had the outcome on one of the next `windowDays` days (the day
+ * itself doesn't count — the Daily Questions cover the same day), against the
+ * other logged days. Named only when it's clear: 3+ hits, 3+ days each side,
+ * at least 30 points apart and unlikely by chance (hypergeometric, p < 0.02).
+ * Only "more often": a gap after something is too weak to read as help.
+ */
+export function delayedEffects(scope: ReportScope, factors: DelayFactor[], outcomes: DelayOutcome[], windowDays: number): DelayedEffect[] {
+  const to = scope.range.to < scope.today ? scope.range.to : scope.today;
+  const logged = loggedDays(scope, scope.range.from, to);
+  const loggedSet = new Set(loggedDays(scope, scope.range.from, addDays(to, windowDays)));
+  // A day counts only when something was logged in the days after it
+  const after = (d: string) => Array.from({ length: windowDays }, (_, i) => addDays(d, i + 1)).filter(x => loggedSet.has(x));
+  const usable = logged.filter(d => after(d).length > 0);
+  const out: DelayedEffect[] = [];
+  const span = windowDays === 1 ? 'day' : `${windowDays} days`;
+  for (const f of factors) {
+    const on = usable.filter(d => f.days.has(d));
+    const off = usable.filter(d => !f.days.has(d));
+    if (on.length < MIN_SIDE || off.length < MIN_SIDE) continue;
+    for (const o of outcomes) {
+      const followed = (d: string) => after(d).some(x => o.days.has(x));
+      const onHits = on.filter(followed);
+      const offHits = off.filter(followed);
+      if (onHits.length < 3) continue;
+      const r1 = onHits.length / on.length;
+      const r0 = offHits.length / off.length;
+      if (r1 < 0.5 || r1 - r0 < DELAY_GAP) continue;
+      const p = pUpper(on.length + off.length, onHits.length + offHits.length, on.length, onHits.length);
+      if (p >= DELAY_P) continue;
+      out.push({
+        key: `${f.key}|${o.key}`,
+        sentence: `You ${o.phrase} more often in the ${span} after ${f.name}.`,
+        evidence: {
+          a: { label: `After ${f.name}`, days: on, summary: `${onHits.length} of ${on.length} times`, hits: onHits },
+          b: { label: 'After other days', days: off, summary: `${offHits.length} of ${off.length} days`, hits: offHits },
+        },
+        p,
+      });
+    }
+  }
+  return out.sort((a, b) => a.p - b.p).slice(0, 8);
 }

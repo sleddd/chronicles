@@ -25,6 +25,8 @@ import { maxRisk, minorPattern, patternScreen, replyNeedsReview, replyPatternScr
 import { useAiChatStore, hasCurrentConsent } from '../../stores/aiChatStore.js';
 import { AI_WARNED_NOTICE, aiHold, aiHoldMessage, aiWarned } from '../../services/aiAccess.js';
 import { Checkbox } from '../atoms/core/Checkbox.jsx';
+import { ChatLogReview } from './ChatLogReview.js';
+import { isLogRequest, parseLogReply, type LogItem } from '../../utils/chatLog.js';
 import { CrisisCard, SupportNotice } from '../molecules/CrisisCard.js';
 
 /* ── Styles (floating overlay: the one place a shadow is allowed) ── */
@@ -335,6 +337,8 @@ interface ChatMessage {
   savedEntryId?: number;
   /** Set on notes that should link to Settings */
   settingsLink?: boolean;
+  /** A /log reply's suggested entries, reviewed and saved under it */
+  logItems?: LogItem[];
 }
 
 let nextId = 1;
@@ -553,7 +557,9 @@ export function AiChat() {
     if (harmful) return harmful;
     // The model follows the age rules by tagging its reply — strip the tag and pause
     const { text, tagged } = stripMinorTag(reply);
-    push({ role: 'assistant', text: text || '…' });
+    // A /log request: the commands in the reply become a list to tick and save
+    const logItems = isLogRequest(lastUser) && !tagged ? parseLogReply(text, topicRefs) : [];
+    push({ role: 'assistant', text: text || '…', ...(logItems.length ? { logItems } : {}) });
     if (tagged) lockForMinor();
     return null;
   };
@@ -800,6 +806,7 @@ export function AiChat() {
                   : aiReady ? 'It’s here to help with Chronicles: estimating calories, sorting tasks, and thinking through entries. It isn’t a companion or a counselor. This chat isn’t saved and the AI cannot see anything in your journal.' : 'Set up In-App AI in Settings to chat.'}
                 </p>
                 <p>To keep something, type <code>/save topic text</code> — it becomes a journal entry — or <code>/save chat</code> to keep the whole conversation.</p>
+                {chatOn && <p>To log several things at once, type <code>/log</code> and describe them, for example <code>/log bad migraine since 2, took ibuprofen, slept 5 hours</code>. You check each entry before it’s saved.</p>}
               </Empty>
             )}
             {messages.map(m => m.role === 'crisis' ? (
@@ -807,6 +814,12 @@ export function AiChat() {
             ) : (
               <Msg key={m.id} $role={m.role}>
                 {m.error ? <ErrorText>{m.text}</ErrorText>
+                  : m.role === 'assistant' && m.logItems ? (
+                    <>
+                      <p style={{ margin: 0 }}>Here’s what I’d save. Untick anything that’s wrong.</p>
+                      <ChatLogReview items={m.logItems} estimateNutrition={aiReady && !eatingSafeRef.current} />
+                    </>
+                  )
                   : m.role === 'assistant' ? renderReply(m.text, useSuggestion)
                   : m.text}
                 {m.savedEntryId !== undefined && (
