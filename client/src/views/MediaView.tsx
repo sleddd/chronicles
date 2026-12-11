@@ -25,6 +25,7 @@ import { useMediaQuery } from '../hooks/useMediaQuery.js';
 import { useOpenInJournal, useNewEntryInJournal } from '../hooks/useOpenInJournal.js';
 import { useDecryptedImage } from '../hooks/useDecryptedImage.js';
 import { useSaveFields } from '../hooks/useSaveFields.js';
+import { usePhotoCopies } from '../hooks/usePhotoCopies.js';
 import { useEntriesStore } from '../stores/entriesStore.js';
 import { usePublicShelfStore } from '../stores/publicShelfStore.js';
 import { stripHtml } from '../utils/stripHtml.js';
@@ -345,6 +346,8 @@ export function MediaView() {
   const topicIds = useMemo(() => mediaTopicIds(allTopics), [allTopics]);
   const topicId = topicIds[0];
   const items = useMemo(() => mediaItems(entries, topicIds, stripHtml), [entries, topicIds]);
+  // The Smith app's copies of the entries' own photos (it isn't given the bucket's keys)
+  usePhotoCopies(items);
   const { layout, ...filters } = saved;
   // The tags in use on the shelf; a remembered tag that's no longer on anything is dropped
   const tags = useMemo(() => allMediaTags(items), [items]);

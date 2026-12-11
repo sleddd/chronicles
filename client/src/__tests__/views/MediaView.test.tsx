@@ -19,6 +19,7 @@ vi.mock('@/hooks/useDecryptedImage', () => ({ useDecryptedImage: () => ({ url: n
 
 const mockSave = vi.hoisted(() => vi.fn().mockResolvedValue(true));
 vi.mock('@/hooks/useSaveFields', () => ({ useSaveFields: () => mockSave }));
+vi.mock('@/hooks/usePhotoCopies', () => ({ usePhotoCopies: () => {} }));
 
 vi.mock('@/components/templates/ContentTemplate', () => ({ ContentTemplate: ({ children }: any) => <div>{children}</div> }));
 vi.mock('@/components/organisms/TopBarAction', () => ({ TopBarAction: ({ children }: any) => <>{children}</> }));
