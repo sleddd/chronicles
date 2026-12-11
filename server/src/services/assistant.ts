@@ -74,8 +74,9 @@ export function assistantAllowedForEmail(email: string, env = process.env.ASSIST
     server's own copy alone must never be able to share more with it.
     `wallpaper` (Settings → Theme → Background) lets the app show the same
     background on its home screen, and `wallpaperCopy` (a small sealed copy of
-    their own background photo) lets it show that one without the storage keys. */
-export const ASSISTANT_SETTING_KEYS = new Set(['displayName', 'timezone', 'habitLog', 'goalCategories', 'taskTypes', 'aiConfig', 'dashboardConfig', 'wallpaper', 'wallpaperCopy', AI_PRIVACY_KEY, AI_PRIVACY_SEALED_KEY]);
+    their own background photo) lets it show that one without the storage keys;
+    `accentColor` (Settings → Theme → Accent) lets it draw in the same accent. */
+export const ASSISTANT_SETTING_KEYS = new Set(['displayName', 'timezone', 'habitLog', 'goalCategories', 'taskTypes', 'aiConfig', 'dashboardConfig', 'wallpaper', 'wallpaperCopy', 'accentColor', AI_PRIVACY_KEY, AI_PRIVACY_SEALED_KEY]);
 /** Settings that go with a feature the account can keep from AI: left out while it is. */
 const SETTING_FEATURE: Record<string, AiFeatureKey> = { habitLog: 'habits', goalCategories: 'vision' };
 
