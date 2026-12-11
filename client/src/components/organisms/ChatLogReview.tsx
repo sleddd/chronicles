@@ -5,13 +5,15 @@ import { PillButton } from '../atoms/PillButton.js';
 import { useSaveCommand } from '../../hooks/useSaveCommand.js';
 import { useSaveFields } from '../../hooks/useSaveFields.js';
 import { useTodayDoses, DOSES_CHANGED } from '../../hooks/useTodayDoses.js';
+import type { ScheduledDose } from '../../types/health.js';
 import { useAsNeededDoses } from '../../hooks/useAsNeededDoses.js';
 import { useEncryption } from '../../contexts/EncryptionContext.js';
 import { useEntriesStore } from '../../stores/entriesStore.js';
-import { entries as entriesApi, doses as dosesApi, topics as topicsApi } from '../../services/api.js';
-import { matchPlanItem } from '../../utils/voiceCommand.js';
+import { entries as entriesApi, doses as dosesApi } from '../../services/api.js';
+import { findCheckIn, ensureWellnessTopic } from '../../services/wellnessCheckIn.js';
+import { WATER_GOAL } from '../molecules/WellnessPanel.js';
 import { toDateStr } from '../../utils/dateUtils.js';
-import { logItemLabel, type LogItem } from '../../utils/chatLog.js';
+import { logItemLabel, matchMedication, type LogItem, type MedOption } from '../../utils/chatLog.js';
 
 /* The review under a /log reply in the In-App AI chat: each suggested entry
    with a tick (all ticked to start), then Save. Nothing is saved until Save is
@@ -47,6 +49,17 @@ const Foot = styled.div`
 
 type Result = { ok: boolean; text: string };
 
+/** What a /took line will do, worked out before Save so the review names the medication */
+type TookPlan =
+  | { kind: 'scheduled'; med: MedOption; dose: ScheduledDose | null }
+  | { kind: 'asNeeded'; med: MedOption }
+  | { kind: 'problem'; text: string };
+
+const clock = (hhmm: string) => {
+  const [h, m] = hhmm.split(':').map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+};
+
 export function ChatLogReview({ items, estimateNutrition }: { items: LogItem[]; estimateNutrition: boolean }) {
   const [picked, setPicked] = useState(() => new Set(items.map((_, i) => i)));
   const [results, setResults] = useState<Record<number, Result>>({});
@@ -58,46 +71,73 @@ export function ChatLogReview({ items, estimateNutrition }: { items: LogItem[]; 
   const needsDoses = items.some(i => i.kind === 'took');
   const today = useTodayDoses(needsDoses);
   const asNeeded = useAsNeededDoses();
-  const pending = useMemo(() => items.map((_, i) => i).filter(i => picked.has(i) && !results[i]?.ok), [items, picked, results]);
+  // Today's doses must be in before a /took can be matched to a medication
+  const waiting = needsDoses && !today.loaded;
 
-  const took = async (name: string): Promise<Result> => {
+  const tookPlans = useMemo(() => {
+    const plans = new Map<number, TookPlan>();
+    if (waiting) return plans;
     const scheduledMeds = [...new Map(today.scheduled.map(x => [x.medicationPostId, { id: x.medicationPostId, title: x.medicationName }])).values()];
-    const extra = asNeeded.meds.filter(m => !scheduledMeds.some(x => x.id === m.id)).map(m => ({ id: m.id, title: m.name }));
-    const med = matchPlanItem(name, [...scheduledMeds, ...extra]);
-    if (!med) return { ok: false, text: `No medication called “${name}” on your list.` };
-    if (scheduledMeds.some(x => x.id === med.id)) {
-      const next = today.scheduled.filter(x => x.medicationPostId === med.id && !today.isTaken(x)).sort((a, b) => a.time.localeCompare(b.time))[0];
-      if (!next) return { ok: true, text: `Today’s ${med.title} doses are already ticked.` };
-      await today.setTaken(next, true);
-      return { ok: true, text: `Ticked today’s ${med.title} dose.` };
+    const claimed = new Set<(typeof today.scheduled)[number]>();
+    const asNeededMeds = asNeeded.meds.filter(m => !scheduledMeds.some(x => x.id === m.id)).map(m => ({ id: m.id, title: m.name }));
+    items.forEach((item, i) => {
+      if (item.kind !== 'took') return;
+      const match = matchMedication(item.name, [...scheduledMeds, ...asNeededMeds]);
+      if (match.kind === 'none') { plans.set(i, { kind: 'problem', text: `No medication called “${item.name}” on your list.` }); return; }
+      if (match.kind === 'several') { plans.set(i, { kind: 'problem', text: `“${item.name}” could be ${match.titles.join(' or ')}. Tick it on the dashboard instead.` }); return; }
+      const { med } = match;
+      if (!scheduledMeds.some(x => x.id === med.id)) { plans.set(i, { kind: 'asNeeded', med }); return; }
+      // Two lines for one medication take two doses: each the next one no earlier line has claimed
+      const dose = today.scheduled.filter(x => x.medicationPostId === med.id && !today.isTaken(x) && !claimed.has(x))
+        .sort((a, b) => a.time.localeCompare(b.time))[0] ?? null;
+      if (dose) claimed.add(dose);
+      plans.set(i, { kind: 'scheduled', med, dose });
+    });
+    return plans;
+  }, [items, waiting, today.scheduled, today.isTaken, asNeeded.meds]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** A line can be saved once it is picked, not yet saved, and (for /took) matched to one medication */
+  const saveable = (i: number) => picked.has(i) && !results[i]?.ok && tookPlans.get(i)?.kind !== 'problem';
+  const pending = useMemo(() => items.map((_, i) => i).filter(saveable), [items, picked, results, tookPlans]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const label = (item: LogItem, i: number) => {
+    const plan = tookPlans.get(i);
+    if (item.kind !== 'took' || !plan || plan.kind === 'problem') return logItemLabel(item);
+    if (plan.kind === 'asNeeded') return `Took ${plan.med.title} (as needed)`;
+    return plan.dose ? `Took ${plan.med.title} (${clock(plan.dose.time)} dose)` : `Took ${plan.med.title}`;
+  };
+
+  /** Under a line: how its save went, else why it can't be saved */
+  const noteFor = (i: number): Result | undefined => {
+    const plan = tookPlans.get(i);
+    return results[i] ?? (plan?.kind === 'problem' ? { ok: false, text: plan.text } : undefined);
+  };
+
+  const took = async (plan: TookPlan | undefined): Promise<Result> => {
+    if (!plan || plan.kind === 'problem') return { ok: false, text: plan?.text ?? 'That medication couldn’t be found.' };
+    if (plan.kind === 'asNeeded') {
+      await dosesApi.logAsNeeded({ medicationPostId: plan.med.id, date: toDateStr(new Date()) });
+      window.dispatchEvent(new Event(DOSES_CHANGED));
+      return { ok: true, text: `Logged a dose of ${plan.med.title}.` };
     }
-    await dosesApi.logAsNeeded({ medicationPostId: med.id, date: toDateStr(new Date()) });
-    window.dispatchEvent(new Event(DOSES_CHANGED));
-    return { ok: true, text: `Logged a dose of ${med.title}.` };
+    if (!plan.dose) return { ok: true, text: `Today’s ${plan.med.title} doses are already ticked.` };
+    await today.setTaken(plan.dose, true);
+    return { ok: true, text: `Ticked today’s ${plan.med.title} dose.` };
   };
 
   const slept = async (hours: number): Promise<Result> => {
     const day = toDateStr(new Date());
-    const store = useEntriesStore.getState();
-    const existing = store.decryptedEntries.find(e => {
-      const meta = e.metadata as Record<string, unknown> | undefined;
-      return meta?._widgetType === 'wellness-checkin' && (meta._customFields as Record<string, unknown> | undefined)?.date === day;
-    });
+    const existing = findCheckIn(day);
     if (existing) {
       const cf = ((existing.metadata as Record<string, unknown>)._customFields as Record<string, unknown>) ?? {};
       return (await saveFields(existing, { ...cf, sleepHours: hours }))
         ? { ok: true, text: 'Saved on today’s check-in.' }
         : { ok: false, text: 'That didn’t save. Try again.' };
     }
-    let topicId = store.allTopics.find(t => t.name.toLowerCase() === 'wellness')?.id;
-    if (!topicId) {
-      const created = await topicsApi.create({ name: 'Wellness', icon: 'heart' });
-      store.setTopics([...useEntriesStore.getState().allTopics, created]);
-      topicId = created.id;
-    }
+    const topicId = await ensureWellnessTopic();
     const metadata: Record<string, unknown> = {
       _widgetType: 'wellness-checkin', _taxonomyId: topicId,
-      _customFields: { date: day, sleepHours: hours, sleepQuality: 0, waterGlasses: 0, waterGoal: 8, periodToday: false, flowIntensity: '' },
+      _customFields: { date: day, sleepHours: hours, sleepQuality: 0, waterGlasses: 0, waterGoal: WATER_GOAL, periodToday: false, flowIntensity: '' },
     };
     const enc = await encryptNewPost('', metadata);
     const result = await entriesApi.create({
@@ -118,10 +158,10 @@ export function ChatLogReview({ items, estimateNutrition }: { items: LogItem[]; 
         if (item.kind === 'save') {
           const { estimated } = await saveCommand(item.topic, item.text, { estimateNutrition });
           r = { ok: true, text: `Saved to ${item.topic.name}${estimated ? ' with AI nutrient estimates' : ''}.` };
-        } else if (item.kind === 'took') r = await took(item.name);
+        } else if (item.kind === 'took') r = await took(tookPlans.get(i));
         else r = await slept(item.hours);
       } catch (err) {
-        console.error('Log save failed:', err);
+        console.error('Log save failed:', err instanceof Error ? err.message : err);
         r = { ok: false, text: 'That didn’t save. Try again.' };
       }
       setResults(prev => ({ ...prev, [i]: r }));
@@ -137,17 +177,21 @@ export function ChatLogReview({ items, estimateNutrition }: { items: LogItem[]; 
 
   return (
     <Card role="group" aria-label="Suggested entries">
-      {items.map((item, i) => (
-        <Item key={item.line}>
-          <Checkbox label={logItemLabel(item)} checked={picked.has(i)} disabled={busy || results[i]?.ok}
-            onChange={() => toggle(i)} />
-          {results[i] && <small data-error={results[i].ok ? undefined : ''}>{results[i].text}</small>}
-        </Item>
-      ))}
+      {items.map((item, i) => {
+        const note = noteFor(i);
+        const blocked = tookPlans.get(i)?.kind === 'problem';
+        return (
+          <Item key={item.line}>
+            <Checkbox label={label(item, i)} checked={picked.has(i) && !blocked}
+              disabled={busy || results[i]?.ok || blocked} onChange={() => toggle(i)} />
+            {note && <small data-error={note.ok ? undefined : ''}>{note.text}</small>}
+          </Item>
+        );
+      })}
       <Foot>
         <span>Nothing is saved until you press Save.</span>
-        <PillButton type="button" disabled={busy || pending.length === 0} onClick={() => void save()}>
-          {busy ? 'Saving…' : pending.length ? `Save ${pending.length}` : 'Saved'}
+        <PillButton type="button" disabled={busy || waiting || pending.length === 0} onClick={() => void save()}>
+          {busy ? 'Saving…' : waiting ? 'Checking doses…' : pending.length ? `Save ${pending.length}` : 'Saved'}
         </PillButton>
       </Foot>
     </Card>

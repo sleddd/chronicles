@@ -6,6 +6,8 @@
    takes its copy with it. Kept out of the entry's fields, so nothing that shares fields
    (the public shelf) ever carries it. */
 
+import { shrinkToJpeg, type ShrinkAttempt } from './shrinkToJpeg.js';
+
 export const PHOTO_COPY_KEY = '_photoCopy';
 
 /** The copy: which photo it was made from (its object key), and the JPEG as base64 */
@@ -14,35 +16,23 @@ export interface PhotoCopy {
   jpeg: string;
 }
 
-/** Small enough to sit in an entry's metadata many times over (it is capped at 200 KB sealed) */
-export const MAX_PHOTO_COPY_BASE64 = 60_000;
+/** About 20 KB at most: every copy counts toward the account's storage and rides along
+    with the journal on every full download, so it is kept to what a phone shelf needs */
+export const MAX_PHOTO_COPY_BASE64 = 20_000;
 
 /** Longest sides and qualities tried in turn, the first that fits being kept */
-const ATTEMPTS: { edge: number; quality: number }[] = [
-  { edge: 480, quality: 0.82 }, { edge: 480, quality: 0.7 }, { edge: 400, quality: 0.65 }, { edge: 320, quality: 0.6 },
+const ATTEMPTS: ShrinkAttempt[] = [
+  { size: 320, quality: 0.7 }, { size: 320, quality: 0.6 }, { size: 280, quality: 0.55 }, { size: 240, quality: 0.5 },
 ];
 
 /** The copy's base64 JPEG, made from an opened photo's address, or null when it can't be made small enough */
-export async function makePhotoCopy(photoUrl: string): Promise<string | null> {
-  const photo = await loadImage(photoUrl);
-  for (const attempt of ATTEMPTS) {
-    const scale = Math.min(1, attempt.edge / Math.max(photo.naturalWidth, photo.naturalHeight));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(photo.naturalWidth * scale));
-    canvas.height = Math.max(1, Math.round(photo.naturalHeight * scale));
-    const context = canvas.getContext('2d');
-    if (!context) return null;
-    context.drawImage(photo, 0, 0, canvas.width, canvas.height);
-    const dataUrl = canvas.toDataURL('image/jpeg', attempt.quality);
-    const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
-    if (base64.length <= MAX_PHOTO_COPY_BASE64) return base64;
-  }
-  return null;
-}
+export const makePhotoCopy = (photoUrl: string) => shrinkToJpeg(photoUrl, ATTEMPTS, MAX_PHOTO_COPY_BASE64, 'longest');
 
-/** Whether an entry's copy was made from this photo */
+/** Whether an entry's copy was made from this photo, at today's size (one made larger before is made again) */
 export function photoCopyIsOf(copy: unknown, photoKey: string): boolean {
-  return !!copy && typeof copy === 'object' && (copy as { source?: unknown }).source === photoKey;
+  if (!copy || typeof copy !== 'object') return false;
+  const { source, jpeg } = copy as { source?: unknown; jpeg?: unknown };
+  return source === photoKey && typeof jpeg === 'string' && jpeg.length <= MAX_PHOTO_COPY_BASE64;
 }
 
 /** What an entry's copy needs: made (or made again) from this photo, taken off (no photo now), or nothing */
@@ -52,11 +42,15 @@ export function photoCopyNeed(metadata: Record<string, unknown> | undefined, pho
   return photoCopyIsOf(copy, photoKey) ? 'none' : 'make';
 }
 
-function loadImage(url: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const image = new Image();
-    image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error('The photo could not be opened'));
-    image.src = url;
-  });
+/** A save that rebuilt the metadata without the copy (the journal builds it afresh) keeps the
+    one the entry had while that photo is still on the entry; a save that sets or clears the
+    key itself decides. */
+export function withPhotoCopyKept(
+  existing: Record<string, unknown> | null | undefined, metadata: Record<string, unknown>,
+): Record<string, unknown> {
+  if (PHOTO_COPY_KEY in metadata) return metadata;
+  const copy = existing?.[PHOTO_COPY_KEY] as { source?: unknown } | undefined;
+  if (!copy || typeof copy !== 'object') return metadata;
+  const images = Array.isArray(metadata._images) ? metadata._images as { key?: unknown }[] : [];
+  return images.some(img => img?.key === copy.source) ? { ...metadata, [PHOTO_COPY_KEY]: copy } : metadata;
 }

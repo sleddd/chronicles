@@ -123,22 +123,30 @@ function usePrefersReducedMotion() {
   return reduce;
 }
 
-/** The time, ticking about 30 times a second while it can be seen and motion is welcome. */
-function useClock(paused: boolean) {
+/** The time, ticking `fps` times a second while it can be seen and motion is welcome. Each
+    tick redraws the orb, which sits on every page: idle it runs at half rate, its slow
+    breathing and glances need no more (and phones and iPads keep their battery). */
+function useClock(paused: boolean, fps: number) {
   const [now, setNow] = useState(() => performance.now());
   useEffect(() => {
     if (paused) return;
     let frame = 0;
     let last = 0;
     const tick = (ms: number) => {
-      if (ms - last >= 1000 / 30 && document.visibilityState === 'visible') { last = ms; setNow(ms); }
+      if (ms - last >= 1000 / fps && document.visibilityState === 'visible') { last = ms; setNow(ms); }
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [paused]);
+  }, [paused, fps]);
   return now;
 }
+
+/** Full rate while it listens, thinks, or shows a face or giggle (they move quickly) */
+const BUSY_FPS = 30;
+const IDLE_FPS = 15;
+/** How long after a face or giggle begins it is drawn at full rate */
+const LIVELY_MS = FACE_SECONDS * 1000;
 
 export interface ChatOrbProps {
   mode: OrbMode;
@@ -154,7 +162,13 @@ let nextGradient = 0;
 
 export function ChatOrb({ mode, size = 40, expression = null, giggledAt = -Infinity }: ChatOrbProps) {
   const reduce = usePrefersReducedMotion();
-  const ms = useClock(reduce);
+  // Whether a face or giggle is still playing is read from the last tick (close enough to switch rate)
+  const lastTick = useRef(performance.now());
+  const lively = mode !== 'idle'
+    || (expression !== null && lastTick.current - expression.at < LIVELY_MS)
+    || lastTick.current - giggledAt < LIVELY_MS;
+  const ms = useClock(reduce, lively ? BUSY_FPS : IDLE_FPS);
+  lastTick.current = ms;
   const ids = useRef(`orb${nextGradient++}`).current;
 
   // Drawn in a 100-unit body; everything below follows the Smith app's numbers for size 100

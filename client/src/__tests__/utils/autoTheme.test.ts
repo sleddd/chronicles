@@ -40,3 +40,14 @@ describe('remembered theme', () => {
     localStorage.removeItem('chronicles.theme-v1');
   });
 });
+
+describe('forcedThemeFor', () => {
+  it('pins sign-in dark, the landing page and public shelves light, and leaves the rest alone', async () => {
+    const { forcedThemeFor } = await import('../../utils/autoTheme.js');
+    expect(forcedThemeFor('/login')).toBe('dark');
+    expect(forcedThemeFor('/')).toBe('light');
+    expect(forcedThemeFor('/public-shelf/abc')).toBe('light');
+    expect(forcedThemeFor('/dashboard')).toBeNull();
+    expect(forcedThemeFor('/terms')).toBeNull();
+  });
+});

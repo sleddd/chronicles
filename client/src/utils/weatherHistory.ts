@@ -50,15 +50,25 @@ export function pressureDropDays(pressure: PressureByDay, drop = 5): Set<string>
 
 const coords = (p: Place) => `latitude=${p.latitude.toFixed(2)}&longitude=${p.longitude.toFixed(2)}`;
 
-async function hourly(url: string): Promise<PressureByDay> {
-  const res = await fetch(url);
+/** How long one request may take before it is given up (a stalled connection otherwise leaves
+    "Getting weather…" up for minutes) */
+const TIMEOUT_MS = 15_000;
+
+/** `signal` (the caller giving up) and the time limit, whichever comes first */
+function withTimeout(signal?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(TIMEOUT_MS);
+  return signal && typeof AbortSignal.any === 'function' ? AbortSignal.any([signal, timeout]) : signal ?? timeout;
+}
+
+async function hourly(url: string, signal?: AbortSignal): Promise<PressureByDay> {
+  const res = await fetch(url, { signal: withTimeout(signal) });
   if (!res.ok) throw new Error(`Weather unavailable (${res.status})`);
   const data = await res.json() as { hourly?: { time?: unknown; pressure_msl?: unknown } };
   return dailyMeans(data.hourly?.time, data.hourly?.pressure_msl);
 }
 
 /** Mean pressure for each day from `from` to `to` (inclusive, never past today) */
-export async function pressureHistory(place: Place, from: string, to: string, today: string): Promise<PressureByDay> {
+export async function pressureHistory(place: Place, from: string, to: string, today: string, signal?: AbortSignal): Promise<PressureByDay> {
   const end = to > today ? today : to;
   // One day before the range, so the first day has something to compare with
   const start = addDays(from, -1);
@@ -66,11 +76,11 @@ export async function pressureHistory(place: Place, from: string, to: string, to
   const parts: Promise<PressureByDay>[] = [];
   const recentFrom = start > reach ? start : reach;
   if (recentFrom <= end) {
-    parts.push(hourly(`https://api.open-meteo.com/v1/forecast?${coords(place)}&hourly=pressure_msl&timezone=auto&start_date=${recentFrom}&end_date=${end}`));
+    parts.push(hourly(`https://api.open-meteo.com/v1/forecast?${coords(place)}&hourly=pressure_msl&timezone=auto&start_date=${recentFrom}&end_date=${end}`, signal));
   }
   if (start < reach) {
     const archiveEnd = addDays(reach, -1) < end ? addDays(reach, -1) : end;
-    parts.push(hourly(`https://archive-api.open-meteo.com/v1/archive?${coords(place)}&hourly=pressure_msl&timezone=auto&start_date=${start}&end_date=${archiveEnd}`));
+    parts.push(hourly(`https://archive-api.open-meteo.com/v1/archive?${coords(place)}&hourly=pressure_msl&timezone=auto&start_date=${start}&end_date=${archiveEnd}`, signal));
   }
   const out: PressureByDay = new Map();
   for (const m of await Promise.all(parts)) for (const [d, v] of m) out.set(d, v);

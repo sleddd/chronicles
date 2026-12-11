@@ -45,3 +45,11 @@ export const PAGE_COLOR = { light: '#f5f7fa', dark: '#131519' } as const;
 const AUTH_PATHS = ['/login', '/sign-up', '/register', '/recover'];
 export const isAuthPath = (pathname: string): boolean => AUTH_PATHS.some(p => pathname === p || pathname.startsWith(`${p}/`));
 
+/** The landing page and public shelves are always light (their templates pin the light tokens),
+    so the page behind them and the browser bar are light too */
+export const isLightPath = (pathname: string): boolean => pathname === '/' || pathname.startsWith('/public-shelf/');
+
+/** The theme a path is drawn in whatever the person chose, if any */
+export const forcedThemeFor = (pathname: string): 'light' | 'dark' | null =>
+  isAuthPath(pathname) ? 'dark' : isLightPath(pathname) ? 'light' : null;
+

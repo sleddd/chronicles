@@ -1,5 +1,7 @@
 import { createContext, useContext, useState, useCallback, useRef, useEffect, type ReactNode } from 'react';
 import { clearAiPrivacy, markHiddenBeforeCreate, markHiddenOnSave, type AiMarkBatch } from '../services/aiPrivacy.js';
+import { withPhotoCopyKept } from '../utils/photoCopy.js';
+import { clearQuickDraft } from '../services/quickDraftHandoff.js';
 import { withAiHiddenKept } from '../utils/aiHiddenFlag.js';
 import { encryptionService } from '@shared/crypto/encryptionService.js';
 import { toNonExtractable } from '@shared/crypto/primitives.js';
@@ -164,6 +166,8 @@ function dropDecryptedState(): void {
   // And the app-wide copies of the sealed settings (habit log, time log,
   // dashboard layout, chips…) held by useEncryptedSetting
   clearEncryptedSettings();
+  // A Quick entry draft handed to the journal that never got there
+  clearQuickDraft();
   // A calendar sync in flight must not go on against the emptied stores (it
   // would read every event as deleted here), nor keep its Google token
   cancelCalendarSync();
@@ -482,7 +486,10 @@ export function EncryptionProvider({ children }: { children: ReactNode }) {
     const existing = useEntriesStore.getState().decryptedEntries.find(e => e.id === id);
     // "Hide from AI" is only ever turned off on purpose: a save that rebuilt
     // the metadata without it keeps what the entry had (utils/aiHiddenFlag)
-    let meta = withAiHiddenKept(existing?.metadata as Record<string, unknown> | null | undefined, metadata);
+    const before = existing?.metadata as Record<string, unknown> | null | undefined;
+    let meta = withAiHiddenKept(before, metadata);
+    // …and the Smith app's copy of its photo, while that photo is still on it (utils/photoCopy)
+    meta = withPhotoCopyKept(before, meta);
     if (typeof meta._createdAt !== 'string') {
       const sealed = existing?.metadata?._createdAt;
       const at = typeof sealed === 'string' ? sealed : existing ? new Date(existing.createdAt).toISOString() : null;

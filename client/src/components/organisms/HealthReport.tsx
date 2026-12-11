@@ -980,9 +980,12 @@ export function HealthReport({
         <span>Looking at the</span>
         <FilterTabs options={[...DELAY_WINDOWS]} active={delayWin} onChange={setDelayWin} />
         {weather && (
-          <LinkBtn type="button" onClick={weather.onToggle} disabled={weather.status === 'loading'}>
-            {weather.status === 'off' || weather.status === 'nocity' ? 'Add weather'
-              : weather.status === 'loading' ? 'Getting weather…' : 'Remove weather'}
+          // While loading it still turns weather off (a slow connection never traps it on)
+          <LinkBtn type="button" onClick={weather.onToggle}
+            aria-label={weather.status === 'loading' ? 'Getting weather. Cancel' : undefined}>
+            {/* 'nocity' is on but waiting for a city: the button turns it off */}
+            {weather.status === 'off' ? 'Add weather'
+              : weather.status === 'loading' ? 'Getting weather… Cancel' : 'Remove weather'}
           </LinkBtn>
         )}
       </WindowRow>

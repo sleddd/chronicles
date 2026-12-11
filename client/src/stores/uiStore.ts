@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { rememberWallpaper, startingWallpaper } from '../utils/wallpapers.js';
 import type { EntryImage } from '../services/imageStorage.js';
 import { DEFAULT_ACCENT_COLOR, safeAccent } from '../styles/accent.js';
-import { resolveTheme, rememberTheme, startingTheme, type ThemePreference, isAuthPath } from '../utils/autoTheme.js';
+import { resolveTheme, rememberTheme, startingTheme, type ThemePreference, forcedThemeFor } from '../utils/autoTheme.js';
 import type { UserFieldDef, TopicCustomFields } from '../types/userFields.js';
 
 interface UIState {
@@ -166,7 +166,7 @@ export const useUIStore = create<UIState>((set) => ({
   accentColor: DEFAULT_ACCENT_COLOR,
   setThemeMode: (mode) => set({ themeMode: mode }),
   // A sign-in page opened directly starts dark (no flash of the other theme)
-  forcedTheme: typeof window !== 'undefined' && isAuthPath(window.location.pathname) ? 'dark' : null,
+  forcedTheme: typeof window !== 'undefined' ? forcedThemeFor(window.location.pathname) : null,
   setForcedTheme: (mode) => set({ forcedTheme: mode }),
   setThemePreference: (pref) => { rememberTheme(pref); set({ themePreference: pref, themeMode: resolveTheme(pref) }); },
   setAccentColor: (color) => set({ accentColor: safeAccent(color) }),

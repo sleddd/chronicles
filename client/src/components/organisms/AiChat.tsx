@@ -26,7 +26,7 @@ import { useAiChatStore, hasCurrentConsent } from '../../stores/aiChatStore.js';
 import { AI_WARNED_NOTICE, aiHold, aiHoldMessage, aiWarned } from '../../services/aiAccess.js';
 import { Checkbox } from '../atoms/core/Checkbox.jsx';
 import { ChatLogReview } from './ChatLogReview.js';
-import { isLogRequest, parseLogReply, type LogItem } from '../../utils/chatLog.js';
+import { isLogRequest, parseLogReply, logReplyNote, type LogItem } from '../../utils/chatLog.js';
 import { CrisisCard, SupportNotice } from '../molecules/CrisisCard.js';
 
 /* ── Styles (floating overlay: the one place a shadow is allowed) ── */
@@ -816,7 +816,8 @@ export function AiChat() {
                 {m.error ? <ErrorText>{m.text}</ErrorText>
                   : m.role === 'assistant' && m.logItems ? (
                     <>
-                      <p style={{ margin: 0 }}>Here’s what I’d save. Untick anything that’s wrong.</p>
+                      {logReplyNote(m.text) ? renderReply(logReplyNote(m.text), useSuggestion)
+                        : <p style={{ margin: 0 }}>Here’s what I’d save. Untick anything that’s wrong.</p>}
                       <ChatLogReview items={m.logItems} estimateNutrition={aiReady && !eatingSafeRef.current} />
                     </>
                   )

@@ -334,12 +334,35 @@ describe('Bills, for the AI app', () => {
 
   const savedRow = () => ({ id, payloadEncrypted: Buffer.from('p'), payloadIv: Buffer.alloc(12), createdAt: new Date(), updatedAt: new Date() });
 
-  it('adds a new bill (the quick entry), kept as its own write', async () => {
+  it('adds a new bill (the quick entry) when it says it is adding one', async () => {
     (financeRecordBytes as any).mockResolvedValue(0);
     (upsertFinanceRecord as any).mockResolvedValue(savedRow());
-    const created = await request(smith).put(`/api/finance/bills/${id}`).send({ payload: b64(40), iv: b64(12) });
+    const created = await request(smith).put(`/api/finance/bills/${id}`).send({ payload: b64(40), iv: b64(12), create: true });
     expect(created.status).toBe(200);
     expect(upsertFinanceRecord).toHaveBeenCalledWith(expect.any(String), 'bills', id, expect.any(Buffer), expect.any(Buffer), expect.anything());
+  });
+
+  it('never makes a bill again from a payment: a change needs the bill to be there', async () => {
+    (financeRecordBytes as any).mockResolvedValue(0);
+    const stale = await request(smith).put(`/api/finance/bills/${id}`).send({ payload: b64(40), iv: b64(12) });
+    expect(stale.status).toBe(404);
+    expect(upsertFinanceRecord).not.toHaveBeenCalled();
+    expect(assistantNewRecordAllowed).not.toHaveBeenCalled();
+  });
+
+  it('records a payment on a bill that exists, with no new-record budget spent', async () => {
+    (financeRecordBytes as any).mockResolvedValue(120);
+    (upsertFinanceRecord as any).mockResolvedValue(savedRow());
+    const paid = await request(smith).put(`/api/finance/bills/${id}`).send({ payload: b64(40), iv: b64(12) });
+    expect(paid.status).toBe(200);
+    expect(assistantNewRecordAllowed).not.toHaveBeenCalled();
+  });
+
+  it('refuses to add a bill under an id already in use', async () => {
+    (financeRecordBytes as any).mockResolvedValue(120);
+    const taken = await request(smith).put(`/api/finance/bills/${id}`).send({ payload: b64(40), iv: b64(12), create: true });
+    expect(taken.status).toBe(409);
+    expect(upsertFinanceRecord).not.toHaveBeenCalled();
   });
 
   it('adds new spending, but never changes spending already there', async () => {

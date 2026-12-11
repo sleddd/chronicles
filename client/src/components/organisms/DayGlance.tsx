@@ -27,6 +27,7 @@ import { isEventTopic, calendarDayFor } from '../../utils/calendarItems.js';
 import { repeatRuleOf, occurrencesBetween } from '../../utils/recurrence.js';
 import { holidaysBetween } from '../../utils/holidays.js';
 import { entryTitleText } from '../../utils/entryTitle.js';
+import { topicEntries } from '../../utils/topicIndex.js';
 import { builtinEntryName } from '../../utils/stripHtml.js';
 import { billOccurrences, formatCents } from '../../utils/finance.js';
 import type { ScheduledDose } from '../../types/health.js';
@@ -591,9 +592,8 @@ export function DayGlance({ financeOn, medsOn, exerciseOn }: {
   const [mode, setMode] = useState<ScheduleMode>('today');
   const day = picked ?? today;
   const isToday = day === today;
-  // Monday to Sunday, the week holding the chosen day
-  const monday = addDays(day, -((dow(day) + 6) % 7));
-  const week = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+  // Sunday to Saturday, the week holding the chosen day: the same week as the Week board and the Planner
+  const week = weekOf(day);
 
   // ‹ › beside the date: a day back or ahead (a week in Week)
   const stepDay = (n: number) => {
@@ -618,11 +618,10 @@ export function DayGlance({ financeOn, medsOn, exerciseOn }: {
   /* Events and meetings on the days of the week shown (repeats included) */
   const eventsIn = (from: string, to: string) => {
     const map = new Map<string, { id: number; kind: Kind; title: string; start?: number; end?: number; where?: string }[]>();
-    const names = new Map(allTopics.map(t => [t.id, t.name]));
-    for (const e of entries) {
+    // Only the event and meeting topics' entries are read (topicEntries: one shared pass per journal change)
+    for (const topic of allTopics.filter(t => isEventTopic(t.name))) for (const e of topicEntries(entries, topic.id)) {
       const meta = e.metadata as Record<string, unknown> | undefined;
-      const name = names.get(meta?._taxonomyId as number);
-      if (!isEventTopic(name)) continue;
+      const name = topic.name;
       const first = calendarDayFor(e, name);
       if (!first) continue;
       const cf = (meta?._customFields as Record<string, unknown>) ?? {};

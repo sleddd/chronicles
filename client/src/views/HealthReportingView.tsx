@@ -22,11 +22,8 @@ import type { ReportWeather } from '../components/organisms/HealthReport.js';
 import { useHabits } from '../hooks/useHabits.js';
 import { useHabitStore } from '../stores/habitStore.js';
 import { firstLoggedDay } from '../utils/habits.js';
-import { splitSymptoms } from '../utils/symptomChips.js';
+import { entryFields, entryCreatedDay, symptomNamesOf, inventoryFromEntries } from '../utils/healthEntries.js';
 import { stripHtml } from '../utils/stripHtml.js';
-import { foodRowsFrom } from '../utils/foodLog.js';
-import { sessionsFrom } from '../utils/training.js';
-import { inventoryDays } from '../utils/dailyInventory.js';
 import type { DecryptedFood, DecryptedMedicationLog, DecryptedExercise } from '../utils/correlationAnalysis.js';
 
 /* ── Period filter ── */
@@ -141,9 +138,6 @@ function localToday(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-const createdDay = (e: { createdAt: Date | string }) => toDay(e.createdAt instanceof Date ? e.createdAt : new Date(e.createdAt));
-const toDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const fields = (e: { metadata?: unknown }) => (((e.metadata as Record<string, unknown> | undefined)?._customFields as Record<string, unknown>) ?? {});
 
 /* Weather in the report is off until turned on in this browser */
 const WEATHER_KEY = 'health-report-weather-v1';
@@ -200,25 +194,24 @@ export function HealthReportingView() {
     to: addDays(range.to, 2) > today ? addDays(range.to, 2) : today,
   }), [range, today]);
   const inData = useCallback((day: string) => day >= data.from && day <= data.to, [data]);
+  // (no such topic: nothing is in it — never the entries that have no topic)
   const inTopic = useCallback((e: { metadata?: unknown }, name: string) =>
-    (e.metadata as Record<string, unknown> | undefined)?._taxonomyId === topicIdMap[name], [topicIdMap]);
+    topicIdMap[name] !== undefined && (e.metadata as Record<string, unknown> | undefined)?._taxonomyId === topicIdMap[name], [topicIdMap]);
 
   // Symptoms (one entry can list several from the chips: "Flare day, Runny nose")
   const symptomList = useMemo(() => entries.filter(e => inTopic(e, 'symptom')).flatMap(e => {
-    const cf = fields(e);
-    const day = (cf.occurredDate as string) || createdDay(e);
-    const label = ((cf.symptomName as string) || stripHtml(e.content)).slice(0, 120);
-    const names = splitSymptoms(label);
+    const cf = entryFields(e);
+    const day = (cf.occurredDate as string) || entryCreatedDay(e);
     const occurredAt = `${day}T${(cf.occurredTime as string) || '12:00'}:00`;
-    return (names.length ? names : [label]).map(name => ({ id: e.id, name, severity: Number(cf.severity) || 5, occurredAt, flare: cf.flare === true }));
+    return symptomNamesOf(e, stripHtml).map(name => ({ id: e.id, name, severity: Number(cf.severity) || 5, occurredAt, flare: cf.flare === true }));
   }), [entries, inTopic]);
 
   // Meals (a row synced from a ticked dose is already counted as that dose)
   const foods: DecryptedFood[] = useMemo(() => entries.filter(e => inTopic(e, 'meals')).flatMap(e => {
     const meta = e.metadata as Record<string, unknown>;
     if (meta?._doseLink) return [];
-    const cf = fields(e);
-    const day = (cf.consumedDate as string) || createdDay(e);
+    const cf = entryFields(e);
+    const day = (cf.consumedDate as string) || entryCreatedDay(e);
     if (!inData(day)) return [];
     const raw = (cf.ingredients as string) || '';
     return [{
@@ -231,8 +224,8 @@ export function HealthReportingView() {
   }), [entries, inTopic, inData]);
 
   const exercises: DecryptedExercise[] = useMemo(() => entries.filter(e => inTopic(e, 'exercise')).flatMap(e => {
-    const cf = fields(e);
-    const day = (cf.performedDate as string) || createdDay(e);
+    const cf = entryFields(e);
+    const day = (cf.performedDate as string) || entryCreatedDay(e);
     if (!inData(day)) return [];
     return [{
       id: e.id, name: stripHtml(e.content).slice(0, 120),
@@ -258,7 +251,7 @@ export function HealthReportingView() {
     if (taskTopic) {
       for (const e of entries) {
         if ((e.metadata as Record<string, unknown>)?._taxonomyId !== taskTopic) continue;
-        const cf = fields(e);
+        const cf = entryFields(e);
         const day = plannedDay(cf);
         if (!day || !inData(day)) continue;
         taskHours.set(day, (taskHours.get(day) ?? 0) + hoursOf(cf));
@@ -286,12 +279,14 @@ export function HealthReportingView() {
   useEffect(() => {
     if (!weatherOn || !home) { setPressureDrops(null); return; }
     let cancelled = false;
+    // Turned off, or the range changed: the request is dropped, not left running
+    const abort = new AbortController();
     setWeatherError(false);
     setPressureDrops(null);
-    pressureHistory(home, data.from, data.to, localToday())
+    pressureHistory(home, data.from, data.to, localToday(), abort.signal)
       .then(p => { if (!cancelled) setPressureDrops(pressureDropDays(p)); })
       .catch(() => { if (!cancelled) setWeatherError(true); });
-    return () => { cancelled = true; };
+    return () => { cancelled = true; abort.abort(); };
   }, [weatherOn, home, data]);
 
   const weather: ReportWeather = useMemo(() => ({
@@ -304,28 +299,10 @@ export function HealthReportingView() {
 
   // The daily inventory: the check-in, Meals and Exercise, scored per day
   const { inventory, startedOn } = useMemo(() => {
-    const wellnessDays = entries.flatMap(e => {
-      const meta = e.metadata as Record<string, unknown>;
-      if (meta._widgetType !== 'wellness-checkin') return [];
-      const cf = fields(e);
-      if (typeof cf.date !== 'string') return [];
-      return [{
-        date: cf.date, moodScore: Number(cf.moodScore) || 0, sleepQuality: Number(cf.sleepQuality) || 0,
-        sleepHours: Number(cf.sleepHours) || 0, waterGlasses: Number(cf.waterGlasses) || 0,
-        wokeAtNight: typeof cf.wokeAtNight === 'boolean' ? cf.wokeAtNight : null,
-        dreamed: typeof cf.dreamed === 'boolean' ? cf.dreamed : null, eating: typeof cf.eating === 'string' ? cf.eating : '',
-        workDay: Number(cf.workDay) || 0, social: Number(cf.social) || 0, procrastination: Number(cf.procrastination) || 0, stress: Number(cf.stress) || 0,
-      }];
-    });
-    const meals = foodRowsFrom(entries, topicIdMap['meals'])
-      .map(r => ({ day: r.day, mealType: r.mealType, healthiness: Number(r.cf.healthiness) || 0 }));
-    const workouts = sessionsFrom(entries, topicIdMap['exercise'], stripHtml).map(x => ({ day: x.date, minutes: x.minutes }));
+    const { inventory, firstDay } = inventoryFromEntries(entries, { meals: topicIdMap['meals'], exercise: topicIdMap['exercise'] }, data, stripHtml);
     // The first day anything was logged ("Since you started")
-    const firsts = [...wellnessDays.map(w => w.date), ...meals.map(m => m.day), ...workouts.map(w => w.day), ...symptomList.map(x => x.occurredAt.slice(0, 10))];
-    return {
-      inventory: inventoryDays(wellnessDays, meals, workouts, data),
-      startedOn: firsts.length ? firsts.reduce((a, b) => (b < a ? b : a)) : '',
-    };
+    const firsts = [firstDay, ...symptomList.map(x => x.occurredAt.slice(0, 10))].filter(Boolean);
+    return { inventory, startedOn: firsts.length ? firsts.reduce((a, b) => (b < a ? b : a)) : '' };
   }, [entries, topicIdMap, data, symptomList]);
 
   const scope: ReportScope = useMemo(() => ({
@@ -355,7 +332,7 @@ export function HealthReportingView() {
     const nameMap = new Map<number, string>();
     for (const e of entries) {
       if ((e.metadata as Record<string, unknown>)?._taxonomyId !== medTopicId) continue;
-      nameMap.set(e.id, ((fields(e).medicationName as string) || stripHtml(e.content)).trim().slice(0, 120) || 'Unknown');
+      nameMap.set(e.id, ((entryFields(e).medicationName as string) || stripHtml(e.content)).trim().slice(0, 120) || 'Unknown');
     }
     let cancelled = false;
     void (async () => {

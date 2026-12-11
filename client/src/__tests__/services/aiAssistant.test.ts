@@ -263,3 +263,31 @@ describe('AI is used only where this browser turned it on (a sealed config can b
     expect(isAiReady()).toBe(false);
   });
 });
+
+describe('OpenAI reasoning effort', () => {
+  it('asks once more without reasoning_effort when the model refuses it', async () => {
+    setAiConfig(openai, null);
+    const spy = vi.spyOn(globalThis, 'fetch');
+    spy.mockClear();
+    spy.mockImplementationOnce(async () => new Response(
+      JSON.stringify({ error: { message: "Unsupported parameter: 'reasoning_effort'" } }), { status: 400 }))
+      .mockImplementationOnce(async () => new Response(
+        JSON.stringify({ choices: [{ message: { content: '{"calories": 210}' } }] }), { status: 200 }));
+    const out = await estimateEntryCalories('exercise', 'Walk', { exerciseType: 'walking', duration: '40' });
+    expect(out.calories).toBe('210');
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(String(spy.mock.calls[0][1]?.body)).reasoning_effort).toBe('low');
+    expect(JSON.parse(String(spy.mock.calls[1][1]?.body))).not.toHaveProperty('reasoning_effort');
+  });
+});
+
+describe('parseNutrients key spellings', () => {
+  it('reads snake case, labels with units and a wrapping object alike', () => {
+    expect(parseNutrients('{"vitamin_b12": 1.2, "Iron (mg)": "3.5 mg"}', ['vitaminB12', 'iron'])).toEqual({ vitaminB12: 1.2, iron: 3.5 });
+    expect(parseNutrients('Here: {"nutrients": {"Vitamin B12 (mcg)": 0.4, "calories": 180.6}}', ['vitaminB12', 'calories']))
+      .toEqual({ vitaminB12: 0.4, calories: 181 });
+  });
+  it('lets a top-level value win over a nested one', () => {
+    expect(parseNutrients('{"iron": 2, "nutrients": {"iron": 9}}', ['iron'])).toEqual({ iron: 2 });
+  });
+});

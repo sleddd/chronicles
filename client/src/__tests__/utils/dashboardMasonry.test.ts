@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { placeCard, resizeCard, tidyMasonry, type Masonry } from '../../utils/dashboardMasonry.js';
+import { placeCard, resizeCard, sameMasonry, tidyMasonry, type Masonry } from '../../utils/dashboardMasonry.js';
 
 // A 1000px area: three 312px columns with 32px gaps (columns start at 0, 344, 688)
 const GRID = { left: 0, width: 1000, gap: 32 };
@@ -72,5 +72,17 @@ describe('the dashboard masonry', () => {
     const next = placeCard(m, 'a', { x: 0, y: 300 }, GRID, stackedRects, true)!;
     expect(next.order).toEqual(['b', 'a', 'c', 'plan', 'h']);
     expect(next.cols.a).toBe(1);
+  });
+});
+
+describe('sameMasonry', () => {
+  const m = { order: ['a', 'b'], widths: { a: 2 }, cols: { b: 3 } };
+  it('treats unset widths and columns as 1', () => {
+    expect(sameMasonry(m, { order: ['a', 'b'], widths: { a: 2, b: 1 }, cols: { a: 1, b: 3 } })).toBe(true);
+  });
+  it('sees a moved, resized or reordered card', () => {
+    expect(sameMasonry(m, { ...m, order: ['b', 'a'] })).toBe(false);
+    expect(sameMasonry(m, { ...m, widths: { a: 3 } })).toBe(false);
+    expect(sameMasonry(m, { ...m, cols: { b: 2 } })).toBe(false);
   });
 });

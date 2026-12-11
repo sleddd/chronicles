@@ -132,7 +132,7 @@ export const ASSISTANT_RULES: Rule[] = [
   { method: 'PUT', path: new RegExp(`^/api/doses/${UUID}$`), feature: 'doses' },
 
   { method: 'GET', path: /^\/api\/finance\/bills$/, feature: 'bills' },
-  // A new bill (its quick entry), or a payment on one (the version it replaces kept for the owner)
+  // A new bill (its quick entry, sent with `create`), or a payment on one that exists (the version it replaces kept for the owner)
   { method: 'PUT', path: new RegExp(`^/api/finance/bills/${UUID}$`), feature: 'bills' },
   // Budget categories, read only: what a new bill or spending is filed under
   { method: 'GET', path: /^\/api\/finance\/budget$/, feature: 'bills' },

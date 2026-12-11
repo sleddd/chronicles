@@ -108,3 +108,10 @@ export function resizeCard(m: Masonry, key: string, w: number, col?: number): Ma
   const next = { ...t, widths: { ...t.widths, [key]: w === 2 || w === 3 ? w : 1 }, cols: { ...t.cols, [key]: col ?? t.cols[key] } };
   return tidyMasonry(next);
 }
+
+/** Whether two arrangements put every card in the same place at the same width (a drop or a
+    resize that changed nothing isn't saved) */
+export function sameMasonry(a: Masonry, b: Masonry): boolean {
+  if (a.order.join(' ') !== b.order.join(' ')) return false;
+  return a.order.every(k => (a.widths[k] ?? 1) === (b.widths[k] ?? 1) && (a.cols[k] ?? 1) === (b.cols[k] ?? 1));
+}

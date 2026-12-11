@@ -15,6 +15,7 @@ import { formatRating, mediaSubtitle, shelfLabel } from '../utils/media.js';
 import { Chip } from '../components/molecules/fields/formKit.js';
 import { useMediaQuery } from '../hooks/useMediaQuery.js';
 import { publicShelf as publicShelfApi, type PublicShelfPage, type PublicShelfQuery } from '../services/api.js';
+import { useForcedTheme } from '../hooks/useDarkAuthTheme.js';
 
 /* Someone's public shelf, opened from its link: the title, the same search
    and Type / Shelf / Rating / Sort as the owner's page, and the posters —
@@ -147,6 +148,8 @@ type State =
   | { status: 'done'; data: PublicShelfPage; items: PublicShelfPage['items']; loadingMore: boolean };
 
 export function PublicShelfView() {
+  // Always light (the page pins the light tokens): the page behind it and the browser bar too
+  useForcedTheme('light');
   const { token = '' } = useParams<{ token: string }>();
   const phone = useMediaQuery('(max-width: 768px)');
   const [filters, setFilters] = useState<MediaFilters>(EMPTY_MEDIA_FILTERS);

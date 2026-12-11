@@ -13,14 +13,12 @@ import { duplicateEntryFields } from '../utils/entryDuplicate.js';
 import { QUICK_PLACEHOLDER } from '../utils/quickPlaceholder.js';
 import { useLocation, useNavigate } from 'react-router-dom';
 import styled, { css, keyframes } from 'styled-components';
-import { glassBar } from '../styles/wallpaper.js';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { PillButton } from '../components/atoms/PillButton.js';
 import { faXmark } from '@fortawesome/free-solid-svg-icons';
 import { AppTemplate } from '../components/templates/AppTemplate.js';
 import { JournalTemplate, SidePanel, EditorPanel } from '../components/templates/JournalTemplate.js';
 import { LoadingCenter } from '../components/atoms/LoadingCenter.js';
-import { SidePadding } from '../components/atoms/SidePadding.js';
 import { ViewTabs } from '../components/organisms/ViewTabs.js';
 import { EntryList } from '../components/organisms/EntryList.js';
 import { EntryForm, FIELDS_ROW_MAX, TASK_ROW_MAX } from '../components/organisms/EntryForm.js';
@@ -247,7 +245,6 @@ export function JournalView() {
   const imagesReady = imagesEnabled && imagesConfigured;
   const navigate = useNavigate();
 
-  const selectedDate = useUIStore(s => s.selectedDate);
   const setSelectedDate = useUIStore(s => s.setSelectedDate);
   const [editorExpanded, setEditorExpanded] = useState(false);
   const [editorContent, setEditorContent] = useState('');

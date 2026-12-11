@@ -23,7 +23,6 @@ import { toDateStr } from '../utils/dateUtils.js';
 import { DEFAULT_NUTRIENT_GOALS, type NutrientGoals } from '../types/nutrition.js';
 import { useEntriesStore } from '../stores/entriesStore.js';
 import { useInitializeData } from '../hooks/useInitializeData.js';
-import { NAV_COMPACT } from '../styles/breakpoints.js';
 
 /* ── Layout (mirrors HealthView) ── */
 

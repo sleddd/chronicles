@@ -1,5 +1,5 @@
 import { ChangeFields, type ChangeFieldValues } from '../molecules/fields/ChangeFields.js';
-import { useState, useEffect, useMemo, useCallback, useRef, Fragment, type MutableRefObject, type ReactNode, type CSSProperties } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef, type MutableRefObject, type ReactNode, type CSSProperties } from 'react';
 import styled, { css, keyframes } from 'styled-components';
 import { onPhoto, photoTokens, solidUnderPhoto } from '../../styles/wallpaper.js';
 import { cardLabel } from '../../styles/cardLabel.js';
@@ -1014,26 +1014,6 @@ const JournalSaveSide = styled.div`
   margin-left: auto;
 `;
 
-/* T, the pencil and the mic — plain, in the text colour */
-const QuickTools = styled.div<{ $beside?: boolean }>`
-  display: flex;
-  gap: 2px;
-  margin-left: -6px;
-  /* Quiet tools (the writing comes first); full colour on hover */
-  & > button { width: 34px; height: 34px; color: var(--text-muted); opacity: 0.8; }
-  & > button:hover { opacity: 1; }
-  & > button[aria-pressed="true"] { color: var(--color-accent); opacity: 1; }
-  /* Beside the writing area, at its top right — in reach without scrolling down */
-  ${({ $beside }) => ($beside ? `
-    position: absolute;
-    top: 24px;
-    right: 24px;
-    z-index: 3;
-    margin-left: 0;
-    @media (max-width: 640px) { top: 18px; right: 12px; }
-  ` : '')}
-`;
-
 /* The Quick entry open: the question and topic picker as the card's first line, where
    the writing area's placeholder was (that placeholder is left empty) */
 const QuickCardPrompt = styled(PromptLine)`
@@ -1536,7 +1516,6 @@ export function EntryForm({
     return () => clearInterval(id);
   }, [lastSavedAt]);
   const entries = useEntriesStore(s => s.decryptedEntries);
-  const updateDecryptedEntry = useEntriesStore(s => s.updateDecryptedEntry);
   const topicCustomFields = useUIStore(s => s.topicCustomFields);
   const cycleTrackingEnabled = useUIStore(s => s.cycleTrackingEnabled);
   const calendarSyncEnabled = useUIStore(s => s.calendarSyncEnabled);

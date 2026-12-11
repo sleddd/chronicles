@@ -38,7 +38,6 @@ export const LIGHT_TOKENS = `
   --focus-ring: #80868f;
   --logo-top: rgb(23, 73, 71);
   --logo-mid: rgb(34, 107, 105);
-  --logo-low: rgb(44, 140, 138);
   --logo-end: #34a5a2;
   color-scheme: light;
 `;

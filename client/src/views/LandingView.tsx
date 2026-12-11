@@ -8,6 +8,7 @@ import { ScreenSlideshow } from '../components/organisms/landing/ScreenSlideshow
 import { BetaSignup } from '../components/organisms/landing/BetaSignup.js';
 import { useScrollReveal } from '../hooks/useScrollReveal.js';
 import { BETA_DETAILS } from '@shared/legal/index.js';
+import { useForcedTheme } from '../hooks/useDarkAuthTheme.js';
 
 /* The public home page at `/` (2026-11, the user's mockup): the hero on the photo with the app's
    slideshow, the problem, how it works (with an example goal), what's inside and a numbered row
@@ -640,6 +641,8 @@ function isInstalledApp(): boolean {
 const lines = (t: string) => t.split('\n').map((line, n) => <span key={n}>{n > 0 && <br />}{line}</span>);
 
 export function LandingView() {
+  // Always light (the page pins the light tokens): the page behind it and the browser bar too
+  useForcedTheme('light');
   const { isAuthenticated } = useAuth();
   const revealRef = useRef<HTMLDivElement>(null);
   useScrollReveal(revealRef);

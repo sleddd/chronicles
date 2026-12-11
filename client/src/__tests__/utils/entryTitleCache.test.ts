@@ -14,6 +14,7 @@ describe('entry title cache', () => {
     expect(clearKey).toContain('dropDecryptedState()');
     const drop = ctx.split('function dropDecryptedState(): void {')[1]?.split('\n}\n')[0] ?? '';
     expect(drop).toContain('clearEntryTitleCache()');
+    expect(drop).toContain('clearQuickDraft()');
   });
 });
 

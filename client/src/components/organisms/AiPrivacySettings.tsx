@@ -22,7 +22,7 @@ const APP_ONLY_FEATURES = new Set<AiFeatureKey>(['habits', 'bills']);
 const FEATURE_NOTES: Record<AiFeatureKey, (app: boolean) => string> = {
   doses: app => `When on, AI never gets a medication’s name and dose to estimate its nutrients${app ? ', and the Chronicles AI app can’t see or tick doses' : ''}.`,
   habits: () => 'When on, the Chronicles AI app can’t see or tick habits.',
-  bills: () => 'When on, the Chronicles AI app can’t see bills or record payments.',
+  bills: () => 'When on, the Chronicles AI app can’t see bills or budget categories, record payments, or add bills or spending.',
   vision: app => `When on, AI plan never gets your vision, the vision of each area or your goal categories${app ? ', and neither does the Chronicles AI app' : ''}.`,
 };
 
@@ -109,7 +109,7 @@ export function AiPrivacySettings({ inAppAiOn }: { inAppAiOn: boolean }) {
         <SettingsGroup label="Chronicles AI app">
           <SettingsActionRow
             title="Chronicles AI app (Mac and iPad)"
-            description="When on, the Mac and iPad AI app signs in with your password, holds your saved In-App AI key while open, and respects items hidden from AI. It can add entries, log bill payments, check off doses, habits, or tasks, and delete entries—with undo available below. An entry it deletes is kept below until you restore or remove it. Manage active sign-ins under Security → Sessions; turning this off signs all out."
+            description="When on, the Mac and iPad AI app signs in with your password, holds your saved In-App AI key while open, and respects items hidden from AI. It can add entries, bills and spending, log bill payments, check off doses, habits, or tasks, and delete entries—with undo available below. An entry it deletes is kept below until you restore or remove it. It shows your background too, your own photo included, even when that photo comes from an entry hidden from AI. Manage active sign-ins under Security → Sessions; turning this off signs all out."
             action={<Toggle checked={privacy.appEnabled} disabled={saving}
               onChange={v => { void save(now => ({ ...now, appEnabled: v })); }} aria-label="Chronicles AI app" />}
           />

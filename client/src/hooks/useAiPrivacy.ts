@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useOptionalAuth } from '../contexts/AuthContext.js';
 import { getAiPrivacy, subscribeAiPrivacy, type AiPrivacy } from '../services/aiPrivacy.js';
 import { getAiConfigValue, subscribeAi } from '../services/aiAssistant.js';
 
@@ -15,4 +16,12 @@ export function useAiIsOn(): boolean {
   const [inApp, setInApp] = useState(() => getAiConfigValue()?.enabled === true);
   useEffect(() => subscribeAi(() => setInApp(getAiConfigValue()?.enabled === true)), []);
   return inApp || privacy.appEnabled;
+}
+
+/** Does this account use the Chronicles AI app — on its list and switched on? The copies made
+    only for that app (media photos, the background) are made only then. */
+export function useAiAppInUse(): boolean {
+  const privacy = useAiPrivacy();
+  const user = useOptionalAuth()?.user;
+  return user?.assistantAvailable === true && privacy.appEnabled;
 }

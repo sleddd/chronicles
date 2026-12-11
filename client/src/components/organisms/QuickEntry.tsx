@@ -33,7 +33,7 @@ export function QuickEntry() {
   const topicCustomFields = useUIStore(s => s.topicCustomFields);
   const financeOn = useEntriesStore(s => s.featureFlags.financeEnabled === true);
   const [finance, setFinance] = useState<QuickFinanceKind | null>(null);
-  const { encryptPost, encryptNewPost } = useEncryption();
+  const { encryptNewPost } = useEncryption();
   const [typedContent, setContent] = useState('');
   const [topicId, setTopicId] = useState<number | null>(null);
   const [typedFields, setCustomFields] = useState<Record<string, unknown>>({});

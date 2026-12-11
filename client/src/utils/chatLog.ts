@@ -58,9 +58,38 @@ export function parseLogReply(reply: string, topics: TopicRef[]): LogItem[] {
   return out;
 }
 
+/** What a /log reply says besides its commands (a question back, a caveat), else '' — shown above
+    the review so nothing the AI wrote is lost */
+export function logReplyNote(reply: string): string {
+  return reply.split('\n')
+    .map(raw => raw.replace(/`\/(?:save|took|slept)\b[^`\n]*`/gi, '').trim())
+    .filter(line => !/^(?:[-*•]\s*|\d+[.)]\s*)?\/(?:save|took|slept)\b/i.test(line))
+    // A bullet or number whose command was taken out
+    .filter(line => !/^(?:[-*•]|\d+[.)])$/.test(line))
+    .join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
 /** How an item reads in the review: "Symptom · Migraine | severity: 7", "Took Ibuprofen", "Slept 5 h" */
 export function logItemLabel(item: LogItem): string {
   if (item.kind === 'took') return `Took ${item.name}`;
   if (item.kind === 'slept') return `Slept ${item.hours} h`;
   return `${item.topic.name} · ${item.text}`;
+}
+
+export interface MedOption { id: number; title: string }
+export type MedMatch = { kind: 'one'; med: MedOption } | { kind: 'several'; titles: string[] } | { kind: 'none' };
+
+/** The medication a /took line means: the same name first, else the names it starts, else
+    the names holding it. Two at the same level are never guessed between — ticking the
+    wrong medication's dose is worse than asking ("vitamin" → Vitamin D3 or Vitamin B12?) */
+export function matchMedication(name: string, meds: MedOption[]): MedMatch {
+  const want = name.trim().toLowerCase();
+  if (!want) return { kind: 'none' };
+  const lower = (m: MedOption) => m.title.trim().toLowerCase();
+  for (const test of [(t: string) => t === want, (t: string) => t.startsWith(want), (t: string) => t.includes(want)]) {
+    const found = meds.filter(m => test(lower(m)));
+    if (found.length === 1) return { kind: 'one', med: found[0] };
+    if (found.length > 1) return { kind: 'several', titles: found.map(m => m.title) };
+  }
+  return { kind: 'none' };
 }

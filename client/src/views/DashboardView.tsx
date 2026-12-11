@@ -3,7 +3,6 @@ import {
   DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors,
 } from '@dnd-kit/core';
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
-import { gridFrom, type GridRow } from '../utils/dashboardGrid.js';
 import { DashboardMasonry } from '../components/organisms/DashboardMasonry.js';
 import { MASONRY_ONE_COLUMN, type Masonry } from '../utils/dashboardMasonry.js';
 import { CSS } from '@dnd-kit/utilities';
@@ -143,21 +142,24 @@ interface DashboardConfig {
   glanceShoppingSetup?: boolean;
   /** Priorities, Wins, Coming up and the Shopping list became cards again: switched back on once */
   agendaCardsSetup?: boolean;
-  /** The zones in thirds (under the Quick entry, Your Agenda's top row): their rows of columns,
-      each column a stack of cards (utils/dashboardGrid) */
-  grids?: { head?: GridRow[]; top?: GridRow[] };
+  /** An older layout's rows of columns (before the masonry): no longer read, only cleared by
+      migratedDashboard and kept in `layoutBefore` */
+  grids?: OldGrids;
   /** The 2026-12 layout (a row of Priorities | Wellness check-in | Quick log over Your Agenda, Habits and
       Progress beside its schedule) was put in place once; the arrangement before it is kept in `layoutBefore` */
   rowsLayoutSetup?: boolean;
   /** The masonry layout (one area, columns of stacked cards, the agenda a card in it) was put in place once */
   masonrySetup?: boolean;
   /** Each card's width in the one masonry area (1 = a third, 2 = two thirds, 3 = the full width).
-      Once set, `layout.top` is the cards' order there; before it, both come from `grids` */
+      `layout.top` is the cards' order there */
   cardWidths?: Record<string, number>;
   /** …and the column each card starts in (1–3): a card stays in the column it was dropped in */
   cardCols?: Record<string, number>;
-  layoutBefore?: { layout?: Layout; grids?: { head?: GridRow[]; top?: GridRow[] } };
+  layoutBefore?: { layout?: Layout; grids?: OldGrids };
 }
+
+/** An older layout's saved rows, kept as they were (never read) */
+type OldGrids = { head?: unknown[]; top?: unknown[] };
 
 
 
@@ -165,8 +167,8 @@ interface DashboardConfig {
     place in it. (`top` is the only key; the name is kept so saved layouts still read) */
 const COLS = ['top'] as const;
 type ColId = typeof COLS[number];
-/** The saved order. `head` / `agenda` / `left` / `right` / `side` are older layouts' areas: read
-    once, their cards join the one layout in the order they were on the page */
+/** The saved order. `head` / `agenda` / `left` / `right` / `side` were older layouts' areas:
+    migratedDashboard clears them, so only `top` is read */
 type Layout = { head?: SectionKey[]; top?: SectionKey[]; agenda?: SectionKey[]; left?: SectionKey[]; right?: SectionKey[]; side?: SectionKey[] };
 type FullLayout = Record<ColId, SectionKey[]>;
 
@@ -177,8 +179,6 @@ const DEFAULT_RIGHT: SectionKey[] = ['recent', 'shopping', 'mantra', 'time', 'me
 const FIRST_ROW: SectionKey[] = ['priorities', 'wellness', 'quickLog'];
 /** …and the cards stacked beside Today's Plan (only Habits shows: the goals card and the tasks with no day are gone) */
 const BESIDE_PLAN: SectionKey[] = ['habits', 'progress', 'noDay'];
-const interleave = (a: SectionKey[], b: SectionKey[]) =>
-  Array.from({ length: Math.max(a.length, b.length) }, (_, i) => [a[i], b[i]]).flat().filter((k): k is SectionKey => !!k);
 
 /** The default arrangement (the user's own, 2026-12-06): a two-thirds column of the wide cards
     beside a one-third column of the small ones. In the page's order, which is the order on phones */
@@ -197,19 +197,9 @@ const DEFAULT_LAYOUT: FullLayout = {
   ],
 };
 
-/** An older layout's column cards (or the default ones), in turn left / right: dealt three across */
-function columnKeys(saved?: Layout): SectionKey[] {
-  if (!saved || saved.agenda) return interleave(DEFAULT_LEFT, DEFAULT_RIGHT);
-  const legacy = (k: SectionKey) => !BESIDE_PLAN.includes(k);
-  return [...interleave((saved.left ?? []).filter(legacy), (saved.right ?? []).filter(legacy)), ...(saved.side ?? []).filter(legacy)];
-}
-
-/** The saved layout with any card it doesn't know put back in its default place. An older one's
-    areas all join the one layout */
+/** The saved layout with any card it doesn't know put back in its default place */
 function fullLayout(saved?: Layout): FullLayout {
-  // Everything is in `top` now: an older layout's other zones join it, in the order they were on the page
-  const base: Partial<FullLayout> = !saved ? DEFAULT_LAYOUT
-    : { top: [...(saved.head ?? []), ...(saved.top ?? []), ...(saved.agenda ? saved.agenda : columnKeys(saved))] };
+  const base: Partial<FullLayout> = saved?.top ? { top: saved.top } : DEFAULT_LAYOUT;
   const all = COLS.flatMap(c => DEFAULT_LAYOUT[c]);
   const seen = new Set<SectionKey>();
   const out = {} as FullLayout;
@@ -223,12 +213,6 @@ function fullLayout(saved?: Layout): FullLayout {
   return out;
 }
 
-/** An older layout's saved rows: its first area (`head`), then the rest (anything they don't hold is
-    added at the end by gridFrom) */
-function savedGrid(grids: NonNullable<DashboardConfig['grids']>): unknown {
-  return [...(grids.head ?? []), ...(grids.top ?? [])];
-}
-
 /** The one masonry area: the cards' order, and each one's width (a third, two thirds, full) and
     first column. Nothing saved = the default arrangement; an older layout's rows are read once */
 export function masonryFrom(config: DashboardConfig, keys: SectionKey[]): { order: SectionKey[]; widths: Map<SectionKey, 1 | 2 | 3>; cols: Map<SectionKey, number> } {
@@ -236,25 +220,10 @@ export function masonryFrom(config: DashboardConfig, keys: SectionKey[]): { orde
   const cols = new Map<SectionKey, number>();
   // Every card starts from its default place…
   for (const k of keys) { const d = defaultPlace(k); widths.set(k, d.w); cols.set(k, d.col); }
-  let order = keys;
-  if (config.cardWidths) {
-    // …then takes the width and column it was dragged to
-    for (const [k, w] of Object.entries(config.cardWidths)) if (w === 1 || w === 2 || w === 3) widths.set(k as SectionKey, w);
-    for (const [k, c] of Object.entries(config.cardCols ?? {})) if (c === 1 || c === 2 || c === 3) cols.set(k as SectionKey, c);
-  } else if (config.grids?.top || config.grids?.head) {
-    // An older layout's rows, read once: row by row, its columns' cards taken in turn
-    const rows = gridFrom(savedGrid(config.grids), keys, columnKeys(config.layout));
-    order = [];
-    for (const row of rows) {
-      let start = 1;
-      for (const cell of row) {
-        for (const k of cell.keys) { widths.set(k as SectionKey, cell.w as 1 | 2 | 3); cols.set(k as SectionKey, start); }
-        start += cell.w;
-      }
-      const depth = Math.max(...row.map(c => c.keys.length));
-      for (let d = 0; d < depth; d++) for (const c of row) if (c.keys[d]) order.push(c.keys[d] as SectionKey);
-    }
-  }
+  const order = keys;
+  // …then takes the width and column it was dragged to
+  for (const [k, w] of Object.entries(config.cardWidths ?? {})) if (w === 1 || w === 2 || w === 3) widths.set(k as SectionKey, w);
+  for (const [k, c] of Object.entries(config.cardCols ?? {})) if (c === 1 || c === 2 || c === 3) cols.set(k as SectionKey, c);
   // A card never runs past the third column
   for (const k of order) cols.set(k, Math.max(1, Math.min(cols.get(k) ?? 1, 4 - (widths.get(k) ?? 1))));
   return { order, widths, cols };
@@ -2127,11 +2096,18 @@ function TimeTracked() {
   const now = useNow(!!running);
 
   const trackingTopics = useMemo(() => new Set(allTopics.filter(t => isTimeTrackingTopic(t.name)).map(t => t.id)), [allTopics]);
+  // The entries that can have a row: any with tracked time, and every Time Tracking activity.
+  // Worked out when the journal or the sessions change — never each second while a timer runs
+  const candidates = useMemo(() => {
+    const timed = new Set(sessions.map(x => x.entryId));
+    return entries
+      .filter(e => timed.has(e.id) || trackingTopics.has((e.metadata as Record<string, unknown>)?._taxonomyId as number))
+      .map(e => ({ entry: e, name: entryTitleText(e.content) || builtinEntryName(cfOf(e)) || 'Untitled' }));
+  }, [entries, sessions, trackingTopics]);
   const byEntry = timeByEntry(sessions, timePeriodStart(period, now), now);
-  const nameOf = (e: DecryptedPost) => entryTitleText(e.content) || builtinEntryName(cfOf(e)) || 'Untitled';
-  const rows = entries
-    .filter(e => byEntry.has(e.id) || running?.entryId === e.id || trackingTopics.has((e.metadata as Record<string, unknown>)?._taxonomyId as number))
-    .map(e => ({ entry: e, ms: byEntry.get(e.id) ?? 0, name: nameOf(e) }))
+  const rows = candidates
+    .filter(({ entry: e }) => byEntry.has(e.id) || running?.entryId === e.id || trackingTopics.has((e.metadata as Record<string, unknown>)?._taxonomyId as number))
+    .map(({ entry, name }) => ({ entry, ms: byEntry.get(entry.id) ?? 0, name }))
     .sort((a, b) => Number(running?.entryId === b.entry.id) - Number(running?.entryId === a.entry.id) || b.ms - a.ms || a.name.localeCompare(b.name));
   const total = [...byEntry.values()].reduce((t, v) => t + v, 0);
   const shown = showAll ? rows : rows.slice(0, TIME_ROWS);
@@ -2467,7 +2443,12 @@ export function DashboardView() {
       .sort((a, b) => a.id - b.id)
       .flatMap(e => parseQuoteText(stripHtml(e.content)) ?? []);
   }, [quoteEntries, quoteTopics]);
-  const [config, saveConfig, configLoaded] = useEncryptedSetting<DashboardConfig>('dashboardConfig', DEFAULT_CONFIG);
+  const [storedConfig, saveConfig, configLoaded] = useEncryptedSetting<DashboardConfig>('dashboardConfig', DEFAULT_CONFIG);
+  // The page works from the up-to-date config (migratedDashboard), so every save carries its
+  // one-time steps too: one made before the migration's own save landed (or after it failed)
+  // can't leave a layout that the next load's migration then clears
+  const pendingMigration = useMemo(() => (configLoaded ? migratedDashboard(storedConfig) : null), [configLoaded, storedConfig]);
+  const config = pendingMigration ?? storedConfig;
   // A change to the dashboard's own setup (layout, folds, switches) that didn't save says so,
   // rather than leaving an unhandled rejection and quietly going back on the next load
   const saveDash = (next: DashboardConfig) => saveConfig(next).catch(err => {
@@ -2550,10 +2531,8 @@ export function DashboardView() {
 
   // An older saved dashboard is brought up to date once (see migratedDashboard)
   useEffect(() => {
-    if (!configLoaded) return;
-    const next = migratedDashboard(config);
-    if (next) void saveConfig(next).catch(err => console.warn('Couldn’t bring the saved dashboard up to date:', err instanceof Error ? err.message : err));
-  }, [configLoaded, config.rowsLayoutSetup, config.agendaCardsSetup, config.masonrySetup]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (pendingMigration) void saveConfig(pendingMigration).catch(err => console.warn('Couldn’t bring the saved dashboard up to date:', err instanceof Error ? err.message : err));
+  }, [pendingMigration]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A passkey is offered only where this browser can open the journal with one.
   // Every hook sits above the early return below: these two once came after

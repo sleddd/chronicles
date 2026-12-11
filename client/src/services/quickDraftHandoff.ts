@@ -22,3 +22,8 @@ export function takeQuickDraft(): QuickDraft | null {
   waiting = null;
   return draft;
 }
+
+/** The session ended: a draft nobody picked up goes with everything else decrypted */
+export function clearQuickDraft(): void {
+  waiting = null;
+}

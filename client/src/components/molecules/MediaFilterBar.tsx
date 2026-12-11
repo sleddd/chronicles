@@ -59,11 +59,12 @@ export const MediaToolBox = styled.div<{ $phone: boolean }>`
     backdrop-filter: none;
   }
 
-  /* No photo: just the outline, no fill (either theme) */
+  /* Light with no photo: just the outline, no fill */
   html:not([data-wallpaper]) & { background: transparent; }
   /* Dark: the controls' one solid colour (the widget surface, --bg-panel) and a faint outline, on the photo and off it —
-     nothing see-through, no blur (the user's rule), the theme's own text colours */
-  html[data-theme='dark'] &, html[data-wallpaper][data-theme='dark'] &, html[data-theme='dark']:not([data-wallpaper]) & {
+     nothing see-through, no blur (the user's rule), the theme's own text colours. The second
+     selector matches glassControl's own dark rule in weight, so this box's outline wins on the photo */
+  html[data-theme='dark'] &, html[data-wallpaper][data-theme='dark'] & {
     background: var(--bg-panel);
     border-color: var(--border-subtle);
     -webkit-backdrop-filter: none;

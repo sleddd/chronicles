@@ -75,10 +75,18 @@ const own = existsSync(SRC)
   ? readdirSync(SRC).filter(f => /\.(jpe?g|png|webp)$/i.test(f) && !f.endsWith('-unsplash.jpg')).map(f => ({ id: ownId(f), file: f })).filter(o => !removed.has(o.id))
   : [];
 
-const todo = [
-  ...originals.map(id => ({ id, file: `${id}-unsplash.jpg` })),
-  ...own,
-].filter(({ id, file }) => {
+/* Two originals that come to the same id ("photo.jpg" and "photo.webp", "IMG 1.jpg" and
+   "img-1.png") would be built over each other, and which one won would be chance: stop and say which */
+const sources = [...originals.map(id => ({ id, file: `${id}-unsplash.jpg` })), ...own];
+const byId = new Map();
+for (const { id, file } of sources) byId.set(id, [...(byId.get(id) ?? []), file]);
+const clashes = [...byId].filter(([, files]) => files.length > 1);
+if (clashes.length) {
+  for (const [id, files] of clashes) console.error(`Two photos would both be ${id}: ${files.join(', ')}. Rename one.`);
+  process.exit(1);
+}
+
+const todo = sources.filter(({ id, file }) => {
   const out = join(OUT, `${id}.jpg`), thumb = join(THUMBS, `${id}.jpg`);
   if (!existsSync(out) || !existsSync(thumb)) return true;
   // An original edited since it was built (re-cropped, retouched) is built again

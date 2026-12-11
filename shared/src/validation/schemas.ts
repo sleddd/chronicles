@@ -453,12 +453,14 @@ export const financeRecordIdSchema = z.string().uuid('Invalid record id');
 export const putFinanceRecordSchema = z.object({
   payload: ciphertext(350_000, 'Record too large'),
   iv: IV_FIELD,
+  /** The Chronicles AI app adding a record rather than changing one (routes/finance.ts) */
+  create: z.literal(true).optional(),
 });
 
 // Re-encrypting records already stored (a new master key): each one is
 // replaced in place, never created, so a deleted record can't come back
 export const resealFinanceRecordsSchema = z.object({
-  records: z.array(putFinanceRecordSchema.extend({ id: financeRecordIdSchema })).min(1).max(200),
+  records: z.array(putFinanceRecordSchema.omit({ create: true }).extend({ id: financeRecordIdSchema })).min(1).max(200),
 }).strict();
 
 // Topics: the name and icon are encrypted in the browser ({ name, icon } as one

@@ -6,13 +6,14 @@
    and worst severity, doses taken, skipped and missed, what changed, and the
    daily log. A day with nothing logged is said to be unknown, not symptom-free. */
 
-import { dayList, severityBand, type SeverityBand } from './healthReport.js';
+import { addDays, dayList, severityBand, type SeverityBand } from './healthReport.js';
 import type { MedChange } from './healthChanges.js';
 
 export interface DrSymptom {
   entryId: number;
   name: string;
-  severity: number;
+  /** 1–10, or null when no severity was given */
+  severity: number | null;
   day: string;
   /** "HH:MM" or '' */
   time: string;
@@ -27,7 +28,7 @@ export interface DrMedication {
   id: number;
   name: string;
   dosage: string;
-  /** Daily times ("08:00") — none, or an as-needed / weekly one, has no adherence */
+  /** Today's daily times ("08:00"); earlier ones come from its `times` changes. None, or an as-needed / weekly one, has no adherence */
   times: string[];
   asNeeded: boolean;
   weekly: boolean;
@@ -64,17 +65,23 @@ export interface DrInput {
   days: DrDay[];
   /** Other recorded changes (medication changes are read from `medications`) */
   changes: { date: string; text: string }[];
+  /** False when the dose records couldn't be read: doses are left out rather than called missed */
+  dosesLoaded: boolean;
+  /** Days with a daily-inventory answer (utils/healthEntries `inventoryFromEntries`): with the
+      symptom days, the days counted as logged — the same days Health → Reports counts */
+  answeredDays?: string[];
 }
 
 export interface DrSymptomRow {
   name: string;
   days: number;
-  average: number;
-  worst: number;
-  worstDay: string;
+  /** Over the days with a severity given; null when none had one */
+  average: number | null;
+  worst: number | null;
+  worstDay: string | null;
   flareDays: number;
-  /** One cell per day (or week, past 31 days) */
-  cells: (SeverityBand | 'none' | 'unlogged')[];
+  /** One cell per day (or week, past 31 days); 'unrated': logged with no severity given */
+  cells: (SeverityBand | 'none' | 'unlogged' | 'unrated')[];
 }
 
 export type DoseCell = 'all' | 'some' | 'none' | 'off';
@@ -93,6 +100,9 @@ export interface DrMedRow {
 }
 
 export interface DoctorReport {
+  /** The range the sheet covers: never past today, and at most the last MAX_REPORT_DAYS */
+  from: string;
+  to: string;
   days: string[];
   /** The squares' unit: a day, or a week past 31 days */
   unit: 'day' | 'week';
@@ -104,15 +114,16 @@ export interface DoctorReport {
   sleep: { nights: number; average: number | null; short: number };
   medications: DrMedRow[];
   impacts: { day: string; symptom: string; impact: string }[];
-  flares: { day: string; symptom: string; severity: number; recovery: string; helped: string }[];
+  flares: { day: string; symptom: string; severity: number | null; recovery: string; helped: string }[];
   changes: { date: string; text: string }[];
   log: { day: string; lines: string[] }[];
 }
 
 const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
 const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
-const plural = (n: number, a: string, b: string) => (n === 1 ? a : b);
-const one = (x: number) => (Math.round(x * 10) / 10).toFixed(1).replace(/\.0$/, '');
+export const plural = (n: number, a: string, b: string) => (n === 1 ? a : b);
+/** 6.5 → "6.5", 7 → "7" */
+export const one = (x: number) => (Math.round(x * 10) / 10).toFixed(1).replace(/\.0$/, '');
 const minutes = (hhmm: string) => { const m = /^(\d{1,2}):(\d{2})/.exec(hhmm); return m ? Number(m[1]) * 60 + Number(m[2]) : 0; };
 const WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
 const count = (n: number) => (n < WORDS.length ? WORDS[n] : String(n));
@@ -130,21 +141,43 @@ function medChangeText(name: string, c: MedChange): string {
   return `${name}: ${CHANGE_TEXT[c.kind].toLowerCase()} ${c.from || '—'} → ${c.to || '—'}`;
 }
 
-/** The days a medication was due: from when it started (or was written) until it stopped */
-function dueSpan(m: DrMedication, from: string, to: string): [string, string] | null {
-  const started = m.changes.filter(c => c.kind === 'started').map(c => c.date).sort().pop();
-  const stopped = m.changes.filter(c => c.kind === 'stopped').map(c => c.date).sort().pop();
-  const start = [from, started ?? m.createdDay].sort()[1];
-  let end = to;
-  if (stopped && (!started || stopped >= started)) end = stopped < end ? stopped : end;
-  else if (!m.isActive) return null; // off now with no record of when it stopped: nothing to call missed
-  return start <= end ? [start, end] : null;
+/** "08:00, 20:00" (how a change of times is recorded) → ["08:00", "20:00"] */
+const timeList = (text: string | undefined) => (text ?? '').split(',').map(t => t.trim()).filter(t => /^\d{1,2}:\d{2}/.test(t));
+
+/** The reminder times in effect on a day: a change of times applies from its own day on,
+    so a day before a change had that change's "from" times */
+function timesOn(m: DrMedication): (day: string) => string[] {
+  const changes = m.changes.filter(c => c.kind === 'times').sort((a, b) => a.date.localeCompare(b.date));
+  return day => {
+    const next = changes.find(c => c.date > day);
+    return next ? timeList(next.from) : m.times;
+  };
 }
+
+/** Whether a medication was being taken on a day, from its started / stopped changes.
+    A day it was started or stopped counts. With none recorded: from the day it was
+    written, while it is still on; one switched off with no record of when has nothing due. */
+function takingOn(m: DrMedication): (day: string) => boolean {
+  const events = m.changes.filter(c => c.kind === 'started' || c.kind === 'stopped').sort((a, b) => a.date.localeCompare(b.date));
+  return day => {
+    if (events.some(e => e.date === day)) return true;
+    const before = events.filter(e => e.date < day);
+    if (before.length) return before[before.length - 1].kind === 'started';
+    if (events.length) return events[0].kind === 'stopped' && day >= m.createdDay;
+    return m.isActive && day >= m.createdDay;
+  };
+}
+
+/** The longest stretch one sheet covers (dayList stops there too) */
+export const MAX_REPORT_DAYS = 1000;
 
 export function buildDoctorReport(input: DrInput): DoctorReport {
   const end = input.to < input.today ? input.to : input.today;
-  const days = dayList(input.from, end);
-  const inRange = (d: string) => d >= input.from && d <= end;
+  // A last visit years back: the most recent MAX_REPORT_DAYS, every part of the sheet over the same days
+  const earliest = addDays(end, -(MAX_REPORT_DAYS - 1));
+  const from = input.from < earliest ? earliest : input.from;
+  const days = dayList(from, end);
+  const inRange = (d: string) => d >= from && d <= end;
   const unit: 'day' | 'week' = days.length > 31 ? 'week' : 'day';
   const chunks: string[][] = [];
   for (let i = 0; i < days.length; i += unit === 'week' ? 7 : 1) chunks.push(days.slice(i, i + (unit === 'week' ? 7 : 1)));
@@ -152,7 +185,11 @@ export function buildDoctorReport(input: DrInput): DoctorReport {
 
   const symptoms = input.symptoms.filter(s => inRange(s.day));
   const dayInfo = new Map(input.days.filter(d => inRange(d.date)).map(d => [d.date, d]));
-  const loggedSet = new Set<string>([...symptoms.map(s => s.day), ...[...dayInfo.values()].filter(d => d.sleepHours || d.mood).map(d => d.date)]);
+  const loggedSet = new Set<string>([
+    ...symptoms.map(s => s.day),
+    ...(input.answeredDays ?? []).filter(inRange),
+    ...[...dayInfo.values()].filter(d => d.sleepHours || d.mood).map(d => d.date),
+  ]);
 
   // Symptoms by name: days, average and worst severity
   const byName = new Map<string, { name: string; perDay: Map<string, number>; flareDays: Set<string> }>();
@@ -160,51 +197,56 @@ export function buildDoctorReport(input: DrInput): DoctorReport {
     const k = norm(s.name);
     if (!k) continue;
     const cur = byName.get(k) ?? { name: s.name.trim(), perDay: new Map(), flareDays: new Set() };
-    cur.perDay.set(s.day, Math.max(cur.perDay.get(s.day) ?? 0, s.severity || 5));
+    // 0 = logged that day with no severity given
+    cur.perDay.set(s.day, Math.max(cur.perDay.get(s.day) ?? 0, s.severity ?? 0));
     if (s.flare) cur.flareDays.add(s.day);
     byName.set(k, cur);
   }
   const symptomRows: DrSymptomRow[] = [...byName.values()].map(v => {
-    const sevs = [...v.perDay.values()];
-    const worst = Math.max(...sevs);
-    const worstDay = [...v.perDay].filter(([, n]) => n === worst).map(([d]) => d).sort()[0];
+    const rated = [...v.perDay.values()].filter(n => n > 0);
+    const worst = rated.length ? Math.max(...rated) : null;
+    const worstDay = worst === null ? null : [...v.perDay].filter(([, n]) => n === worst).map(([d]) => d).sort()[0];
     return {
-      name: v.name, days: v.perDay.size, average: avg(sevs), worst, worstDay, flareDays: v.flareDays.size,
+      name: v.name, days: v.perDay.size, average: rated.length ? avg(rated) : null, worst, worstDay, flareDays: v.flareDays.size,
       cells: chunks.map(chunk => {
         if (!chunk.some(d => loggedSet.has(d))) return 'unlogged' as const;
         const w = Math.max(0, ...chunk.map(d => v.perDay.get(d) ?? 0));
-        return w > 0 ? severityBand(w) : 'none' as const;
+        if (w > 0) return severityBand(w);
+        return chunk.some(d => v.perDay.has(d)) ? 'unrated' as const : 'none' as const;
       }),
     };
-  }).sort((a, b) => b.days - a.days || b.worst - a.worst || a.name.localeCompare(b.name));
+  }).sort((a, b) => b.days - a.days || (b.worst ?? 0) - (a.worst ?? 0) || a.name.localeCompare(b.name));
 
   // Sleep
   const nights = [...dayInfo.values()].map(d => d.sleepHours).filter((h): h is number => typeof h === 'number' && h > 0);
   const sleep = { nights: nights.length, average: nights.length ? avg(nights) : null, short: nights.filter(h => h < 6).length };
 
-  // Medications: scheduled doses due, taken, skipped and missed; as-needed takes
-  const doses = input.doses.filter(d => inRange(d.date));
+  // Medications: scheduled doses due, taken, skipped and missed; as-needed takes.
+  // Without the dose records nothing here can be said, so they are left out
+  const doses = input.dosesLoaded ? input.doses.filter(d => inRange(d.date)) : [];
   const medRows: DrMedRow[] = [];
   for (const m of input.medications) {
     const mine = doses.filter(d => d.medicationPostId === m.id);
     const changes = m.changes.filter(c => inRange(c.date)).sort((a, b) => a.date.localeCompare(b.date))
       .map(c => `${drDay(c.date)} · ${medChangeText(m.name, c)}`);
     const takes = mine.filter(d => d.asNeeded && d.status === 'taken');
-    const scheduled = !m.asNeeded && !m.weekly && m.times.length > 0;
-    const span = scheduled ? dueSpan(m, input.from, end) : null;
+    const scheduled = input.dosesLoaded && !m.asNeeded && !m.weekly;
     let adherence: DrMedRow['adherence'] = null;
     const perDay = new Map<string, { due: number; taken: number }>();
-    if (span) {
+    if (scheduled) {
       const logs = new Map(mine.filter(d => !d.asNeeded).map(d => [`${d.date}|${d.scheduledTime.slice(0, 5)}`, d.status]));
+      const taking = takingOn(m);
+      const timesFor = timesOn(m);
       let due = 0, taken = 0, skipped = 0;
-      for (const day of dayList(span[0], span[1])) {
+      for (const day of days) {
+        if (!taking(day)) continue;
         const slot = { due: 0, taken: 0 };
-        for (const t of m.times) {
+        for (const t of timesFor(day)) {
           if (day === input.today && minutes(t) > input.nowMinutes) continue;
           slot.due++;
-          const st = logs.get(`${day}|${t.slice(0, 5)}`);
-          if (st === 'taken') slot.taken++;
-          else if (st === 'skipped') skipped++;
+          const status = logs.get(`${day}|${t.slice(0, 5)}`);
+          if (status === 'taken') slot.taken++;
+          else if (status === 'skipped') skipped++;
         }
         due += slot.due; taken += slot.taken;
         perDay.set(day, slot);
@@ -241,11 +283,16 @@ export function buildDoctorReport(input: DrInput): DoctorReport {
 
   // Plain findings: counts, never causes
   const findings: string[] = [];
+  if (!input.dosesLoaded) findings.push('The dose records couldn’t be loaded, so doses taken and missed aren’t included.');
   for (const r of symptomRows.slice(0, 4)) {
-    findings.push(`${r.name} was logged on ${r.days} of ${days.length} ${plural(days.length, 'day', 'days')}, usually ${severityBand(Math.round(r.average))} (worst ${r.worst}/10 on ${drDay(r.worstDay)}).`);
+    const logged = `${r.name} was logged on ${r.days} of ${days.length} ${plural(days.length, 'day', 'days')}`;
+    findings.push(r.average === null || r.worst === null || r.worstDay === null
+      ? `${logged}, with no severity given.`
+      : `${logged}, usually ${severityBand(Math.round(r.average))} (worst ${r.worst}/10 on ${drDay(r.worstDay)}).`);
   }
   if (flares.length) findings.push(`${count(flares.length)} ${plural(flares.length, 'flare was', 'flares were')} recorded.`);
-  if (impacts.length) findings.push(`Symptoms stopped something on ${new Set(impacts.map(i => i.day)).size} ${plural(new Set(impacts.map(i => i.day)).size, 'day', 'days')}.`);
+  const impactDays = new Set(impacts.map(i => i.day)).size;
+  if (impactDays) findings.push(`Symptoms stopped something on ${impactDays} ${plural(impactDays, 'day', 'days')}.`);
   for (const m of medRows) {
     if (m.adherence && m.adherence.missed > 0) findings.push(`${count(m.adherence.missed)} ${plural(m.adherence.missed, 'dose', 'doses')} of ${m.name} ${plural(m.adherence.missed, 'was', 'were')} not marked taken (${m.adherence.percent}% taken).`);
     if (m.takes) findings.push(`${m.name} was taken as needed ${m.takes} ${plural(m.takes, 'time', 'times')} on ${m.takeDays} ${plural(m.takeDays, 'day', 'days')}.`);
@@ -256,7 +303,7 @@ export function buildDoctorReport(input: DrInput): DoctorReport {
   const lines = new Map<string, { at: string; text: string }[]>();
   const add = (day: string, at: string, text: string) => { const l = lines.get(day) ?? []; l.push({ at, text }); lines.set(day, l); };
   for (const s of symptoms) {
-    const bits = [`${s.name} ${s.severity}/10`];
+    const bits = [s.severity ? `${s.name} ${s.severity}/10` : s.name];
     if (s.flare) bits.push('flare');
     if (s.impact.trim()) bits.push(`stopped: ${s.impact.trim()}`);
     if (s.notes.trim()) bits.push(s.notes.trim());
@@ -280,7 +327,7 @@ export function buildDoctorReport(input: DrInput): DoctorReport {
     .map(([day, l]) => ({ day, lines: l.sort((a, b) => a.at.localeCompare(b.at)).map(x => x.text) }));
 
   return {
-    days, unit, columns, logged: days.filter(d => loggedSet.has(d)).length, symptomEntries: symptoms.length,
+    from, to: end, days, unit, columns, logged: days.filter(d => loggedSet.has(d)).length, symptomEntries: symptoms.length,
     findings, symptoms: symptomRows, sleep, medications: medRows, impacts, flares, changes, log,
   };
 }

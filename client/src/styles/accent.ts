@@ -52,7 +52,9 @@ export function accentFor(saved: string | null | undefined, theme: 'light' | 'da
  */
 export function safeAccent(value: unknown): string {
   if (typeof value !== 'string' || !/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(value)) return DEFAULT_ACCENT_COLOR;
-  const hex = RETUNED_PRESETS[value.toLowerCase()] ?? value;
+  // #abc → #aabbcc: everything that reads the accent works on six digits
+  const full = value.length === 4 ? `#${[...value.slice(1)].map(c => c + c).join('')}` : value;
+  const hex = RETUNED_PRESETS[full.toLowerCase()] ?? full;
   // One of ours: always its light shade (the saved form), whichever shade came in
   return accentIdentity(hex)?.light ?? hex;
 }
@@ -60,6 +62,7 @@ export function safeAccent(value: unknown): string {
 /* The presets before 2026-12-06 (and Taupe's earlier shades): a saved accent is its hex, so an
    account that chose one gets the nearest identity of the new palette */
 const RETUNED_PRESETS: Record<string, string> = {
+  '#1f2937': '#596674', // Ink → Graphite (drawn as it was, it vanished on the dark page)
   '#b54a3c': '#a34f3d', // Brick → Terracotta
   '#c9694f': '#a34f3d', // Coral → Terracotta
   '#b8455e': '#a13f59', // Rose → Rosewood
@@ -91,3 +94,22 @@ const RETUNED_PRESETS: Record<string, string> = {
   '#5a6b7d': '#596674', // Slate → Graphite
   '#4a4a4a': '#596674', // Graphite
 };
+
+/* The accent made vivid and light (the logo ring's bright end in dark theme): its own hue,
+   saturation raised (a grey accent stays grey) and lightness set high — mixing with white
+   washed it toward mint. */
+export function vivid(hex: string): string {
+  const [r, g, b] = [1, 3, 5].map(n => parseInt(hex.slice(n, n + 2), 16)).map(c => c / 255);
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  const d = max - min;
+  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  let h = 0;
+  if (d) h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  // Red highest and blue over green gives a negative hue (the pinks): round to 0–6
+  if (h < 0) h += 6;
+  const S = Math.min(0.9, s * 1.65), L = 0.72;
+  const C = (1 - Math.abs(2 * L - 1)) * S, X = C * (1 - Math.abs((h % 2) - 1)), m = L - C / 2;
+  const [R, G, B] = h < 1 ? [C, X, 0] : h < 2 ? [X, C, 0] : h < 3 ? [0, C, X] : h < 4 ? [0, X, C] : h < 5 ? [X, 0, C] : [C, 0, X];
+  return `rgb(${[R, G, B].map(v => Math.round((v + m) * 255)).join(',')})`;
+}

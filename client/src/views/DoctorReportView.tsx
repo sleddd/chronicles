@@ -17,10 +17,11 @@ import { useEntriesStore } from '../stores/entriesStore.js';
 import { useUIStore } from '../stores/uiStore.js';
 import { doses as dosesApi } from '../services/api.js';
 import { stripHtml } from '../utils/stripHtml.js';
-import { splitSymptoms } from '../utils/symptomChips.js';
+import { entryFields, entryCreatedDay, symptomNamesOf, inventoryFromEntries } from '../utils/healthEntries.js';
+import { toDateStr } from '../utils/dateUtils.js';
 import { addDays } from '../utils/healthReport.js';
 import { collectHealthChanges, medChangesOf } from '../utils/healthChanges.js';
-import { buildDoctorReport, drDay, type DoctorReport, type DrSymptom, type DrMedication, type DrDose, type DrDay, type DoseCell } from '../utils/doctorReport.js';
+import { buildDoctorReport, drDay, plural, one, type DoctorReport, type DrSymptom, type DrMedication, type DrDose, type DrDay, type DoseCell } from '../utils/doctorReport.js';
 
 /* Health → Reports → Report for your doctor: a summary of the time since the
    last visit to show on screen or print — coverage, what was recorded, a
@@ -33,12 +34,17 @@ import { buildDoctorReport, drDay, type DoctorReport, type DrSymptom, type DrMed
 interface DoctorReportPrefs { lastVisit?: string; reason?: string; questions?: string }
 const NO_PREFS: DoctorReportPrefs = {};
 
-const localDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const fields = (e: { metadata?: unknown }) => (((e.metadata as Record<string, unknown> | undefined)?._customFields as Record<string, unknown>) ?? {});
-const createdDay = (e: { createdAt: Date | string }) => localDay(e.createdAt instanceof Date ? e.createdAt : new Date(e.createdAt));
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 
 /* ── Layout ── */
+
+/** A spinner centred in the page ($page) or in the sheet's place */
+const Loading = styled.div<{ $page?: boolean }>`
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  ${p => (p.$page ? 'flex: 1;' : 'padding: 40px;')}
+`;
 
 const Page = styled.div`
   flex: 1;
@@ -227,11 +233,10 @@ const Foot = styled.p`
   color: var(--text-muted);
 `;
 
-const SEVERITY_COLOR = { mild: 'var(--mood-4)', moderate: 'var(--chart-amber)', severe: 'var(--mood-1)', none: 'var(--border-subtle)', unlogged: 'transparent' } as const;
+const SEVERITY_COLOR = { mild: 'var(--mood-4)', moderate: 'var(--chart-amber)', severe: 'var(--mood-1)', unrated: 'var(--text-hint)', none: 'var(--border-subtle)', unlogged: 'transparent' } as const;
+const SEVERITY_KEY = { mild: 'Mild', moderate: 'Moderate', severe: 'Severe', unrated: 'No severity given', none: 'Logged, none' } as const;
 const DOSE_COLOR: Record<DoseCell, string> = { all: 'var(--color-accent)', some: 'var(--color-accent-subtle)', none: 'var(--border-default)', off: 'transparent' };
 
-const plural = (n: number, a: string, b: string) => (n === 1 ? a : b);
-const one = (x: number) => (Math.round(x * 10) / 10).toFixed(1).replace(/\.0$/, '');
 const longDate = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 
 /* ── The sheet ── */
@@ -254,7 +259,7 @@ function ReportSheet({ report, from, to, name, reason, questions }: {
 
       <Block>
         <h3>What was recorded</h3>
-        {r.findings.length ? <List>{r.findings.map(f => <li key={f}>{f}</li>)}</List> : <p>Nothing was logged in this period.</p>}
+        {r.findings.length ? <List>{r.findings.map((f, i) => <li key={i}>{f}</li>)}</List> : <p>Nothing was logged in this period.</p>}
       </Block>
 
       {r.symptoms.length > 0 && (
@@ -268,8 +273,8 @@ function ReportSheet({ report, from, to, name, reason, questions }: {
                   <tr key={s.name}>
                     <td>{s.name}</td>
                     <td className="num">{s.days} of {r.days.length}</td>
-                    <td className="num">{one(s.average)}/10</td>
-                    <td className="num">{s.worst}/10 · {drDay(s.worstDay)}</td>
+                    <td className="num">{s.average === null ? '—' : `${one(s.average)}/10`}</td>
+                    <td className="num">{s.worst === null || s.worstDay === null ? '—' : `${s.worst}/10 · ${drDay(s.worstDay)}`}</td>
                     <td className="num">{s.flareDays || '—'}</td>
                   </tr>
                 ))}
@@ -284,8 +289,8 @@ function ReportSheet({ report, from, to, name, reason, questions }: {
             ))}
           </Grid>
           <SquareLegend>
-            {(['mild', 'moderate', 'severe', 'none'] as const).map(b => (
-              <span key={b}><SquareSwatch $c={SEVERITY_COLOR[b]} />{b === 'none' ? 'Logged, none' : b.charAt(0).toUpperCase() + b.slice(1)}</span>
+            {(['mild', 'moderate', 'severe', 'unrated', 'none'] as const).map(b => (
+              <span key={b}><SquareSwatch $c={SEVERITY_COLOR[b]} />{SEVERITY_KEY[b]}</span>
             ))}
             <span>Blank: nothing logged</span>
             <span>Each square is a {r.unit}</span>
@@ -302,7 +307,7 @@ function ReportSheet({ report, from, to, name, reason, questions }: {
               <tbody>
                 {r.flares.map((f, i) => (
                   <tr key={`${f.day}-${i}`}>
-                    <td>{drDay(f.day)}</td><td>{f.symptom}</td><td className="num">{f.severity}/10</td>
+                    <td>{drDay(f.day)}</td><td>{f.symptom}</td><td className="num">{f.severity ? `${f.severity}/10` : '—'}</td>
                     <td>{f.recovery || '—'}</td><td>{f.helped || '—'}</td>
                   </tr>
                 ))}
@@ -326,8 +331,9 @@ function ReportSheet({ report, from, to, name, reason, questions }: {
             <Table>
               <thead><tr><th>Medication</th><th className="num">Taken</th><th className="num">Skipped</th><th className="num">Not marked</th><th className="num">Taken %</th></tr></thead>
               <tbody>
-                {r.medications.map(m => (
-                  <tr key={m.name}>
+                {/* Two medications can share a name (an old one stopped, a new one started) */}
+                {r.medications.map((m, i) => (
+                  <tr key={`${m.name}-${i}`}>
                     <td>{m.name}{m.dosage ? ` · ${m.dosage}` : ''}{m.asNeeded ? ' · as needed' : ''}</td>
                     {m.adherence ? (
                       <>
@@ -347,8 +353,8 @@ function ReportSheet({ report, from, to, name, reason, questions }: {
           <Grid aria-label={`Doses by ${r.unit}`}>
             <span />
             <span className="ends"><span>{first}</span><span>{last}</span></span>
-            {r.medications.map(m => (
-              <SymRow key={m.name} name={m.name} colors={m.cells.map(c => DOSE_COLOR[c])} />
+            {r.medications.map((m, i) => (
+              <SymRow key={`${m.name}-${i}`} name={m.name} colors={m.cells.map(c => DOSE_COLOR[c])} />
             ))}
           </Grid>
           <SquareLegend>
@@ -413,12 +419,19 @@ export function DoctorReportView() {
   const allTopics = useEntriesStore(s => s.allTopics);
   const displayName = useUIStore(s => s.displayName);
   const [prefs, savePrefs, prefsLoaded] = useEncryptedSetting<DoctorReportPrefs>('doctorReport', NO_PREFS);
-  const today = localDay(new Date());
+  // The clock, moved on each minute: a dose falls due (and the day ends) while the page is open
+  const [clock, setClock] = useState(() => new Date());
+  useEffect(() => {
+    const t = window.setInterval(() => setClock(new Date()), 60_000);
+    return () => window.clearInterval(t);
+  }, []);
+  const today = toDateStr(clock);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState(today);
   const [reason, setReason] = useState('');
   const [questions, setQuestions] = useState('');
   const [doses, setDoses] = useState<DrDose[] | null>(null);
+  const [dosesFailed, setDosesFailed] = useState(false);
   const [printing, setPrinting] = useState(false);
 
   // Start from what was kept: since the last visit, else the last 30 days
@@ -441,7 +454,8 @@ export function DoctorReportView() {
     let cancelled = false;
     dosesApi.getAll()
       .then(({ logs }) => { if (!cancelled) setDoses(logs.map(l => ({ medicationPostId: l.medicationPostId, date: l.date, scheduledTime: l.scheduledTime, status: l.status, asNeeded: l.asNeeded }))); })
-      .catch(() => { if (!cancelled) setDoses([]); });
+      // Left out of the report (and said so) rather than every dose counted as missed
+      .catch(() => { if (!cancelled) { setDoses([]); setDosesFailed(true); } });
     return () => { cancelled = true; };
   }, [isReady]);
 
@@ -472,14 +486,12 @@ export function DoctorReportView() {
     const days: DrDay[] = [];
     for (const e of entries) {
       const meta = (e.metadata ?? {}) as Record<string, unknown>;
-      const cf = fields(e);
+      const cf = entryFields(e);
       if (symptomId != null && meta._taxonomyId === symptomId) {
-        const label = (str(cf.symptomName) || stripHtml(e.content)).slice(0, 120);
-        const names = splitSymptoms(label);
-        for (const name of names.length ? names : [label]) {
+        for (const name of symptomNamesOf(e, stripHtml)) {
           symptoms.push({
-            entryId: e.id, name, severity: Number(cf.severity) || 5,
-            day: str(cf.occurredDate) || createdDay(e), time: str(cf.occurredTime).slice(0, 5),
+            entryId: e.id, name, severity: Number(cf.severity) || null,
+            day: str(cf.occurredDate) || entryCreatedDay(e), time: str(cf.occurredTime).slice(0, 5),
             notes: str(cf.notes), impact: str(cf.impact), flare: cf.flare === true,
             flareRecovery: str(cf.flareRecovery), flareHelped: str(cf.flareHelped),
           });
@@ -491,26 +503,28 @@ export function DoctorReportView() {
           dosage: str(cf.dosage),
           times: Array.isArray(cf.scheduleTimes) ? (cf.scheduleTimes as unknown[]).filter((t): t is string => typeof t === 'string') : [],
           asNeeded: cf.frequency === 'as_needed', weekly: cf.frequency === 'weekly',
-          isActive: cf.isActive !== false, createdDay: createdDay(e), changes: medChangesOf(cf),
+          isActive: cf.isActive !== false, createdDay: entryCreatedDay(e), changes: medChangesOf(cf),
         });
       } else if (meta._widgetType === 'wellness-checkin' && typeof cf.date === 'string') {
         days.push({ date: cf.date, sleepHours: Number(cf.sleepHours) || undefined, mood: Number(cf.moodScore) || undefined, period: cf.periodToday === true });
       }
     }
     const changes = collectHealthChanges(entries, allTopics, range, stripHtml).filter(c => c.source === 'other');
-    const now = new Date();
+    // Days with a daily-inventory answer: counted as logged the way Health → Reports counts them
+    const { inventory } = inventoryFromEntries(entries, { meals: idOf('meals'), exercise: idOf('exercise') }, range, stripHtml);
+    const answeredDays = inventory.filter(d => d.score !== null).map(d => d.date);
     return buildDoctorReport({
-      from: range.from, to: range.to, today, nowMinutes: now.getHours() * 60 + now.getMinutes(),
-      symptoms, medications, doses, days, changes,
+      from: range.from, to: range.to, today, nowMinutes: clock.getHours() * 60 + clock.getMinutes(),
+      symptoms, medications, doses, days, changes, dosesLoaded: !dosesFailed, answeredDays,
     });
-  }, [doses, entries, allTopics, range, today]);
+  }, [doses, dosesFailed, entries, allTopics, range, today, clock]);
 
   const questionList = questions.split('\n').map(q => q.trim()).filter(Boolean);
 
-  if (isLoading || !isReady) return (<ContentTemplate><div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 1 }}><Spinner size={40} /></div></ContentTemplate>);
+  if (isLoading || !isReady) return (<ContentTemplate><Loading $page><Spinner size={40} /></Loading></ContentTemplate>);
 
   const sheet = report && (
-    <ReportSheet report={report} from={range.from} to={range.to < today ? range.to : today}
+    <ReportSheet report={report} from={report.from} to={report.to}
       name={displayName} reason={reason.trim()} questions={questionList} />
   );
 
@@ -557,7 +571,7 @@ export function DoctorReportView() {
             </SetupNote>
           </Setup>
 
-          {sheet ?? <div style={{ display: 'flex', justifyContent: 'center', padding: 40 }}><Spinner size={32} /></div>}
+          {sheet ?? <Loading><Spinner size={32} /></Loading>}
 
           {printing && sheet && createPortal(<div id="print-sheet">{sheet}</div>, document.body)}
         </Inner>

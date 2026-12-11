@@ -9,20 +9,13 @@ import { DayInventory, type DayInventoryValues } from '../molecules/DayInventory
 import { useEncryption } from '../../contexts/EncryptionContext.js';
 import { useEntriesStore } from '../../stores/entriesStore.js';
 import { useUIStore } from '../../stores/uiStore.js';
-import { entries as entriesApi, topics as topicsApi } from '../../services/api.js';
+import { entries as entriesApi } from '../../services/api.js';
+import { isCheckInFor, findCheckIn, ensureWellnessTopic } from '../../services/wellnessCheckIn.js';
 import { toDateStr } from '../../utils/dateUtils.js';
 import { predictNextPeriod } from '../../utils/cyclePrediction.js';
 import { moodFields, moodOf } from '../../utils/moodFields.js';
 
 type Flow = FlowIntensity;
-
-/* ── Helpers ── */
-
-function isTodaysCheckIn(meta: Record<string, unknown>, day: string): boolean {
-  if (meta._widgetType !== 'wellness-checkin') return false;
-  const cf = meta._customFields as Record<string, unknown> | undefined;
-  return cf?.date === day;
-}
 
 /* ── Component ── */
 
@@ -103,7 +96,6 @@ export function WellnessCheckIn({ title, variant }: { title?: string; variant: '
   const { encryptPost, encryptNewPost } = useEncryption();
   const decryptedEntries = useEntriesStore(s => s.decryptedEntries);
   const allTopics = useEntriesStore(s => s.allTopics);
-  const setTopics = useEntriesStore(s => s.setTopics);
   const addDecryptedEntry = useEntriesStore(s => s.addDecryptedEntry);
   const updateDecryptedEntry = useEntriesStore(s => s.updateDecryptedEntry);
   const today = toDateStr(new Date());
@@ -127,7 +119,7 @@ export function WellnessCheckIn({ title, variant }: { title?: string; variant: '
 
   // Derived from the store — reactive to journal edits
   const entry = useMemo(
-    () => decryptedEntries.find(e => isTodaysCheckIn(e.metadata as Record<string, unknown>, today)) ?? null,
+    () => decryptedEntries.find(e => isCheckInFor(e.metadata as Record<string, unknown>, today)) ?? null,
     [decryptedEntries, today],
   );
   const stored = useMemo(
@@ -202,17 +194,12 @@ export function WellnessCheckIn({ title, variant }: { title?: string; variant: '
     latestRef.current = { ...latestRef.current, extra: {} };
     // Scan the store directly in case the effect hasn't synced the id yet (prevents duplicates)
     if (!entryIdRef.current) {
-      const existing = useEntriesStore.getState().decryptedEntries
-        .find(e => isTodaysCheckIn(e.metadata as Record<string, unknown>, today));
+      const existing = findCheckIn(today);
       if (existing) entryIdRef.current = existing.id;
     }
     let topicId = wellnessTopicId;
     if (!topicId) {
-      try {
-        const created = await topicsApi.create({ name: 'Wellness', icon: 'heart' });
-        setTopics([...useEntriesStore.getState().allTopics, created]);
-        topicId = created.id;
-      } catch { topicId = null; }
+      try { topicId = await ensureWellnessTopic(); } catch { topicId = null; }
     }
     const prevCf = entryIdRef.current
       ? ((useEntriesStore.getState().decryptedEntries.find(e => e.id === entryIdRef.current)?.metadata as Record<string, unknown> | undefined)?._customFields as Record<string, unknown> | undefined) ?? {}

@@ -1,12 +1,15 @@
 import { useLayoutEffect } from 'react';
 import { useUIStore } from '../stores/uiStore.js';
 
-/** Sign in, sign up and recovery: always the dark theme while the page shows (before it paints),
-    then back to the person's own theme */
-export function useDarkAuthTheme(): void {
+/** A page drawn in one theme whatever the person chose: set while it shows (before it paints),
+    then back to their own theme */
+export function useForcedTheme(mode: 'light' | 'dark'): void {
   useLayoutEffect(() => {
     const { setForcedTheme } = useUIStore.getState();
-    setForcedTheme('dark');
+    setForcedTheme(mode);
     return () => setForcedTheme(null);
-  }, []);
+  }, [mode]);
 }
+
+/** Sign in, sign up and recovery: always the dark theme */
+export const useDarkAuthTheme = (): void => useForcedTheme('dark');

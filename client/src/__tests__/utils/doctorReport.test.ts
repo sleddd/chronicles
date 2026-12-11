@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { buildDoctorReport, type DrInput, type DrSymptom, type DrMedication } from '@/utils/doctorReport';
 
-const sym = (day: string, name: string, severity: number, extra: Partial<DrSymptom> = {}): DrSymptom => ({
+const sym = (day: string, name: string, severity: number | null, extra: Partial<DrSymptom> = {}): DrSymptom => ({
   entryId: 1, name, severity, day, time: '09:00', notes: '', impact: '', flare: false, flareRecovery: '', flareHelped: '', ...extra,
 });
 const med = (extra: Partial<DrMedication> = {}): DrMedication => ({
@@ -12,7 +12,7 @@ const med = (extra: Partial<DrMedication> = {}): DrMedication => ({
 function input(extra: Partial<DrInput> = {}): DrInput {
   return {
     from: '2026-10-01', to: '2026-10-07', today: '2026-10-20', nowMinutes: 12 * 60,
-    symptoms: [], medications: [], doses: [], days: [], changes: [], ...extra,
+    symptoms: [], medications: [], doses: [], days: [], changes: [], dosesLoaded: true, ...extra,
   };
 }
 
@@ -74,5 +74,55 @@ describe('report for a doctor', () => {
     const r = buildDoctorReport(input({ from: '2026-08-01', to: '2026-10-01' }));
     expect(r.unit).toBe('week');
     expect(r.columns.length).toBe(9);
+  });
+
+  it('reads each day against the reminder times it had then', () => {
+    // 21:00 until Oct 4, then 08:00 from Oct 4 on
+    const r = buildDoctorReport(input({
+      medications: [med({ times: ['08:00'], changes: [{ date: '2026-10-04', kind: 'times', from: '21:00', to: '08:00' }] })],
+      doses: [
+        ...['01', '02', '03'].map(d => ({ medicationPostId: 10, date: `2026-10-${d}`, scheduledTime: '21:00', status: 'taken' })),
+        ...['04', '05', '06', '07'].map(d => ({ medicationPostId: 10, date: `2026-10-${d}`, scheduledTime: '08:00', status: 'taken' })),
+      ],
+    }));
+    expect(r.medications[0].adherence).toEqual({ due: 7, taken: 7, skipped: 0, missed: 0, percent: 100 });
+  });
+
+  it('counts only the days it was being taken, across a stop and a restart', () => {
+    const r = buildDoctorReport(input({
+      medications: [med({ changes: [{ date: '2026-10-02', kind: 'stopped' }, { date: '2026-10-05', kind: 'started' }] })],
+    }));
+    // Oct 1–2 (the stop day counts), then Oct 5–7: Oct 3 and 4 had nothing due
+    expect(r.medications[0].adherence?.due).toBe(5);
+  });
+
+  it('never calls doses missed when the dose records couldn’t be read', () => {
+    const r = buildDoctorReport(input({ medications: [med()], dosesLoaded: false }));
+    expect(r.medications).toEqual([]);
+    expect(r.findings[0]).toMatch(/couldn’t be loaded/);
+  });
+
+  it('gives no severity to a symptom logged without one', () => {
+    const r = buildDoctorReport(input({ symptoms: [sym('2026-10-01', 'Nausea', null), sym('2026-10-02', 'Nausea', null)] }));
+    expect(r.symptoms[0]).toMatchObject({ days: 2, average: null, worst: null, worstDay: null });
+    expect(r.symptoms[0].cells.slice(0, 2)).toEqual(['unrated', 'unrated']);
+    expect(r.findings[0]).toBe('Nausea was logged on 2 of 7 days, with no severity given.');
+    expect(r.log.find(d => d.day === '2026-10-01')?.lines).toEqual(['09:00 · Nausea']);
+  });
+
+  it('counts a day with only an inventory answer as logged, like Health → Reports', () => {
+    const r = buildDoctorReport(input({ symptoms: [sym('2026-10-01', 'Fatigue', 4)], answeredDays: ['2026-10-02', '2026-10-03', '2026-09-01'] }));
+    // Two answered days in the range, one symptom day; the answer outside the range doesn't count
+    expect(r.logged).toBe(3);
+    expect(r.symptoms[0].cells.slice(0, 3)).toEqual(['moderate', 'none', 'none']);
+  });
+
+  it('covers at most the last 1,000 days, and says which', () => {
+    const r = buildDoctorReport(input({ from: '2020-01-01', to: '2026-10-20', symptoms: [sym('2021-06-01', 'Old', 5), sym('2026-10-01', 'New', 5)] }));
+    expect(r.days).toHaveLength(1000);
+    expect(r.to).toBe('2026-10-20');
+    expect(r.from).toBe(r.days[0]);
+    // A symptom before the sheet's first day isn't counted
+    expect(r.symptoms.map(x => x.name)).toEqual(['New']);
   });
 });

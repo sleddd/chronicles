@@ -20,7 +20,8 @@ describe('safeAccent', () => {
   it('takes only a hex colour, else the default accent', async () => {
     const { safeAccent, DEFAULT_ACCENT_COLOR } = await import('../../styles/accent.js');
     expect(safeAccent('#C0FFEE')).toBe('#C0FFEE');
-    expect(safeAccent('#abc')).toBe('#abc');
+    // Three digits are written out in six (everything that reads the accent works on six)
+    expect(safeAccent('#abc')).toBe('#aabbcc');
     for (const bad of ['red; background:url(/api/x)', '#12345', 'transparent', '', null, 7]) {
       expect(safeAccent(bad)).toBe(DEFAULT_ACCENT_COLOR);
     }
@@ -35,6 +36,8 @@ describe('safeAccent', () => {
     expect(safeAccent('#34a5a2')).toBe('#23706e');
     expect(safeAccent('#65B5A4')).toBe('#347d70');
     expect(safeAccent('#9c8877')).toBe('#98532f');
+    // Ink, the one old preset left unmapped at first, is Graphite
+    expect(safeAccent('#1f2937')).toBe('#596674');
   });
 });
 

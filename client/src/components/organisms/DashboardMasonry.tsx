@@ -5,7 +5,7 @@ import {
   type CollisionDetection, type DragEndEvent,
 } from '@dnd-kit/core';
 import { SortableContext, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
-import { MASONRY_GAP, MASONRY_ONE_COLUMN, placeCard, resizeCard, type Masonry } from '../../utils/dashboardMasonry.js';
+import { MASONRY_GAP, MASONRY_ONE_COLUMN, placeCard, resizeCard, sameMasonry, type Masonry } from '../../utils/dashboardMasonry.js';
 
 /* The dashboard's one widget area: every card in a single masonry grid — three columns (one on
    phones, and on a phone or tablet held upright) over small row units, each card in its own column (--col) and width (--w), spanning the
@@ -205,7 +205,7 @@ export function DashboardMasonry({ masonry, render, label, onChange }: {
     const stacked = style.gridTemplateColumns.trim().split(/\s+/).length === 1;
     const next = placeCard(masonry, key, pointer,
       { left: g.left, width: g.width, gap: parseFloat(style.columnGap) || 0 }, rects, stacked);
-    if (next) onChange(next);
+    if (next && !sameMasonry(next, masonry)) onChange(next);
   };
   return (
     <DndContext sensors={sensors} collisionDetection={collision} onDragEnd={onDragEnd}>
@@ -213,7 +213,10 @@ export function DashboardMasonry({ masonry, render, label, onChange }: {
         <Grid ref={el => { gridRef.current = el; setNodeRef(el); }} data-masonry="">
           {masonry.order.map(k => (
             <Item key={k} id={k} w={masonry.widths[k] ?? 1} col={masonry.cols[k] ?? 1} label={label(k)}
-              onResize={(key, w, col) => onChange(resizeCard(masonry, key, w, col))}>
+              onResize={(key, w, col) => {
+                const next = resizeCard(masonry, key, w, col);
+                if (!sameMasonry(next, masonry)) onChange(next);
+              }}>
               {render(k, masonry.widths[k] ?? 1)}
             </Item>
           ))}

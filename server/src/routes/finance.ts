@@ -139,11 +139,19 @@ router.put('/:kind/:id', async (req, res) => {
       return;
     }
     const write = async (tx: TenantClient) => {
-      // Spending it adds, never changes: a line already there is the owner's.
-      // Looked up under the lock, so two saves of one id can't both go in
-      if (req.auth!.assistant && kind === 'expenses' && (await financeRecordBytes(schema, kind, [id.data], tx)) > 0) return 'exists' as const;
-      // A new bill or spending line counts toward its day's budget (a bill already there costs nothing)
-      if (req.auth!.assistant && !(await assistantNewRecordAllowed(tx, schema, assistantKind!, id.data, ASSISTANT_NEW_FINANCE_PER_DAY))) return 'limit' as const;
+      if (req.auth!.assistant) {
+        // The AI app says when it is adding a record (`create`); anything else is a
+        // change to one that must already be there. So a payment (or its undo) on a
+        // bill the owner has just deleted can't make the bill again. Spending is only
+        // ever added: a line already there is the owner's. Looked up under the lock,
+        // so two saves of one id can't both go in
+        const exists = (await financeRecordBytes(schema, kind, [id.data], tx)) > 0;
+        const adding = kind === 'expenses' || body.data.create === true;
+        if (adding && exists) return 'exists' as const;
+        if (!adding && !exists) return 'missing' as const;
+        // A new bill or spending line counts toward its day's budget
+        if (adding && !(await assistantNewRecordAllowed(tx, schema, assistantKind!, id.data, ASSISTANT_NEW_FINANCE_PER_DAY))) return 'limit' as const;
+      }
       // Far below the cap by the last count (db/storageUsage.ts): the five
       // finance tables aren't added up again for every bill ticked paid
       const size = payload.length + ROW_OVERHEAD_BYTES;
@@ -159,11 +167,15 @@ router.put('/:kind/:id', async (req, res) => {
     const row = req.auth!.assistant
       // …and the bill as it was is kept under the same lock, for the owner to
       // put back (a full list refuses the save)
-      ? await assistantWrite(schema, assistantKind!, id.data, assistantMark.record(iv, payload), write, saved => saved !== null && saved !== 'exists' && saved !== 'limit')
+      ? await assistantWrite(schema, assistantKind!, id.data, assistantMark.record(iv, payload), write, saved => saved !== null && saved !== 'exists' && saved !== 'missing' && saved !== 'limit')
       // (this save keeps the account's usage figure up to date itself)
       : await withTenantLock(schema, write, { keepUsage: true });
     if (row === 'exists') {
-      res.status(409).json({ error: 'That spending is already recorded' });
+      res.status(409).json({ error: kind === 'expenses' ? 'That spending is already recorded' : 'That bill is already there' });
+      return;
+    }
+    if (row === 'missing') {
+      res.status(404).json({ error: 'Bill not found' });
       return;
     }
     if (row === 'limit') {

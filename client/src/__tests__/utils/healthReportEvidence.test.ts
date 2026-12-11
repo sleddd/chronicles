@@ -87,6 +87,13 @@ describe('delayed effects', () => {
     expect(delayedEffects(s, factors, reportOutcomes(s), 2)).toEqual([]);
   });
 
+  it('holds back a link that could be chance among many pairs tried', () => {
+    // The fatigue link has p ≈ 0.0003: kept among 300 pairs tried, held back among 1,000
+    const others = (n: number) => Array.from({ length: n }, (_, i) => ({ key: `other-${i}`, name: 'another day', days: new Set(days.filter((_, j) => j % 2 === i % 2)) }));
+    expect(delayedEffects(scope, [...factors, ...others(299)], reportOutcomes(scope), 2).map(d => d.key)).toEqual(['busy|sym:fatigue']);
+    expect(delayedEffects(scope, [...factors, ...others(999)], reportOutcomes(scope), 2)).toEqual([]);
+  });
+
   it('reads short nights and stressed days from the inventory', () => {
     const s = scopeOf([{ date: FROM, sleepHours: 5, stress: 5 }, { date: TODAY, sleepHours: 8, stress: 1 }], []);
     const f = inventoryFactors(s);
