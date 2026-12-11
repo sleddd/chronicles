@@ -65,7 +65,7 @@ export const ASSISTANT_HISTORY_BYTES = 20 * 1024 * 1024;
 const PAGE_BYTES = 8 * 1024 * 1024;
 const PAGE_ROWS = 50;
 
-export type AssistantChangeKind = 'entry' | 'dose' | 'bill' | 'setting';
+export type AssistantChangeKind = 'entry' | 'dose' | 'bill' | 'expense' | 'setting';
 
 export interface AssistantChange {
   id: number;
@@ -124,6 +124,7 @@ function recordTable(s: string, kind: AssistantChangeKind): string {
     case 'entry': return `${s}.posts WHERE id = $1`;
     case 'dose': return `${s}.medication_dose_records WHERE id = $1`;
     case 'bill': return `${s}.finance_bills WHERE id = $1`;
+    case 'expense': return `${s}.finance_expenses WHERE id = $1`;
     case 'setting': return `${s}.settings WHERE key = $1`;
   }
 }
@@ -136,7 +137,8 @@ function currentVersionSql(s: string, kind: AssistantChangeKind): string {
     case 'dose':
       return `SELECT 'dose', id, payload_encrypted, payload_iv, NULL::bytea, NULL::bytea, jsonb_build_object('date', TO_CHAR(date, 'YYYY-MM-DD')) FROM ${recordTable(s, kind)}`;
     case 'bill':
-      return `SELECT 'bill', id, payload_encrypted, payload_iv, NULL::bytea, NULL::bytea, NULL::jsonb FROM ${recordTable(s, kind)}`;
+    case 'expense':
+      return `SELECT '${kind}', id, payload_encrypted, payload_iv, NULL::bytea, NULL::bytea, NULL::jsonb FROM ${recordTable(s, kind)}`;
     case 'setting':
       return `SELECT 'setting', key, NULL::bytea, NULL::bytea, NULL::bytea, NULL::bytea, jsonb_build_object('value', value) FROM ${recordTable(s, kind)}`;
   }
@@ -156,6 +158,7 @@ function currentMarkSql(s: string, kind: AssistantChangeKind): string {
                 COALESCE(octet_length(content_encrypted), 0) + COALESCE(octet_length(metadata_encrypted), 0) AS bytes FROM ${recordTable(s, kind)}`;
     case 'dose':
     case 'bill':
+    case 'expense':
       return `SELECT sha256(${nn('payload_iv')} || ${nn('payload_encrypted')}) AS mark, COALESCE(octet_length(payload_encrypted), 0) AS bytes FROM ${recordTable(s, kind)}`;
     case 'setting':
       return `SELECT sha256(convert_to(COALESCE(value->>'iv', '') || ':' || COALESCE(value->>'ciphertext', ''), 'UTF8')) AS mark,
@@ -196,7 +199,7 @@ const expireSql = (s: string) =>
 
 async function ensureTables(schemaName: string, kind: AssistantChangeKind): Promise<void> {
   await ensureAiPrivacyTables(schemaName);
-  if (kind === 'bill') await ensureFinanceTables(schemaName);
+  if (kind === 'bill' || kind === 'expense') await ensureFinanceTables(schemaName);
   if (kind === 'dose') await ensureDoseRecordsTable(schemaName);
 }
 
@@ -438,6 +441,8 @@ export async function assistantDeletePost(
 
 /** How many dose records the AI app may make new in a day (ticking an existing one isn't counted). */
 export const ASSISTANT_NEW_DOSES_PER_DAY = 100;
+/** New bills, and new spending lines, the AI app may add in a day (each kind counted on its own). */
+export const ASSISTANT_NEW_FINANCE_PER_DAY = 50;
 
 /**
  * An AI-app session writing a record that may not exist yet (a dose record):
@@ -520,6 +525,8 @@ function writeBackSql(s: string, kind: AssistantChangeKind): string {
                 date = (c.extra->>'date')::date, updated_at = NOW() ${from} AND d.id = c.ref`;
     case 'bill':
       return `UPDATE ${s}.finance_bills b SET payload_encrypted = c.body, payload_iv = c.body_iv, updated_at = NOW() ${from} AND b.id = c.ref`;
+    case 'expense':
+      return `UPDATE ${s}.finance_expenses x SET payload_encrypted = c.body, payload_iv = c.body_iv, updated_at = NOW() ${from} AND x.id = c.ref`;
     case 'setting':
       return `UPDATE ${s}.settings t SET value = c.extra->'value', updated_at = NOW() ${from} AND t.key = c.ref`;
   }

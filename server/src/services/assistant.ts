@@ -28,7 +28,8 @@
  *   rename, reorder or delete one.
  * - Limited reading: entries hidden from AI are left out (routes/entries.ts),
  *   topics on the "Don't share with AI" list are left out (routes/topics.ts),
- *   settings come back filtered (assistantMayReadSetting), finance is bills only,
+ *   settings come back filtered (assistantMayReadSetting), finance is bills,
+ *   budget categories (read only, for its category picker) and new spending only,
  *   and the account's "Don't share with AI" features are refused outright.
  * - What it may write it may overwrite: the server can't see inside an
  *   encrypted save, so "add and tick" is the app's own rule for entries, dose
@@ -75,8 +76,11 @@ export function assistantAllowedForEmail(email: string, env = process.env.ASSIST
     `wallpaper` (Settings → Theme → Background) lets the app show the same
     background on its home screen, and `wallpaperCopy` (a small sealed copy of
     their own background photo) lets it show that one without the storage keys;
-    `accentColor` (Settings → Theme → Accent) lets it draw in the same accent. */
-export const ASSISTANT_SETTING_KEYS = new Set(['displayName', 'timezone', 'habitLog', 'goalCategories', 'taskTypes', 'aiConfig', 'dashboardConfig', 'wallpaper', 'wallpaperCopy', 'accentColor', AI_PRIVACY_KEY, AI_PRIVACY_SEALED_KEY]);
+    `accentColor` (Settings → Theme → Accent) lets it draw in the same accent.
+    `topicCustomFields` (each topic's own fields, sealed as one setting) lets its
+    quick entry ask for the same fields; read only. It is one sealed value, so the
+    server can't leave out a hidden topic's fields: the app ignores those itself. */
+export const ASSISTANT_SETTING_KEYS = new Set(['displayName', 'timezone', 'habitLog', 'goalCategories', 'taskTypes', 'aiConfig', 'dashboardConfig', 'wallpaper', 'wallpaperCopy', 'accentColor', 'topicCustomFields', AI_PRIVACY_KEY, AI_PRIVACY_SEALED_KEY]);
 /** Settings that go with a feature the account can keep from AI: left out while it is. */
 const SETTING_FEATURE: Record<string, AiFeatureKey> = { habitLog: 'habits', goalCategories: 'vision' };
 
@@ -128,8 +132,12 @@ export const ASSISTANT_RULES: Rule[] = [
   { method: 'PUT', path: new RegExp(`^/api/doses/${UUID}$`), feature: 'doses' },
 
   { method: 'GET', path: /^\/api\/finance\/bills$/, feature: 'bills' },
-  // Only an existing bill (checked in the route)
+  // A new bill (its quick entry), or a payment on one (the version it replaces kept for the owner)
   { method: 'PUT', path: new RegExp(`^/api/finance/bills/${UUID}$`), feature: 'bills' },
+  // Budget categories, read only: what a new bill or spending is filed under
+  { method: 'GET', path: /^\/api\/finance\/budget$/, feature: 'bills' },
+  // Spending: a new line only, never one already there (checked in the route)
+  { method: 'PUT', path: new RegExp(`^/api/finance/expenses/${UUID}$`), feature: 'bills' },
 
   // In-App AI's status, consent and declined requests, shared with the browser
   // (the pause and block count across both apps). Never withdrawing consent

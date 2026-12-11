@@ -106,6 +106,11 @@ export async function describeChange(c: AssistantChangeWire, decryptPosts: Decry
       const bill = await recordCipher().decrypt<{ name?: string }>('bills', c.ref, c.body, c.bodyIv);
       return shown('Bill', text(bill.name), true);
     }
+    if (c.kind === 'expense') {
+      if (!c.body || !c.bodyIv) return shown('Spending', '', false);
+      const spent = await recordCipher().decrypt<{ description?: string; date?: string }>('expenses', c.ref, c.body, c.bodyIv);
+      return shown('Spending', [text(spent.description), text(spent.date)].filter(Boolean).join(' · '), true);
+    }
     // The habit log (the only setting the AI app writes)
     const value = c.extra?.value;
     if (c.ref !== 'habitLog' || !isSealed(value)) return shown('Setting', '', false);
@@ -113,7 +118,7 @@ export async function describeChange(c: AssistantChangeWire, decryptPosts: Decry
     await openSetting('habitLog', value, (ct, iv, aad) => cipher.decryptBytes(ct, iv, aad));
     return shown('Habit check-ins', '', true);
   } catch {
-    const what = c.kind === 'entry' ? 'Entry' : c.kind === 'dose' ? 'Dose' : c.kind === 'bill' ? 'Bill' : 'Setting';
+    const what = c.kind === 'entry' ? 'Entry' : c.kind === 'dose' ? 'Dose' : c.kind === 'bill' ? 'Bill' : c.kind === 'expense' ? 'Spending' : 'Setting';
     return shown(what, '', false);
   }
 }
@@ -172,7 +177,7 @@ export async function restoreChange(change: ShownChange, decryptPosts: DecryptPo
     }
   } else if (restored.kind === 'dose') {
     window.dispatchEvent(new Event(DOSES_CHANGED));
-  } else if (restored.kind === 'bill') {
+  } else if (restored.kind === 'bill' || restored.kind === 'expense') {
     clearFinanceCache();
   } else if (restored.ref === 'habitLog' && isSealed(restored.extra?.value)) {
     const cipher = recordCipher();

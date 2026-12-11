@@ -1,4 +1,4 @@
-import { assistantWrite, assistantMark, forgetAssistantChangesFor, AssistantHistoryFull, ASSISTANT_HISTORY_FULL } from '../db/assistantHistory.js';
+import { assistantWrite, assistantMark, assistantNewRecordAllowed, forgetAssistantChangesFor, AssistantHistoryFull, ASSISTANT_HISTORY_FULL, ASSISTANT_NEW_FINANCE_PER_DAY } from '../db/assistantHistory.js';
 import { Router } from 'express';
 import { readGate } from '../middleware/readGate.js';
 import {
@@ -131,11 +131,19 @@ router.put('/:kind/:id', async (req, res) => {
     const schema = req.auth!.tenantSchemaName;
     const iv = Buffer.from(body.data.iv, 'base64');
     // Check and write under the account's lock, so parallel saves can't both fit
+    // The Chronicles AI app writes bills (a new one, or a payment on one) and new
+    // spending only (services/assistant.ts lets it no further)
+    const assistantKind = kind === 'bills' ? 'bill' as const : kind === 'expenses' ? 'expense' as const : null;
+    if (req.auth!.assistant && !assistantKind) {
+      res.status(403).json({ error: 'Not available to the Chronicles AI app' });
+      return;
+    }
     const write = async (tx: TenantClient) => {
-      // The Chronicles AI app records a payment on an existing bill; it never
-      // creates one (the route is bills-only for it: services/assistant.ts).
-      // Looked up under the lock, so a bill deleted a moment ago isn't made again
-      if (req.auth!.assistant && (await financeRecordBytes(schema, kind, [id.data], tx)) === 0) return 'missing' as const;
+      // Spending it adds, never changes: a line already there is the owner's.
+      // Looked up under the lock, so two saves of one id can't both go in
+      if (req.auth!.assistant && kind === 'expenses' && (await financeRecordBytes(schema, kind, [id.data], tx)) > 0) return 'exists' as const;
+      // A new bill or spending line counts toward its day's budget (a bill already there costs nothing)
+      if (req.auth!.assistant && !(await assistantNewRecordAllowed(tx, schema, assistantKind!, id.data, ASSISTANT_NEW_FINANCE_PER_DAY))) return 'limit' as const;
       // Far below the cap by the last count (db/storageUsage.ts): the five
       // finance tables aren't added up again for every bill ticked paid
       const size = payload.length + ROW_OVERHEAD_BYTES;
@@ -151,11 +159,15 @@ router.put('/:kind/:id', async (req, res) => {
     const row = req.auth!.assistant
       // …and the bill as it was is kept under the same lock, for the owner to
       // put back (a full list refuses the save)
-      ? await assistantWrite(schema, 'bill', id.data, assistantMark.record(iv, payload), write, saved => saved !== null && saved !== 'missing')
+      ? await assistantWrite(schema, assistantKind!, id.data, assistantMark.record(iv, payload), write, saved => saved !== null && saved !== 'exists' && saved !== 'limit')
       // (this save keeps the account's usage figure up to date itself)
       : await withTenantLock(schema, write, { keepUsage: true });
-    if (row === 'missing') {
-      res.status(404).json({ error: 'Bill not found' });
+    if (row === 'exists') {
+      res.status(409).json({ error: 'That spending is already recorded' });
+      return;
+    }
+    if (row === 'limit') {
+      res.status(429).json({ error: 'The Chronicles AI app has added as many bills and spending as it may today' });
       return;
     }
     if (!row) {
@@ -184,11 +196,12 @@ router.delete('/:kind/:id', async (req, res) => {
   }
   try {
     await ensureFinanceTables(req.auth!.tenantSchemaName);
-    // Earlier versions kept from the AI app's changes go with it (it only ever changes bills)
-    if (kind === 'bills') await forgetAssistantChangesFor(req.auth!.tenantSchemaName, 'bill', id.data);
+    // Earlier versions kept from the AI app's changes go with it (it writes bills and spending only)
+    const changeKind = kind === 'bills' ? 'bill' as const : kind === 'expenses' ? 'expense' as const : null;
+    if (changeKind) await forgetAssistantChangesFor(req.auth!.tenantSchemaName, changeKind, id.data);
     const deleted = await deleteFinanceRecord(req.auth!.tenantSchemaName, kind, id.data);
-    // Again: a write by the AI app that landed between the two would leave a version of a bill that is gone
-    if (kind === 'bills') await forgetAssistantChangesFor(req.auth!.tenantSchemaName, 'bill', id.data);
+    // Again: a write by the AI app that landed between the two would leave a version of a record that is gone
+    if (changeKind) await forgetAssistantChangesFor(req.auth!.tenantSchemaName, changeKind, id.data);
     if (!deleted) {
       res.status(404).json({ error: 'Record not found' });
       return;

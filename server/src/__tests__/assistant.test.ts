@@ -30,6 +30,7 @@ describe('assistantMay', () => {
     ['GET', '/api/topics'], ['POST', '/api/topics/ids'], ['POST', '/api/topics'], ['GET', '/api/settings'], ['PUT', '/api/settings'],
     ['GET', '/api/doses'], ['GET', '/api/doses/all'], ['PUT', `/api/doses/${UUID}`],
     ['GET', '/api/finance/bills'], ['PUT', `/api/finance/bills/${UUID}`],
+    ['GET', '/api/finance/budget'], ['PUT', `/api/finance/expenses/${UUID}`],
     ['GET', '/api/ai-chat'], ['POST', '/api/ai-chat/consent'], ['POST', '/api/ai-chat/refusal'],
   ];
   it.each(allowed)('allows %s %s', (method, path) => {
@@ -48,9 +49,10 @@ describe('assistantMay', () => {
     ['GET', '/api/entries/fingerprint'],
     // Topics: it may create one (above), never rename, reorder or delete one
     ['PUT', '/api/topics/3'], ['DELETE', '/api/topics/3'], ['POST', '/api/topics/reorder'], ['GET', '/api/topics/3'],
-    // Finance other than bills
-    ['GET', '/api/finance/expenses'], ['GET', '/api/finance/budget'], ['GET', '/api/finance/savings'], ['GET', '/api/finance/goals'],
-    ['PUT', `/api/finance/expenses/${UUID}`], ['PUT', '/api/finance/bills'],
+    // Finance other than bills, budget categories (read) and new spending
+    ['GET', '/api/finance/expenses'], ['GET', '/api/finance/savings'], ['GET', '/api/finance/goals'],
+    ['PUT', `/api/finance/budget/${UUID}`], ['PUT', `/api/finance/savings/${UUID}`], ['PUT', `/api/finance/goals/${UUID}`],
+    ['DELETE', `/api/finance/expenses/${UUID}`], ['PUT', '/api/finance/bills'], ['PUT', '/api/finance/expenses'],
     // Other features
     ['POST', '/api/ai-chat/log'], ['DELETE', '/api/ai-chat/consent'], ['GET', '/api/ai-chat/consent'], ['GET', '/api/ai-chat/refusal'],
     ['POST', '/api/ai-chat'], ['POST', '/api/ai-chat/refusal/extra'], ['GET', '/api/calendar/status'], ['POST', '/api/shares'], ['GET', '/api/analytics/x'],
@@ -253,6 +255,8 @@ describe('assistantMayReadSetting', () => {
     expect(assistantMayReadSetting('wallpaper', on)).toBe(true);
     expect(assistantMayReadSetting('wallpaperCopy', on)).toBe(true);
     expect(assistantMayReadSetting('accentColor', on)).toBe(true);
+    expect(assistantMayReadSetting('topicCustomFields', on)).toBe(true);
+    expect(assistantMayReadSetting('topicHideText', on)).toBe(false);
     expect(assistantMayReadSetting('themeMode', on)).toBe(false);
     // Both copies of the "Don't share with AI" choices: the app believes the sealed one, like a browser
     expect(assistantMayReadSetting('aiPrivacySealed', on)).toBe(true);
@@ -269,7 +273,7 @@ describe('assistantMayReadSetting', () => {
 
 describe('Every write the AI app may make is held to its rule in the route', () => {
   // The allowlist says which requests an assistant session may make. What a
-  // rule leaves to its route — only habitLog, only an existing bill, only its
+  // rule leaves to its route — only habitLog, only new spending, only its
   // own creation — and keeping the version it overwrites, live in the route's
   // file. A new write rule without them there fails here.
   const routeFile = (path: RegExp) => {
@@ -281,7 +285,7 @@ describe('Every write the AI app may make is held to its rule in the route', () 
   const writes = ASSISTANT_RULES.filter(r => r.method !== 'GET' && !/auth|ai-chat/.test(r.path.source) && !/ids/.test(r.path.source));
 
   it('finds them', () => {
-    expect(writes.map(r => r.method).sort()).toEqual(['DELETE', 'POST', 'POST', 'POST', 'PUT', 'PUT', 'PUT', 'PUT']);
+    expect(writes.map(r => r.method).sort()).toEqual(['DELETE', 'POST', 'POST', 'POST', 'PUT', 'PUT', 'PUT', 'PUT', 'PUT']);
   });
 
   it.each(writes.map(r => [`${r.method} ${r.path.source}`, r] as const))('%s', (_name, rule) => {

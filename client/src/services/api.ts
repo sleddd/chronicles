@@ -1308,7 +1308,7 @@ export const aiHidden = {
 // What the Chronicles AI app changed (the earlier versions, kept for the owner)
 // =============================================================================
 
-export type AssistantChangeKind = 'entry' | 'dose' | 'bill' | 'setting';
+export type AssistantChangeKind = 'entry' | 'dose' | 'bill' | 'expense' | 'setting';
 
 /** The version of something as it was before the AI app overwrote it, still encrypted. */
 export interface AssistantChangeWire {

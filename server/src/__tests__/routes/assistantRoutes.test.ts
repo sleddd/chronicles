@@ -64,6 +64,7 @@ vi.mock('../../db/assistantHistory.js', () => ({
   assistantWrite: vi.fn(async (_schema: string, _kind: string, _ref: string, _mark: Buffer, write: (tx: unknown) => unknown) => write('TX')),
   assistantNewRecordAllowed: vi.fn().mockResolvedValue(true),
   ASSISTANT_NEW_DOSES_PER_DAY: 100,
+  ASSISTANT_NEW_FINANCE_PER_DAY: 50,
   assistantCreatePost: vi.fn(),
   assistantMayDelete: vi.fn().mockResolvedValue(false),
   assistantDeletePost: vi.fn().mockResolvedValue('unseen'),
@@ -331,10 +332,39 @@ describe('Bills, for the AI app', () => {
   beforeEach(() => vi.clearAllMocks());
   const id = '0b5c8f4e-8a51-4c3f-9d55-3a1f7c2e9b10';
 
-  it('records a payment on an existing bill only', async () => {
+  const savedRow = () => ({ id, payloadEncrypted: Buffer.from('p'), payloadIv: Buffer.alloc(12), createdAt: new Date(), updatedAt: new Date() });
+
+  it('adds a new bill (the quick entry), kept as its own write', async () => {
     (financeRecordBytes as any).mockResolvedValue(0);
-    const missing = await request(smith).put(`/api/finance/bills/${id}`).send({ payload: b64(40), iv: b64(12) });
-    expect(missing.status).toBe(404);
+    (upsertFinanceRecord as any).mockResolvedValue(savedRow());
+    const created = await request(smith).put(`/api/finance/bills/${id}`).send({ payload: b64(40), iv: b64(12) });
+    expect(created.status).toBe(200);
+    expect(upsertFinanceRecord).toHaveBeenCalledWith(expect.any(String), 'bills', id, expect.any(Buffer), expect.any(Buffer), expect.anything());
+  });
+
+  it('adds new spending, but never changes spending already there', async () => {
+    (financeRecordBytes as any).mockResolvedValue(0);
+    (upsertFinanceRecord as any).mockResolvedValue(savedRow());
+    const added = await request(smith).put(`/api/finance/expenses/${id}`).send({ payload: b64(40), iv: b64(12) });
+    expect(added.status).toBe(200);
+    vi.clearAllMocks();
+    (financeRecordBytes as any).mockResolvedValue(120);
+    const changed = await request(smith).put(`/api/finance/expenses/${id}`).send({ payload: b64(40), iv: b64(12) });
+    expect(changed.status).toBe(409);
+    expect(upsertFinanceRecord).not.toHaveBeenCalled();
+  });
+
+  it('adds no more than its day’s budget of new bills and spending', async () => {
+    (financeRecordBytes as any).mockResolvedValue(0);
+    (assistantNewRecordAllowed as any).mockResolvedValueOnce(false);
+    const refused = await request(smith).put(`/api/finance/expenses/${id}`).send({ payload: b64(40), iv: b64(12) });
+    expect(refused.status).toBe(429);
+    expect(upsertFinanceRecord).not.toHaveBeenCalled();
+  });
+
+  it('writes no other finance kind, even if a rule let it through', async () => {
+    const savings = await request(smith).put(`/api/finance/savings/${id}`).send({ payload: b64(40), iv: b64(12) });
+    expect(savings.status).toBe(403);
     expect(upsertFinanceRecord).not.toHaveBeenCalled();
   });
 });
