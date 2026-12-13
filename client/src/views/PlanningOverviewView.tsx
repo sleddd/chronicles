@@ -14,7 +14,7 @@ import { MaterialIcon } from '../components/atoms/MaterialIcon.js';
 import { FilterTabs } from '../components/molecules/FilterTabs.js';
 import { WallpaperPicker } from '../components/molecules/WallpaperPicker.js';
 import { AutoTextarea } from '../components/molecules/fields/AutoTextarea.js';
-import { usePlanData, type PlanGoal } from '../hooks/usePlanData.js';
+import { usePlanData, type PlanGoal, planGoalProgress } from '../hooks/usePlanData.js';
 import { useHabits } from '../hooks/useHabits.js';
 import { useSaveFields } from '../hooks/useSaveFields.js';
 import { useEncryptedSetting } from '../hooks/useEncryptedSetting.js';
@@ -360,14 +360,8 @@ export function PlanningOverviewView() {
 
   const save = (next: GoalCategoryConfig) => saveCategories(next).catch(() => showFlash('Couldn’t save that. Try again.'));
 
-  // A goal's progress: its milestones done, else its tasks done
-  const progressOf = (g: PlanGoal) => {
-    if (g.status === 'completed') return 100;
-    const ms = milestones.filter(m => m.goalId === g.id);
-    if (ms.length) return Math.round((ms.filter(m => m.completed).length / ms.length) * 100);
-    const ts = tasks.filter(t => t.goalId === g.id);
-    return ts.length ? Math.round((ts.filter(t => t.completed).length / ts.length) * 100) : 0;
-  };
+  // A goal's progress, the same rule as Planning's lists (utils/planTable goalProgress)
+  const progressOf = (g: PlanGoal) => planGoalProgress(g, milestones, tasks).percent;
 
   // This week: the area's tasks planned or due this week, then its habits
   const weekTasks = (area: string) => tasks.filter(t => {

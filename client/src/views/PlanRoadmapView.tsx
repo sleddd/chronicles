@@ -8,7 +8,7 @@ import { EmptyState } from '../components/atoms/EmptyState.js';
 import { FilterTabs } from '../components/molecules/FilterTabs.js';
 import { FilterPick } from '../components/molecules/FilterPick.js';
 import { MonthPill } from '../components/molecules/FinanceParts.js';
-import { usePlanData, type PlanGoal, type PlanMilestone } from '../hooks/usePlanData.js';
+import { usePlanData, type PlanGoal, type PlanMilestone, planGoalProgress, planProgressTask } from '../hooks/usePlanData.js';
 import { useEncryptedSetting } from '../hooks/useEncryptedSetting.js';
 import { useSaveFields } from '../hooks/useSaveFields.js';
 import { useMediaQuery } from '../hooks/useMediaQuery.js';
@@ -19,6 +19,7 @@ import { toDateStr } from '../utils/dateUtils.js';
 import {
   EMPTY_GOAL_CATEGORIES, parseGoalCategories, goalCategoryList, categoriesInUse, sameCategory, groupByCategory, type GoalCategoryConfig,
 } from '../utils/goalCategories.js';
+import { milestoneProgress } from '../utils/planTable.js';
 import {
   TIMELINE_SCALES, SCALE_STEP, addMonths, barDates, defaultStart, timelineWindow, windowLabel,
   type BarDates, type TimelineScale,
@@ -87,22 +88,22 @@ export function PlanRoadmapView() {
   const groups: TimelineGroup[] = useMemo(() => {
     const byStart = <T extends { fields: Record<string, unknown>; createdDay: string; title: string }>(a: T, b: T) =>
       barDates(a.fields, a.createdDay).start.localeCompare(barDates(b.fields, b.createdDay).start) || a.title.localeCompare(b.title);
+    // Filled by the same rule as Planning's lists: ideas don't count, a closed milestone is done in full
     const milestoneRow = (m: PlanMilestone): TimelineRow => {
-      const mine = tasks.filter(t => t.milestoneId === m.id);
-      const done = mine.filter(t => t.completed).length;
+      const p = milestoneProgress(m.completed, tasks.filter(t => t.milestoneId === m.id).map(planProgressTask));
       return {
         id: m.id, title: m.title, dates: barDates(m.fields, m.createdDay), done: m.completed,
-        progress: mine.length ? done / mine.length : undefined,
-        note: mine.length ? `${done} of ${mine.length}` : undefined,
+        progress: p ? p.percent / 100 : undefined,
+        note: p ? `${p.done} of ${p.total}` : undefined,
       };
     };
     const goalRow = (g: PlanGoal): TimelineRow => {
       const mine = milestones.filter(m => m.goalId === g.id).sort(byStart);
-      const done = mine.filter(m => m.completed).length;
+      const p = planGoalProgress(g, milestones, tasks);
       return {
         id: g.id, title: g.title, dates: barDates(g.fields, g.createdDay), done: g.status === 'completed',
-        progress: mine.length ? done / mine.length : undefined,
-        note: mine.length ? `${done} of ${mine.length}` : undefined,
+        progress: p.counted ? p.percent / 100 : undefined,
+        note: p.tasks.total ? `${p.tasks.done} of ${p.tasks.total} tasks` : undefined,
         children: mine.map(milestoneRow),
       };
     };

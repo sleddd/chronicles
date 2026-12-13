@@ -4,7 +4,7 @@
  * the server beyond reading the user's own (encrypted) records.
  */
 import { csvCell } from './csv.js';
-import { centsToInput, goalProgress, monthlyEquivalent, nextUnpaidDue, potBalance, todayStr, isDebt, debtPaid, debtOwed } from './finance.js';
+import { centsToInput, goalProgress, monthlyEquivalent, nextUnpaidDue, potBalance, todayStr, isDebt, debtPaid, debtOwed, debtPlan, DEBT_PERIODS } from './finance.js';
 import { zipTextFiles } from './zip.js';
 import type { FinanceKind, FinanceRecord } from '../types/finance.js';
 
@@ -122,7 +122,7 @@ export function financeExportFiles(data: FinanceExport, today = todayStr()): { n
   const fundName = new Map(data.savings.map(f => [f.id, f.name]));
 
   const budget = table(
-    ['Category', 'Planned per month', 'Archived', 'Order'],
+    ['Category', 'Budgeted per month', 'Archived', 'Order'],
     [...data.budget].sort((a, b) => a.order - b.order).map(c => [c.name, money(c.monthlyPlannedCents), yesNo(c.archived), c.order]),
     [1, 3],
   );
@@ -164,9 +164,19 @@ export function financeExportFiles(data: FinanceExport, today = todayStr()): { n
   );
 
   const debts = table(
-    ['Debt', 'Starting balance', 'Paid', 'Owed', 'Interest %', 'Entries'],
-    data.savings.filter(isDebt).map(f => [f.name, money(f.startCents ?? 0), money(debtPaid(f)), money(debtOwed(f)), f.aprPct ?? '', f.entries.length]),
-    [1, 2, 3],
+    ['Debt', 'Principal', 'Paid', 'Owed', 'Interest %', 'Payment', 'Paid every', 'Number of payments', 'Total paid at end', 'Entries'],
+    data.savings.filter(isDebt).map(f => {
+      // The plan as the Debts tab shows it (blank when it can't be worked out)
+      const plan = debtPlan(f);
+      const ok = plan?.kind === 'plan' ? plan : null;
+      return [
+        f.name, money(f.startCents ?? 0), money(debtPaid(f)), money(debtOwed(f)), f.aprPct ?? '',
+        ok ? money(ok.paymentCents) : f.paymentCents ? money(f.paymentCents) : '',
+        DEBT_PERIODS.find(p => p.key === (f.paymentPeriod ?? 'month'))?.per ?? '',
+        ok ? ok.payments : '', ok ? money(ok.totalPaidCents) : '', f.entries.length,
+      ];
+    }),
+    [1, 2, 3, 5, 8],
   );
 
   const debtEntries = table(

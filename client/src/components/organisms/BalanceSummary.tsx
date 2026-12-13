@@ -2,49 +2,18 @@ import { useState } from 'react';
 import styled from 'styled-components';
 import { PillButton } from '../atoms/PillButton.js';
 import {
-  RuledSheetHead, SheetHeading, Note, StatBoxRow, StatCell, TextAction,
+  MoneyForm, RuledSheetHead, SheetHeading, Note, StatBoxRow, StatCell, TextAction,
 } from '../molecules/FinanceParts.js';
 import { centsToInput, formatCents, formatDay, parseMoney, todayStr } from '../../utils/finance.js';
-import { balanceNow, billsStillDue, type BalanceSnapshot } from '../../utils/financeBalance.js';
+import { balanceNow, billsPaidInMonth, billsStillDue, type BalanceSnapshot } from '../../utils/financeBalance.js';
 import type { FinanceRecord } from '../../types/finance.js';
 
 /* Budget & bills → Current balance: what you have available to spend, across
    your accounts. Set it once ("Set balance"), and it keeps itself current —
    bills marked paid and spending logged since come off it — then
-   Update brings it back in line with what your accounts say. Beside it, the
-   bills still due this month and what's left after them. Props only. */
-
-const MoneyForm = styled.form`
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin-top: 12px;
-  label {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 44px;
-    min-width: 200px;
-    padding: 0 14px;
-    border: 1px solid var(--border-card);
-    border-radius: 10px;
-    background: var(--bg-control, transparent);
-    font-family: var(--font-sans);
-    font-size: 16px;
-    color: var(--text-muted);
-  }
-  label:focus-within { border-color: var(--color-accent-line); }
-  input {
-    flex: 1;
-    min-width: 0;
-    border: none !important;
-    background: transparent !important;
-    outline: none;
-    font: inherit;
-    color: var(--text-primary);
-  }
-`;
+   Update brings it back in line with what your accounts say. Beside it, this
+   month's bills — paid so far and still to pay — and what's left once they're
+   all paid. Props only. */
 
 const BalanceCard = styled.section`
   margin-top: 48px;
@@ -70,6 +39,7 @@ export function BalanceSummary({ snapshot, bills, expenses, onSet }: {
   const today = todayStr();
   const now = snapshot ? balanceNow(snapshot, bills, expenses) : null;
   const due = billsStillDue(bills, today);
+  const paid = billsPaidInMonth(bills, today.slice(0, 7));
 
   const startEdit = () => { setDraft(now ? centsToInput(now.cents) : ''); setEditing(true); };
   const cents = parseMoney(draft);
@@ -95,9 +65,9 @@ export function BalanceSummary({ snapshot, bills, expenses, onSet }: {
   const left = now ? now.cents - due.cents : 0;
 
   return (
-    <BalanceCard aria-label="Current balance" data-finance-panel>
+    <BalanceCard aria-label="Balance and bills" data-finance-panel>
       <RuledSheetHead>
-        <SheetHeading>Current balance</SheetHeading>
+        <SheetHeading>Balance and bills</SheetHeading>
         {snapshot && !editing && <TextAction type="button" onClick={startEdit}>Update</TextAction>}
       </RuledSheetHead>
       {!snapshot || !now ? (
@@ -110,13 +80,14 @@ export function BalanceSummary({ snapshot, bills, expenses, onSet }: {
         </>
       ) : (
         <>
-          <StatBoxRow $cols={3} $flush={!editing}>
-            <StatCell label="Available now" cents={now.cents} tone={now.cents < 0 ? 'danger' : 'accent'}
+          <StatBoxRow $cols={4} $flush={!editing}>
+            <StatCell label="Current balance" cents={now.cents} tone={now.cents < 0 ? 'danger' : 'accent'}
               sub={`Set ${formatDay(snapshot.setAt.slice(0, 10)).replace(/, \d{4}$/, '')}${since ? ` · ${since} since` : ''}`} />
-            <StatCell label="Bills still due" cents={due.cents}
+            <StatCell label="Bills paid" cents={paid} sub="This month" />
+            <StatCell label="Bills left to pay" cents={due.cents}
               sub={due.items.length ? `${due.items.length} ${due.items.length === 1 ? 'bill' : 'bills'} through ${formatDay(due.through).replace(/, \d{4}$/, '')}` : 'Nothing else due this month'} />
             <StatCell label="Left after bills" cents={left} tone={left < 0 ? 'danger' : 'accent'}
-              sub={left < 0 ? `${formatCents(-left)} short for this month’s bills` : 'After the bills still due this month'} />
+              sub={left < 0 ? `${formatCents(-left)} short for this month’s bills` : 'Once every bill this month is paid'} />
           </StatBoxRow>
           {editing && form}
         </>

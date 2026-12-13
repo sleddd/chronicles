@@ -7,10 +7,11 @@ import { BudgetTable } from '../components/organisms/BudgetTable.js';
 import { SpendingLog } from '../components/organisms/SpendingLog.js';
 import { BalanceSummary } from '../components/organisms/BalanceSummary.js';
 import { useEncryptedSetting } from '../hooks/useEncryptedSetting.js';
-import type { BalanceSnapshot } from '../utils/financeBalance.js';
+import type { BalanceSnapshot, MonthlyIncome } from '../utils/financeBalance.js';
 import { formatMonth, shiftMonth, todayStr } from '../utils/finance.js';
 import { MonthPill } from '../components/molecules/FinanceParts.js';
 import { useFinance } from '../hooks/useFinance.js';
+import { showFlash } from '../services/flashNotice.js';
 
 const Center = styled.div`
   display: flex;
@@ -18,7 +19,8 @@ const Center = styled.div`
   padding: 48px 0;
 `;
 
-/** Budget & Bills: the current balance, the monthly budget by category, spending for the month, then every bill and subscription. */
+/** Budget & Bills: the current balance and this month's bills, the month's income against the budget by
+    category, spending for the month, then every bill and subscription. */
 export function FinanceBudgetView() {
   const [month, setMonth] = useState(() => todayStr().slice(0, 7));
   return (
@@ -35,10 +37,11 @@ function BudgetAndBills({ month }: { month: string }) {
   const budget = useFinance('budget');
   const expenses = useFinance('expenses');
   const [balance, saveBalance, balanceLoaded] = useEncryptedSetting<BalanceSnapshot | null>('financeBalance', null);
+  const [income, saveIncome, incomeLoaded] = useEncryptedSetting<MonthlyIncome | null>('financeIncome', null);
   const categories = useMemo(() => [...budget.records].sort((a, b) => a.order - b.order), [budget.records]);
 
   const statuses = [bills.status, budget.status, expenses.status];
-  if (!balanceLoaded || statuses.some(s => s === 'idle' || s === 'loading')) return <Center><Spinner size={32} /></Center>;
+  if (!balanceLoaded || !incomeLoaded || statuses.some(s => s === 'idle' || s === 'loading')) return <Center><Spinner size={32} /></Center>;
 
   return (
     <>
@@ -48,6 +51,8 @@ function BudgetAndBills({ month }: { month: string }) {
         bills={bills.records}
         expenses={expenses.records}
         month={month}
+        incomeCents={typeof income?.monthlyCents === 'number' ? income.monthlyCents : null}
+        onSetIncome={cents => void saveIncome({ monthlyCents: cents }).catch(() => showFlash('Couldn’t save your income. Try again.'))}
         onSave={c => budget.save(c)}
         onDelete={id => void budget.remove(id)}
       />

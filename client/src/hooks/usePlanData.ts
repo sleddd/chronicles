@@ -8,6 +8,8 @@ import { goalCategoryOf } from '../utils/goalCategories.js';
 import { toDateStr } from '../utils/dateUtils.js';
 
 import { topicEntries } from '../utils/topicIndex.js';
+import { goalProgress, countsTowardProgress, isPausedMilestone } from '../utils/planTable.js';
+
 /* Goals, milestones and tasks read from the entries store, for the Planning
    views beside the boards (Roadmap, Planner, Habits). A milestone or task
    takes its goal's category. */
@@ -81,4 +83,19 @@ export function usePlanData() {
 
     return { goals, milestones, tasks, goalTopicId, milestoneTopicId, taskTopicId };
   }, [goalRows, milestoneRows, taskRows, goalTopicId, milestoneTopicId, taskTopicId]);
+}
+
+/** A task as goal / milestone progress reads it (utils/planTable) */
+export const planProgressTask = (t: PlanTask) => ({ done: t.completed, counts: countsTowardProgress(t.fields), milestoneId: t.milestoneId });
+
+/** A goal's progress, the rule Planning's lists use: its tasks (directly and through its milestones,
+    ideas left out, a closed milestone done in full), else its milestones */
+export function planGoalProgress(g: PlanGoal, milestones: readonly PlanMilestone[], tasks: readonly PlanTask[]) {
+  const mine = milestones.filter(m => m.goalId === g.id);
+  const ids = new Set(mine.map(m => m.id));
+  return goalProgress(
+    g.status === 'completed',
+    mine.map(m => ({ id: m.id, done: m.completed, paused: isPausedMilestone(m.fields) })),
+    tasks.filter(t => t.goalId === g.id || (t.milestoneId !== null && ids.has(t.milestoneId))).map(planProgressTask),
+  );
 }

@@ -4,12 +4,12 @@ import { PillButton } from '../atoms/PillButton.js';
 import { SpendDonut } from '../molecules/charts/SpendDonut.js';
 import { Icon } from '../atoms/core/Icon.jsx';
 import {
-  Note, Actions, CellInput, StatBoxRow, StatCell,
-  SheetHead, RuledSheetHead, SheetHeading, SheetBox, SHEET_RULE, UNPAID_COLOR,
-FoldHeading, } from '../molecules/FinanceParts.js';
+  Note, Actions, CellInput, StatBoxRow, StatCell, MoneyForm, TextAction,
+  SheetHead, RuledSheetHead, SheetHeading, SheetBox, SHEET_RULE, FoldHeading,
+} from '../molecules/FinanceParts.js';
 import { MaterialIcon } from '../atoms/MaterialIcon.js';
 import {
-  budgetSummary, billTotals, centsToInput, formatCents, formatMonth, parseMoney, spendingBreakdown, UNCATEGORIZED,
+  budgetSummary, centsToInput, formatCents, formatMonth, parseMoney, spendingBreakdown, UNCATEGORIZED,
 } from '../../utils/finance.js';
 import { STARTER_CATEGORIES, type BudgetCategory, type FinanceRecord } from '../../types/finance.js';
 
@@ -18,6 +18,9 @@ interface BudgetTableProps {
   bills: FinanceRecord<'bills'>[];
   expenses: FinanceRecord<'expenses'>[];
   month: string;
+  /** Expected income a month (the `financeIncome` setting), null until it's set */
+  incomeCents: number | null;
+  onSetIncome: (cents: number) => void;
   onSave: (category: BudgetCategory & { id?: string }) => Promise<unknown>;
   onDelete: (id: string) => void;
 }
@@ -59,7 +62,7 @@ const CategoryCard = styled.section`
   html[data-theme='light'] & { background: var(--bg-panel); border-color: var(--edge-card-firm); } /* light: the card colour on the finance cards, with their edge, as dark as the dashboard widgets' */
 `;
 
-const COLS = 'minmax(0, 1.6fr) repeat(4, minmax(0, 1fr))';
+const COLS = 'minmax(0, 1.6fr) repeat(3, minmax(0, 1fr))';
 
 const Grid = styled.div`
   display: grid;
@@ -75,9 +78,9 @@ const Grid = styled.div`
   & + & { border-top: 1px solid ${SHEET_RULE}; }
   html[data-theme='light'] && + && { border-top-color: #dee5ec; } /* light: the line between rows a little darker */
   @media (max-width: 640px) {
-    grid-template-columns: minmax(0, 1fr) 90px 90px;
+    grid-template-columns: minmax(0, 1fr) repeat(3, 84px);
+    gap: 10px;
     padding: 12px 16px;
-    & > :nth-child(3), & > :nth-child(4) { display: none; }
   }
 `;
 
@@ -100,13 +103,6 @@ const Bar = styled.div<{ $pct: number; $over: boolean }>`
   margin-top: 8px;
   border-radius: 2px;
   background: linear-gradient(${({ $over }) => ($over ? 'var(--color-danger)' : 'var(--color-accent)')}, ${({ $over }) => ($over ? 'var(--color-danger)' : 'var(--color-accent)')}) no-repeat left / ${({ $pct }) => $pct}% 100%, ${SHEET_RULE};
-`;
-
-const Unpaid = styled.span`
-  display: block;
-  margin-top: 2px;
-  font-size: 12px;
-  color: ${UNPAID_COLOR};
 `;
 
 const Quiet = styled.span`
@@ -224,7 +220,7 @@ const Count = styled.span`
   color: var(--text-muted);
 `;
 
-/* The planned amount reads as plain text until you click into it */
+/* The budgeted amount reads as plain text until you click into it */
 const PlainInput = styled(CellInput)`
   && {
     min-height: 28px;
@@ -239,7 +235,8 @@ const PlainInput = styled(CellInput)`
   &&:focus { background-color: var(--bg-sunken) !important; }
 `;
 
-/** Planned amount typed straight into the row; saved on blur / Enter. */
+/** Budgeted amount typed straight into the row; saved on blur / Enter. (Stored as the category's
+    `monthlyPlannedCents`: the name the record has always had) */
 function PlannedInput({ category, onSave }: { category: FinanceRecord<'budget'>; onSave: BudgetTableProps['onSave'] }) {
   const [text, setText] = useState(centsToInput(category.monthlyPlannedCents));
   const commit = () => {
@@ -251,7 +248,7 @@ function PlannedInput({ category, onSave }: { category: FinanceRecord<'budget'>;
   return (
     <PlainInput
       inputMode="decimal"
-      aria-label={`${category.name} planned per month`}
+      aria-label={`${category.name} budgeted per month`}
       value={text}
       onChange={e => setText(e.target.value)}
       onBlur={commit}
@@ -261,11 +258,15 @@ function PlannedInput({ category, onSave }: { category: FinanceRecord<'budget'>;
 }
 
 /**
- * Monthly budget: each category's planned amount against the bills due that
- * month (straight from the bills list — paid ones are marked, not counted
- * twice) and what was spent.
+ * Monthly budget: the month's income against what's budgeted, then each
+ * category's budgeted amount against what it spent — its bills due that month
+ * (straight from the bills list, counted as soon as a bill is entered) and the
+ * spending logged, as one figure.
  */
-export function BudgetTable({ categories, bills, expenses, month, onSave, onDelete }: BudgetTableProps) {
+export function BudgetTable({ categories, bills, expenses, month, incomeCents, onSetIncome, onSave, onDelete }: BudgetTableProps) {
+  // Income a month, typed in place (Set income / Update)
+  const [incomeDraft, setIncomeDraft] = useState<string | null>(null);
+  const incomeTyped = incomeDraft === null ? null : parseMoney(incomeDraft);
   const [newName, setNewName] = useState('');
   // By category folds away too; closed until opened (remembered per browser)
   const [catsOpen, setCatsOpen] = useState(() => { try { return localStorage.getItem(CATS_OPEN_KEY) === '1'; } catch { return false; } });
@@ -281,7 +282,6 @@ export function BudgetTable({ categories, bills, expenses, month, onSave, onDele
   const sortedCats = useMemo(() => [...categories].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name)), [categories]);
   const summary = useMemo(() => budgetSummary(sortedCats, bills, expenses, month), [sortedCats, bills, expenses, month]);
   const breakdown = useMemo(() => spendingBreakdown(summary.rows), [summary]);
-  const committed = useMemo(() => billTotals(bills).monthly, [bills]);
   const nextOrder = sortedCats.reduce((m, c) => Math.max(m, c.order), -1) + 1;
 
   const addStarters = async () => {
@@ -296,7 +296,8 @@ export function BudgetTable({ categories, bills, expenses, month, onSave, onDele
 
   const [deleting, setDeleting] = useState<string | null>(null);
   const [managing, setManaging] = useState(false);
-  const remaining = summary.totals.plannedCents > 0 ? Math.max(0, Math.round((summary.totals.leftCents / summary.totals.plannedCents) * 100)) : 0;
+  const budgeted = summary.totals.plannedCents;
+  const surplus = incomeCents === null ? null : incomeCents - budgeted;
   const activeCount = sortedCats.filter(c => !c.archived).length;
   const move = (idx: number, dir: -1 | 1) => {
     const c = sortedCats[idx];
@@ -315,13 +316,35 @@ export function BudgetTable({ categories, bills, expenses, month, onSave, onDele
       <Top aria-label="Budget">
         <RuledSheetHead>
           <SheetHeading>Budget</SheetHeading>
+          {incomeDraft === null && (
+            <TextAction type="button" onClick={() => setIncomeDraft(incomeCents === null ? '' : centsToInput(incomeCents))}>
+              {incomeCents === null ? 'Set income' : 'Update income'}
+            </TextAction>
+          )}
         </RuledSheetHead>
+        {incomeDraft !== null && (
+          <MoneyForm style={{ marginBottom: 20 }} onSubmit={e => {
+            e.preventDefault();
+            if (incomeTyped === null || incomeTyped < 0) return;
+            onSetIncome(incomeTyped);
+            setIncomeDraft(null);
+          }}>
+            <label>$<input autoFocus inputMode="decimal" value={incomeDraft} onChange={e => setIncomeDraft(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Escape') setIncomeDraft(null); }}
+              placeholder="0.00" aria-label="Income a month" /></label>
+            <PillButton type="submit" disabled={incomeTyped === null || incomeTyped < 0}>Save income</PillButton>
+            <TextAction type="button" onClick={() => setIncomeDraft(null)}>Cancel</TextAction>
+          </MoneyForm>
+        )}
         <StatBoxRow $cols={4} $flush>
-          <StatCell label="Planned" cents={summary.totals.plannedCents} sub={`Bills scheduled ${formatCents(committed)}/mo`} />
-          <StatCell label="Bills" cents={summary.totals.billsCents} sub={`Due this month · ${formatCents(summary.totals.paidCents)} paid`} />
-          <StatCell label="Spending" cents={summary.totals.spendingCents} sub="Logged below" />
-          <StatCell label="Left" cents={summary.totals.leftCents} tone={summary.totals.leftCents < 0 ? 'danger' : 'accent'}
-            sub={summary.totals.leftCents < 0 ? 'Over plan' : `${remaining}% of plan remaining`} />
+          <StatCell label="Income" cents={incomeCents ?? 0}
+            sub={incomeCents === null ? 'Set what you expect a month' : 'Expected a month'} />
+          <StatCell label="Budgeted" cents={budgeted} sub={`Across ${summary.rows.filter(r => r.plannedCents > 0).length} categories`} />
+          {surplus === null
+            ? <StatCell label="Surplus or shortfall" cents={0} sub="Set your income to see it" />
+            : <StatCell label={surplus < 0 ? 'Shortfall' : 'Surplus'} cents={Math.abs(surplus)} tone={surplus < 0 ? 'danger' : 'accent'}
+                sub={surplus < 0 ? 'Budgeted beyond your income' : 'Income not yet budgeted'} />}
+          <StatCell label="Bills this month" cents={summary.totals.billsCents} sub={`Due in ${formatMonth(month)}`} />
         </StatBoxRow>
       </Top>
       {breakdown.length > 0 && (
@@ -345,7 +368,7 @@ export function BudgetTable({ categories, bills, expenses, month, onSave, onDele
         )}
         {sortedCats.length === 0 ? (
           <>
-            <Note>Set up categories with a planned amount each month — start with a set below, or add your own under Categories. Bills count in their category as soon as you add them, and spending you log fills in the rest.</Note>
+            <Note>Set up categories with an amount budgeted each month — start with a set below, or add your own under Categories. Bills count in their category as soon as you add them, and spending you log fills in the rest.</Note>
             <Actions style={{ justifyContent: 'flex-start', marginTop: 12 }}>
               <PillButton type="button" disabled={seeding} onClick={() => void addStarters()}>Add starter categories</PillButton>
             </Actions>
@@ -353,13 +376,12 @@ export function BudgetTable({ categories, bills, expenses, month, onSave, onDele
         ) : catsOpen && (
           <SheetBox id="budget-by-category" role="table" aria-label={`Budget for ${formatMonth(month)}`}>
             <HeadGrid role="row">
-              <span role="columnheader">Category</span><span role="columnheader">Planned</span><span role="columnheader">Bills</span><span role="columnheader">Spent</span><span role="columnheader">Left</span>
+              <span role="columnheader">Category</span><span role="columnheader">Budgeted</span><span role="columnheader">Spent</span><span role="columnheader">Left</span>
             </HeadGrid>
             {summary.rows.map(r => {
               const cat = sortedCats.find(c => c.id === r.categoryId);
               const used = r.billsCents + r.spendingCents;
               const over = r.leftCents < 0;
-              const unpaid = r.billsCents - r.paidCents;
               return (
                 <Grid key={r.categoryId} role="row" style={cat?.archived ? { color: 'var(--text-muted)' } : undefined}>
                   <Name role="cell">
@@ -372,11 +394,8 @@ export function BudgetTable({ categories, bills, expenses, month, onSave, onDele
                   {cat && r.categoryId !== UNCATEGORIZED
                     ? <span role="cell"><PlannedInput key={`${cat.id}:${cat.monthlyPlannedCents}`} category={cat} onSave={onSave} /></span>
                     : <Quiet role="cell">—</Quiet>}
-                  <span role="cell">
-                    {formatCents(r.billsCents)}
-                    {unpaid > 0 && <Unpaid>{formatCents(unpaid)} unpaid</Unpaid>}
-                  </span>
-                  {r.spendingCents ? <span role="cell">{formatCents(r.spendingCents)}</span> : <Quiet role="cell">{formatCents(0)}</Quiet>}
+                  {/* Spent: the month's bills in it and the spending logged, as one figure */}
+                  {used ? <span role="cell">{formatCents(used)}</span> : <Quiet role="cell">{formatCents(0)}</Quiet>}
                   {over
                     ? <span role="cell" style={{ color: 'var(--color-danger)' }}>{formatCents(-r.leftCents)} over</span>
                     : r.leftCents > 0

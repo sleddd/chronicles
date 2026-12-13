@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { dueNote, goalPercent, plannedText, shortDay } from './planTable.js';
+import { dueNote, goalProgress, milestoneProgress, countsTowardProgress, plannedText, shortDay } from './planTable.js';
 
 const TODAY = '2026-11-21';
 
@@ -22,12 +22,49 @@ describe('planTable', () => {
     expect(shortDay('2027-01-15', TODAY)).toBe('Jan 15, 2027');
   });
 
-  it('counts a goal by its tasks, else its milestones, and 100 once achieved', () => {
-    const done = { done: true };
-    const open = { done: false };
-    expect(goalPercent(false, [done, open, open, open], [done, open])).toBe(25);
-    expect(goalPercent(false, [], [done, open])).toBe(50);
-    expect(goalPercent(false, [], [])).toBe(0);
-    expect(goalPercent(true, [open], [])).toBe(100);
+  // A task: done or not, and whether it counts (an idea doesn't), under a milestone or not
+  const task = (done: boolean, milestoneId: number | null = null, counts = true) => ({ done, counts, milestoneId });
+  const ms = (id: number, done = false, paused = false) => ({ id, done, paused });
+
+  it('counts a goal by its tasks, and 100 once achieved', () => {
+    expect(goalProgress(false, [], [task(true), task(false), task(false), task(false)]).percent).toBe(25);
+    expect(goalProgress(false, [], []).percent).toBe(0);
+    expect(goalProgress(false, [], []).counted).toBe(false);
+    expect(goalProgress(true, [], [task(false)]).percent).toBe(100);
+  });
+
+  it('leaves ideas out of a goal’s progress — they neither add to the total nor hold it down', () => {
+    const p = goalProgress(false, [], [task(true), task(false), task(false, null, false), task(false, null, false)]);
+    expect(p.percent).toBe(50);
+    expect(p.tasks).toEqual({ done: 1, total: 2 });
+  });
+
+  it('counts a closed milestone as done in full, whatever its tasks say', () => {
+    // Milestone 1 closed with one of its two tasks open; one open task directly under the goal
+    const p = goalProgress(false, [ms(1, true)], [task(true, 1), task(false, 1), task(false)]);
+    expect(p.tasks).toEqual({ done: 2, total: 3 });
+    expect(p.percent).toBe(67);
+  });
+
+  it('counts a milestone with no tasks as one piece of work, done once closed', () => {
+    expect(goalProgress(false, [ms(1, true), ms(2)], []).percent).toBe(50);
+    expect(goalProgress(false, [ms(1, true), ms(2)], []).tasks).toEqual({ done: 0, total: 0 });
+  });
+
+  it('leaves a paused milestone out until it moves again', () => {
+    expect(goalProgress(false, [ms(1), ms(2, false, true)], [task(true, 1), task(false, 2)]).percent).toBe(100);
+  });
+
+  it('works out a milestone on its own the same way', () => {
+    expect(milestoneProgress(false, [task(true), task(false), task(false, null, false)])).toEqual({ done: 1, total: 2, percent: 50 });
+    expect(milestoneProgress(true, [task(false), task(false)])).toEqual({ done: 2, total: 2, percent: 100 });
+    expect(milestoneProgress(false, [task(false, null, false)])).toBeNull();
+    expect(milestoneProgress(true, [])).toEqual({ done: 1, total: 1, percent: 100 });
+  });
+
+  it('knows an idea by its status, and a done idea still counts', () => {
+    expect(countsTowardProgress({ isBacklog: true })).toBe(false);
+    expect(countsTowardProgress({ isBacklog: true, isCompleted: true })).toBe(true);
+    expect(countsTowardProgress({})).toBe(true);
   });
 });

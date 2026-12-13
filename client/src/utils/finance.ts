@@ -4,7 +4,7 @@
  * UTC so no time zone can shift a day.
  */
 import type {
-  Bill, BillFrequency, BillPayment, BudgetCategory, FinanceExpense, FinanceMeta, FinanceGoal, SavingsPot,
+  Bill, BillFrequency, BillPayment, BudgetCategory, DebtPeriod, FinanceExpense, FinanceMeta, FinanceGoal, SavingsPot,
 } from '../types/finance.js';
 
 // ── Money ───────────────────────────────────────────────────────────────────
@@ -422,6 +422,59 @@ export function debtFraction(debt: SavingsPot): number {
   const start = debt.startCents ?? 0;
   if (start <= 0) return 0;
   return Math.max(0, Math.min(1, debtPaid(debt) / start));
+}
+
+/** The ways a debt payment can fall due, with how many there are in a year */
+export const DEBT_PERIODS: { key: DebtPeriod; label: string; perYear: number; per: string }[] = [
+  { key: 'week', label: 'Weekly', perYear: 52, per: 'week' },
+  { key: 'twoWeeks', label: 'Every two weeks', perYear: 26, per: 'two weeks' },
+  { key: 'month', label: 'Monthly', perYear: 12, per: 'month' },
+  { key: 'quarter', label: 'Quarterly', perYear: 4, per: 'quarter' },
+  { key: 'year', label: 'Yearly', perYear: 1, per: 'year' },
+];
+
+/** The longest plan worked out: 100 years of monthly payments (anything longer is no plan at all) */
+const MAX_DEBT_PAYMENTS = 1200;
+
+export type DebtPlan =
+  /** How the principal is paid off: the payment, how many, the total paid by the end and the interest in it */
+  | { kind: 'plan'; paymentCents: number; payments: number; totalPaidCents: number; interestCents: number }
+  /** The payment doesn't cover the interest (or would take over a century): it is never paid off */
+  | { kind: 'never'; interestPerPaymentCents: number };
+
+/**
+ * Paying off a debt: from its principal, interest rate (% a year, charged each
+ * payment period) and either its payment or its number of payments — whichever
+ * is given; with both, the payment wins and the count is worked out. Null when
+ * there's not enough to go on. Worked out payment by payment in whole cents, so
+ * the last, smaller payment and the total come out as a statement would show them.
+ */
+export function debtPlan(debt: Pick<SavingsPot, 'startCents' | 'aprPct' | 'paymentCents' | 'paymentPeriod' | 'paymentCount'>): DebtPlan | null {
+  const principal = debt.startCents ?? 0;
+  if (principal <= 0) return null;
+  const perYear = DEBT_PERIODS.find(p => p.key === (debt.paymentPeriod ?? 'month'))?.perYear ?? 12;
+  const rate = Math.max(0, debt.aprPct ?? 0) / 100 / perYear;
+  let payment = debt.paymentCents && debt.paymentCents > 0 ? debt.paymentCents : 0;
+  if (!payment) {
+    const n = debt.paymentCount && debt.paymentCount > 0 ? Math.floor(debt.paymentCount) : 0;
+    if (!n) return null;
+    // The level payment that clears it in n (rounded up a cent, so it never falls short)
+    payment = Math.ceil(rate === 0 ? principal / n : (principal * rate) / (1 - (1 + rate) ** -n));
+  }
+  const firstInterest = Math.round(principal * rate);
+  if (payment <= firstInterest) return { kind: 'never', interestPerPaymentCents: firstInterest };
+  let balance = principal;
+  let total = 0;
+  let count = 0;
+  while (balance > 0) {
+    if (count >= MAX_DEBT_PAYMENTS) return { kind: 'never', interestPerPaymentCents: firstInterest };
+    balance += Math.round(balance * rate);
+    const pay = Math.min(payment, balance);
+    balance -= pay;
+    total += pay;
+    count++;
+  }
+  return { kind: 'plan', paymentCents: payment, payments: count, totalPaidCents: total, interestCents: total - principal };
 }
 
 export interface GoalProgress { currentCents: number; targetCents: number; /** 0–1 */ fraction: number; reached: boolean }

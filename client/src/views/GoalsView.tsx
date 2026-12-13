@@ -23,7 +23,7 @@ import { KanbanBoard, type BoardItem } from '../components/organisms/KanbanBoard
 import { deleteEntryWithImages, deleteEntriesWithImages } from '../utils/entryActions.js';
 import { GoalTable, MilestoneTable, TaskTable, type GoalGroup, type MilestoneGroup, type TaskGroup } from '../components/organisms/PlanningLists.js';
 import { toDateStr } from '../utils/dateUtils.js';
-import { dayOrNone, sameMonth } from '../utils/planTable.js';
+import { dayOrNone, sameMonth, milestoneProgress, countsTowardProgress } from '../utils/planTable.js';
 import { useEntriesStore } from '../stores/entriesStore.js';
 import { useUIStore } from '../stores/uiStore.js';
 import { useEncryption } from '../contexts/EncryptionContext.js';
@@ -800,6 +800,11 @@ export function GoalsView() {
     };
   };
 
+  const milestoneChip = (done: boolean, ts: TaskEntryData[]) => {
+    const p = milestoneProgress(done, ts.map(t => ({ done: t.isCompleted, counts: countsTowardProgress(t.customFields) })));
+    return p && ts.some(t => countsTowardProgress(t.customFields)) ? { done: p.done, total: p.total } : undefined;
+  };
+
   const milestoneItem = (m: MilestoneEntryData): BoardItem => {
     const ts = tasks.filter(t => t.parentMilestoneId === m.id);
     const goal = m.parentGoalId ? goalTitles.get(m.parentGoalId) : undefined;
@@ -807,7 +812,8 @@ export function GoalsView() {
       id: m.id, title: m.title,
       kicker: goal,
       date: shortDate(m.targetDate),
-      progress: ts.length ? { done: ts.filter(t => t.isCompleted).length, total: ts.length } : undefined,
+      // Ideas don't count, and a closed milestone is done in full (utils/planTable)
+      progress: milestoneChip(m.isCompleted, ts),
       completed: m.isCompleted,
     };
   };

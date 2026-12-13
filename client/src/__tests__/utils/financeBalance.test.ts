@@ -51,3 +51,17 @@ describe('bills still due this month', () => {
     expect(billsStillDue([paid], '2026-11-01').items).toEqual([]);
   });
 });
+
+describe('billsPaidInMonth', () => {
+  it('adds up the payments toward a month’s due dates, part payments too', async () => {
+    const { billsPaidInMonth } = await import('../../utils/financeBalance.js');
+    const bill = (payments: { forDue: string; amountCents: number }[]) =>
+      ({ payments: payments.map(p => ({ ...p, paidOn: p.forDue })) }) as never;
+    const bills = [
+      bill([{ forDue: '2026-12-05', amountCents: 5000 }, { forDue: '2026-11-05', amountCents: 5000 }]),
+      bill([{ forDue: '2026-12-20', amountCents: 2000 }, { forDue: '2026-12-20', amountCents: 1500 }]),
+    ];
+    expect(billsPaidInMonth(bills, '2026-12')).toBe(8500);
+    expect(billsPaidInMonth(bills, '2026-11')).toBe(5000);
+  });
+});

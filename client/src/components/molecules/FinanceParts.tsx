@@ -1001,3 +1001,36 @@ export const CardFootBand = styled.div`
   & > :last-child { margin-left: auto; }
   @media (max-width: 640px) { padding: 12px 20px; }
 `;
+
+/* One money figure typed in place — a $ box and its buttons (Current balance, Income) */
+export const MoneyForm = styled.form`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 44px;
+    min-width: 200px;
+    padding: 0 14px;
+    border: 1px solid var(--border-card);
+    border-radius: 10px;
+    background: var(--bg-control, transparent);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    color: var(--text-muted);
+  }
+  label:focus-within { border-color: var(--color-accent-line); }
+  input {
+    flex: 1;
+    min-width: 0;
+    border: none !important;
+    background: transparent !important;
+    outline: none;
+    font: inherit;
+    color: var(--text-primary);
+  }
+`;

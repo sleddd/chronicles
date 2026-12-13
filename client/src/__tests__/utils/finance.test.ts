@@ -422,3 +422,39 @@ describe('debts', () => {
     expect(debtFraction(paidOff)).toBe(1);
   });
 });
+
+describe('debtPlan', () => {
+  it('works out the payment from the number of payments (a standard loan: $10,000 at 6% over 60 months)', async () => {
+    const { debtPlan } = await import('../../utils/finance.js');
+    const plan = debtPlan({ startCents: 1_000_000, aprPct: 6, paymentCount: 60, paymentPeriod: 'month' });
+    expect(plan?.kind).toBe('plan');
+    if (plan?.kind !== 'plan') return;
+    expect(plan.paymentCents).toBe(19_333);
+    expect(plan.payments).toBe(60);
+    // About $1,599.68 of interest; the last payment is a little smaller
+    expect(Math.abs(plan.interestCents - 159_968)).toBeLessThan(100);
+    expect(plan.totalPaidCents).toBe(1_000_000 + plan.interestCents);
+  });
+
+  it('works out the number of payments from the payment, the last one smaller', async () => {
+    const { debtPlan } = await import('../../utils/finance.js');
+    expect(debtPlan({ startCents: 100_000, aprPct: 0, paymentCents: 30_000 }))
+      .toEqual({ kind: 'plan', paymentCents: 30_000, payments: 4, totalPaidCents: 100_000, interestCents: 0 });
+  });
+
+  it('says a payment that doesn’t cover the interest never pays it off', async () => {
+    const { debtPlan } = await import('../../utils/finance.js');
+    // 24% a year on $10,000 is $200 a month of interest
+    expect(debtPlan({ startCents: 1_000_000, aprPct: 24, paymentCents: 15_000, paymentPeriod: 'month' }))
+      .toEqual({ kind: 'never', interestPerPaymentCents: 20_000 });
+  });
+
+  it('charges interest per payment period, and needs a principal and a payment or count', async () => {
+    const { debtPlan } = await import('../../utils/finance.js');
+    const yearly = debtPlan({ startCents: 100_000, aprPct: 10, paymentCents: 60_000, paymentPeriod: 'year' });
+    // $1,000 + $100 interest = $1,100; $600 paid; $500 + $50 = $550 paid at the end
+    expect(yearly).toEqual({ kind: 'plan', paymentCents: 60_000, payments: 2, totalPaidCents: 115_000, interestCents: 15_000 });
+    expect(debtPlan({ startCents: 0, paymentCents: 100 })).toBeNull();
+    expect(debtPlan({ startCents: 100_000 })).toBeNull();
+  });
+});

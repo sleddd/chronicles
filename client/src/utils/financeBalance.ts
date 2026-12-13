@@ -68,3 +68,15 @@ export function billsStillDue<B extends Bill>(bills: B[], today: string): { cent
   items.sort((a, b) => a.due.localeCompare(b.due));
   return { cents: items.reduce((t, i) => t + i.amountCents, 0), items, through };
 }
+
+/** Expected income a month, typed by hand: the encrypted setting `financeIncome` */
+export interface MonthlyIncome {
+  monthlyCents: number;
+}
+
+/** Paid toward a month's bill due dates ("YYYY-MM"), part payments included */
+export function billsPaidInMonth(bills: Bill[], month: string): number {
+  let cents = 0;
+  for (const b of bills) for (const p of b.payments ?? []) if (p.forDue.slice(0, 7) === month) cents += p.amountCents;
+  return cents;
+}

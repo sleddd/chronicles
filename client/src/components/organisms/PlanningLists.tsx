@@ -8,7 +8,7 @@ import {
   PlanMuted, type PlanColumn,
 } from '../molecules/PlanTable.js';
 import { goalCategoryOf, groupByCategory } from '../../utils/goalCategories.js';
-import { dayOrNone, goalPercent } from '../../utils/planTable.js';
+import { dayOrNone, goalProgress, milestoneProgress, countsTowardProgress, isPausedMilestone } from '../../utils/planTable.js';
 import { estimateLabel, estimateOf } from '../../utils/planner.js';
 import { taskTypeOf } from '../../utils/taskTypes.js';
 
@@ -66,8 +66,20 @@ function orderedBuckets<T>(by: Map<number | null, T[]>, order: number[]): { id: 
   return out;
 }
 
-/** Done of total */
-const tally = (list: { isCompleted: boolean }[]) => ({ done: list.filter(x => x.isCompleted).length, total: list.length });
+/** Done of total (a goal heading's milestones) */
+const tally = (list: readonly { isCompleted: boolean }[]) => ({ done: list.filter(x => x.isCompleted).length, total: list.length });
+/** A heading's tasks done of total, ideas left out like everywhere progress is counted */
+const taskTally = (list: readonly TaskEntryData[]) => tally(list.filter(t => countsTowardProgress(t.customFields)));
+
+/** A task as progress reads it (ideas don't count: utils/planTable) */
+const asProgressTask = (t: TaskEntryData) => ({ done: t.isCompleted, counts: countsTowardProgress(t.customFields), milestoneId: t.parentMilestoneId });
+
+/** A milestone's tasks done of total and its percentage — a closed milestone is done in full */
+function milestoneFigures(m: MilestoneEntryData, tasks: readonly TaskEntryData[]): { pct: number; count: string } {
+  const p = milestoneProgress(m.isCompleted, tasks.map(asProgressTask));
+  const counted = tasks.some(t => countsTowardProgress(t.customFields));
+  return { pct: p?.percent ?? 0, count: p && counted ? `${p.done} / ${p.total}` : '0' };
+}
 
 /** Which goals / milestones are opened to show what's under them — kept while the page shows */
 function useIdSet<T>() {
@@ -139,8 +151,11 @@ export function GoalTable({ goals, milestones, tasks, categories, group, ...shar
     const ms = milestonesByGoal.get(g.id) ?? NONE;
     const ts = tasksByGoal.get(g.id) ?? NONE;
     const done = goalDone(g);
-    const pct = goalPercent(done, ts.map(t => ({ done: t.isCompleted })), ms.map(m => ({ done: m.isCompleted })));
-    const count = tally(ts);
+    const progress = goalProgress(done,
+      ms.map(m => ({ id: m.id, done: m.isCompleted, paused: isPausedMilestone(m.customFields) })),
+      ts.map(asProgressTask));
+    const pct = progress.percent;
+    const count = progress.tasks;
     const isOpen = open.has(g.id);
     return (
       <Fragment key={g.id}>
@@ -158,16 +173,15 @@ export function GoalTable({ goals, milestones, tasks, categories, group, ...shar
           />
         </SwipeActions>
         {isOpen && ms.map(m => {
-          const mt = tally(tasksByMilestone.get(m.id) ?? NONE);
-          const mPct = m.isCompleted ? 100 : mt.total ? Math.round((mt.done / mt.total) * 100) : 0;
+          const mf = milestoneFigures(m, tasksByMilestone.get(m.id) ?? NONE);
           return (
             <PlanRow key={m.id} indent={1} lead={<MilestoneMark done={m.isCompleted} />}
               title={m.title} done={m.isCompleted} onOpen={() => onOpen(m.id)}
               cells={[
-                <ProgressCell key="p" percent={mPct} />,
+                <ProgressCell key="p" percent={mf.pct} />,
                 <DayCell key="s" day={startOf(m.customFields)} today={today} none="Not set" />,
                 <DueCell key="d" day={dayOrNone(m.targetDate)} today={today} done={m.isCompleted} />,
-                mt.total ? `${mt.done} / ${mt.total}` : '0',
+                mf.count,
               ]}
               endCells={[false, false, false, true]}
             />
@@ -218,8 +232,7 @@ export function MilestoneTable({ milestones, allMilestones = milestones, goals, 
 
   const row = (m: MilestoneEntryData) => {
     const ts = tasksByMilestone.get(m.id) ?? NONE;
-    const count = tally(ts);
-    const pct = m.isCompleted ? 100 : count.total ? Math.round((count.done / count.total) * 100) : 0;
+    const { pct, count } = milestoneFigures(m, ts);
     const isOpen = open.has(m.id);
     return (
       <Fragment key={m.id}>
@@ -232,7 +245,7 @@ export function MilestoneTable({ milestones, allMilestones = milestones, goals, 
               <ProgressCell key="p" percent={pct} />,
               <DayCell key="s" day={startOf(m.customFields)} today={today} none="Not set" />,
               <DueCell key="d" day={dayOrNone(m.targetDate)} today={today} done={m.isCompleted} />,
-              count.total ? `${count.done} / ${count.total}` : '0',
+              count,
             ]}
             endCells={[false, false, false, true]}
           />
@@ -350,7 +363,7 @@ export function TaskTable({ tasks, allTasks, goals, milestones, group, titleOf, 
         title = m?.title;
         aside = m?.parentGoalId ? goalById.get(m.parentGoalId)?.title : undefined;
       }
-      return { key: String(id), title: title ?? 'Untitled', aside, progress: tally(allBy.get(id) ?? NONE), items };
+      return { key: String(id), title: title ?? 'Untitled', aside, progress: taskTally(allBy.get(id) ?? NONE), items };
     });
   }, [group, tasks, allTasks, goals, milestones, goalOfTask, goalById, milestoneById]);
 

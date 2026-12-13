@@ -2,6 +2,7 @@
    deadline and a goal's progress read in their columns. Pure. */
 
 import { dayNumber } from './planTimeline.js';
+import { taskStatusOf } from '../types/goals.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -50,13 +51,67 @@ export function plannedText(day: string, today: string, done: boolean): { text: 
 /** Whether a day falls in the same month as today */
 export const sameMonth = (day: string, today: string): boolean => day.slice(0, 7) === today.slice(0, 7);
 
+/** Done of total, and the percentage that goes with it */
+export interface Progress { done: number; total: number; percent: number }
+
+const percentOf = (done: number, total: number) => (total ? Math.round((done / total) * 100) : 0);
+
+/** A task as progress reads it: done, and whether it counts at all */
+export interface ProgressTask { done: boolean; counts: boolean }
+
 /**
- * How far a goal has got, 0–100: its tasks done (those directly under it and
- * under its milestones), else its milestones done, and 100 once achieved —
- * so the percentage agrees with the "8 / 13" beside it.
+ * Whether a task counts toward its milestone's and goal's progress. An idea kept
+ * for later (Idea / Backlog) isn't work the goal is waiting on, so it neither
+ * adds to the total nor holds the percentage down — unless it was done anyway.
  */
-export function goalPercent(achieved: boolean, tasks: { done: boolean }[], milestones: { done: boolean }[]): number {
-  if (achieved) return 100;
-  const list = tasks.length ? tasks : milestones;
-  return list.length ? Math.round((list.filter(x => x.done).length / list.length) * 100) : 0;
+export const countsTowardProgress = (fields: Record<string, unknown>): boolean =>
+  taskStatusOf(fields) !== 'backlog';
+
+/** A milestone as progress reads it */
+export interface ProgressMilestone { id: number; done: boolean; paused: boolean }
+
+/** Whether a milestone's stored status is Paused (left out of its goal's progress until it moves again) */
+export const isPausedMilestone = (fields: Record<string, unknown>): boolean => fields.milestoneStatus === 'paused';
+
+/**
+ * A milestone's progress: the tasks under it that count, done of total. A
+ * closed (done) milestone is done in full, whatever its tasks say. Null when
+ * no task under it counts.
+ */
+export function milestoneProgress(done: boolean, tasks: ProgressTask[]): Progress | null {
+  const counted = tasks.filter(t => t.counts);
+  if (!counted.length) return done ? { done: 1, total: 1, percent: 100 } : null;
+  const finished = done ? counted.length : counted.filter(t => t.done).length;
+  return { done: finished, total: counted.length, percent: percentOf(finished, counted.length) };
+}
+
+/**
+ * How far a goal has got, 0–100, and its tasks done of total (the "8 / 13"
+ * beside it). The work is the goal's tasks that count — directly under it and
+ * under its milestones — with every task under a closed milestone counted done,
+ * and a milestone with no counting tasks one piece of work of its own (done once
+ * closed). Ideas and paused milestones are left out; 100 once the goal is achieved.
+ */
+export function goalProgress(
+  achieved: boolean,
+  milestones: ProgressMilestone[],
+  tasks: (ProgressTask & { milestoneId: number | null })[],
+): { percent: number; counted: boolean; tasks: { done: number; total: number } } {
+  const ours = new Map(milestones.map(m => [m.id, m]));
+  const direct = tasks.filter(t => t.counts && (t.milestoneId === null || !ours.has(t.milestoneId)));
+  let done = direct.filter(t => t.done).length;
+  let total = direct.length;
+  let taskDone = done;
+  let taskTotal = total;
+  for (const m of milestones) {
+    if (m.paused && !m.done) continue;
+    const under = tasks.filter(t => t.milestoneId === m.id);
+    const p = milestoneProgress(m.done, under);
+    if (!p) { total += 1; continue; }
+    done += p.done;
+    total += p.total;
+    const counted = under.filter(t => t.counts).length;
+    if (counted) { taskDone += p.done; taskTotal += p.total; }
+  }
+  return { percent: achieved ? 100 : percentOf(done, total), counted: total > 0 || achieved, tasks: { done: taskDone, total: taskTotal } };
 }

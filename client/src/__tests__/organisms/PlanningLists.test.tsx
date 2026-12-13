@@ -92,9 +92,10 @@ describe('GoalTable', () => {
     renderWithTheme(<GoalTable goals={goals} milestones={milestones} tasks={tasks} categories={['Health', 'Personal']} group="category" {...shared()} />);
     expect(screen.getAllByRole('heading', { level: 2 }).map(h => h.textContent)).toEqual(['Health', 'Personal']);
     const run = screen.getByRole('button', { name: 'Run a 10K' }).closest('[role="row"]') as HTMLElement;
-    // Its tasks: one directly under it, one through its milestone, one more directly — 1 of 3 done
-    expect(within(run).getByText('1 / 3')).toBeTruthy();
-    expect(within(run).getByText('33%')).toBeTruthy();
+    // Its tasks: one directly under it (done), one through its milestone, one more directly. The
+    // milestone is closed, so the task under it counts as done too — 2 of 3
+    expect(within(run).getByText('2 / 3')).toBeTruthy();
+    expect(within(run).getByText('67%')).toBeTruthy();
     expect(screen.queryByText('Run 5K without stopping')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Open Run a 10K' }));
     expect(screen.getByText('Run 5K without stopping')).toBeTruthy();

@@ -112,11 +112,19 @@ export interface SavingsPot {
   /** A debt (the Debts tab), kept in the same encrypted table: 'debt'; a savings fund has none.
       A debt's entries are payments (positive) and charges or interest added (negative). */
   kind?: 'debt';
-  /** A debt's balance when it was started */
+  /** A debt's principal: the balance owed when it was started */
   startCents?: number;
-  /** A debt's interest rate, % a year (for reference only) */
+  /** A debt's interest rate, % a year */
   aprPct?: number;
+  /** A debt's regular payment, and how often it is due */
+  paymentCents?: number;
+  paymentPeriod?: DebtPeriod;
+  /** How many payments the debt was set up over (the loan's term), when given instead of the payment */
+  paymentCount?: number;
 }
+
+/** How often a debt payment is due */
+export type DebtPeriod = 'week' | 'twoWeeks' | 'month' | 'quarter' | 'year';
 
 export interface FinanceGoal {
   name: string;
