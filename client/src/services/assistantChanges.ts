@@ -111,12 +111,13 @@ export async function describeChange(c: AssistantChangeWire, decryptPosts: Decry
       const spent = await recordCipher().decrypt<{ description?: string; date?: string }>('expenses', c.ref, c.body, c.bodyIv);
       return shown('Spending', [text(spent.description), text(spent.date)].filter(Boolean).join(' · '), true);
     }
-    // The habit log (the only setting the AI app writes)
+    // The habit log, or the vision and areas (the only settings the AI app writes)
     const value = c.extra?.value;
-    if (c.ref !== 'habitLog' || !isSealed(value)) return shown('Setting', '', false);
+    const label = c.ref === 'habitLog' ? 'Habit check-ins' : c.ref === 'goalCategories' ? 'Vision and areas' : null;
+    if (!label || !isSealed(value)) return shown('Setting', '', false);
     const cipher = recordCipher();
-    await openSetting('habitLog', value, (ct, iv, aad) => cipher.decryptBytes(ct, iv, aad));
-    return shown('Habit check-ins', '', true);
+    await openSetting(c.ref, value, (ct, iv, aad) => cipher.decryptBytes(ct, iv, aad));
+    return shown(label, '', true);
   } catch {
     const what = c.kind === 'entry' ? 'Entry' : c.kind === 'dose' ? 'Dose' : c.kind === 'bill' ? 'Bill' : c.kind === 'expense' ? 'Spending' : 'Setting';
     return shown(what, '', false);

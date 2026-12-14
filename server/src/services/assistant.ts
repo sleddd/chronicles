@@ -90,8 +90,14 @@ export function assistantMayReadSetting(key: string, privacy: AiPrivacy): boolea
   const feature = SETTING_FEATURE[key];
   return !feature || !privacy.hiddenFeatures.includes(feature);
 }
-/** …and the only one it can write. */
-export const ASSISTANT_WRITABLE_SETTINGS = new Set(['habitLog']);
+/** …and the only ones it can write: habit check-ins, and the vision and areas (changed from its
+    Planning page). Each only while its feature is shared with AI. */
+export const ASSISTANT_WRITABLE_SETTINGS = new Set(['habitLog', 'goalCategories']);
+
+/** Whether an assistant session may write this setting, given the account's choices. */
+export function assistantMayWriteSetting(key: string, privacy: AiPrivacy): boolean {
+  return ASSISTANT_WRITABLE_SETTINGS.has(key) && assistantMayReadSetting(key, privacy);
+}
 
 type Rule = { method: string; path: RegExp; feature?: AiFeatureKey };
 
@@ -125,8 +131,8 @@ export const ASSISTANT_RULES: Rule[] = [
   { method: 'POST', path: /^\/api\/topics$/ },
 
   { method: 'GET', path: /^\/api\/settings$/ },
-  // Only habitLog (checked in the route)
-  { method: 'PUT', path: /^\/api\/settings$/, feature: 'habits' },
+  // Only habitLog and goalCategories, each while its feature is shared (checked in the route)
+  { method: 'PUT', path: /^\/api\/settings$/ },
 
   { method: 'GET', path: /^\/api\/doses(\/all)?$/, feature: 'doses' },
   { method: 'PUT', path: new RegExp(`^/api/doses/${UUID}$`), feature: 'doses' },

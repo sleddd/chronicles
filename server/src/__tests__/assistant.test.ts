@@ -13,7 +13,7 @@ vi.mock('../db/tenantQueries.js', () => ({ getSetting: vi.fn() }));
 vi.mock('../db/rekeyQueries.js', () => ({ getRekey: vi.fn().mockResolvedValue(null) }));
 
 import { readFileSync } from 'node:fs';
-import { assistantMay, parseAiPrivacy, assistantAllowedForEmail, assistantMayReadSetting, isAssistantSignOut, ASSISTANT_RULES, type AiPrivacy } from '../services/assistant.js';
+import { assistantMay, parseAiPrivacy, assistantAllowedForEmail, assistantMayReadSetting, assistantMayWriteSetting, isAssistantSignOut, ASSISTANT_RULES, type AiPrivacy } from '../services/assistant.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { getSetting } from '../db/tenantQueries.js';
 import { getRekey } from '../db/rekeyQueries.js';
@@ -74,7 +74,11 @@ describe('assistantMay', () => {
     expect(assistantMay('GET', '/api/doses', p).ok).toBe(false);
     expect(assistantMay('PUT', `/api/doses/${UUID}`, p).ok).toBe(false);
     expect(assistantMay('GET', '/api/finance/bills', p).ok).toBe(false);
-    expect(assistantMay('PUT', '/api/settings', p).ok).toBe(false);
+    // Settings are checked one by one: the habit log is kept, the vision still written
+    expect(assistantMayWriteSetting('habitLog', p)).toBe(false);
+    expect(assistantMayWriteSetting('goalCategories', p)).toBe(true);
+    expect(assistantMayWriteSetting('goalCategories', { ...p, hiddenFeatures: ['vision'] })).toBe(false);
+    expect(assistantMayWriteSetting('aiPrivacy', ON)).toBe(false);
     // Entries and topics are still fine
     expect(assistantMay('GET', '/api/entries', p).ok).toBe(true);
   });

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { readGate } from '../middleware/readGate.js';
 import { getAllSettings, upsertSettingCapped, upsertSetting, settingExists, countSettings, settingsStorageBytes, deleteSetting } from '../db/tenantQueries.js';
 import { upsertSettingSchema, settingKeySchema, SEALED_SETTING_KEYS, isBoundSealedValue } from '@chronicles/shared';
-import { ASSISTANT_WRITABLE_SETTINGS, AI_PRIVACY_KEY, assistantMayReadSetting, parseAiPrivacy } from '../services/assistant.js';
+import { ASSISTANT_WRITABLE_SETTINGS, AI_PRIVACY_KEY, assistantMayReadSetting, assistantMayWriteSetting, parseAiPrivacy } from '../services/assistant.js';
 import { revokeAssistantSessions } from '../middleware/auth.js';
 import { assistantWrite, assistantMark, forgetAssistantChangesFor, AssistantHistoryFull, ASSISTANT_HISTORY_FULL } from '../db/assistantHistory.js';
 
@@ -42,9 +42,14 @@ router.put('/', async (req, res) => {
       return;
     }
     const { key, value } = parsed.data;
-    // The Chronicles AI app writes habit check-ins and nothing else
+    // The Chronicles AI app writes habit check-ins and the vision and areas, nothing else, and
+    // neither while its feature is kept from AI
     if (req.auth!.assistant && !ASSISTANT_WRITABLE_SETTINGS.has(key)) {
       res.status(403).json({ error: 'Not available to the Chronicles AI app' });
+      return;
+    }
+    if (req.auth!.assistant && !(req.auth!.aiPrivacy && assistantMayWriteSetting(key, req.auth!.aiPrivacy))) {
+      res.status(403).json({ error: 'You chose not to share this with AI' });
       return;
     }
     // Private settings are only ever stored sealed and bound to their key; an
@@ -55,7 +60,7 @@ router.put('/', async (req, res) => {
     }
     const schema = req.auth!.tenantSchemaName;
     const result = req.auth!.assistant
-      // The Chronicles AI app replaces the whole habit log: the one it replaces
+      // The Chronicles AI app replaces the whole setting: the one it replaces
       // is kept and the save made under one lock, for the owner to put back
       // (a full list refuses the save)
       ? await assistantWrite(schema, 'setting', key, assistantMark.setting(value), async (tx) => {

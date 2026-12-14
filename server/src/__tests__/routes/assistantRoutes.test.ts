@@ -321,10 +321,21 @@ describe('Settings, for the AI app', () => {
     expect(revokeAssistantSessions).toHaveBeenCalledTimes(2);
   });
 
-  it('writes habit check-ins and nothing else', async () => {
+  it('writes habit check-ins and the vision, nothing else', async () => {
     const refused = await request(smith).put('/api/settings').send({ key: 'aiPrivacy', value: { appEnabled: true } });
     expect(refused.status).toBe(403);
     expect(upsertSettingCapped).not.toHaveBeenCalled();
+  });
+
+  it('writes the vision only while it is shared, each setting by its own feature', async () => {
+    const sealed = { ciphertext: 'eA==', iv: 'eA==', v: 2 };
+    (upsertSetting as any).mockResolvedValue({ key: 'goalCategories', value: sealed });
+    const habitsKept = appFor(true, { ...ON, hiddenFeatures: ['habits'] });
+    expect((await request(habitsKept).put('/api/settings').send({ key: 'goalCategories', value: sealed })).status).toBe(200);
+    expect((await request(habitsKept).put('/api/settings').send({ key: 'habitLog', value: sealed })).status).toBe(403);
+    const visionKept = appFor(true, { ...ON, hiddenFeatures: ['vision'] });
+    expect((await request(visionKept).put('/api/settings').send({ key: 'goalCategories', value: sealed })).status).toBe(403);
+    expect(upsertSetting).toHaveBeenCalledTimes(1);
   });
 });
 
