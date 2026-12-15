@@ -101,7 +101,9 @@ export function AssistantChanges() {
     try {
       await restoreChange(change, decryptPosts, encryptPost);
       showFlash(change.deleted
-        ? `Put back${change.name ? ` “${change.name}”` : ' the entry'}. It’s in your journal again.`
+        ? (change.kind === 'entry'
+          ? `Put back${change.name ? ` “${change.name}”` : ' the entry'}. It’s in your journal again.`
+          : `Put back${change.name ? ` “${change.name}”` : ''}. It’s in Finance again.`)
         : `Put back${change.name ? ` “${change.name}”` : ''}. The version it replaced is in this list now.`);
       await load();
     } catch (err) {
@@ -177,7 +179,7 @@ export function AssistantChanges() {
                       ? (removing === c.id ? `Delete ${c.name || 'this entry'} for good? It can’t be put back after this` : `Delete ${c.name || 'this entry'} for good`)
                       : (removing === c.id ? `Remove this version of ${c.name || c.what} for good?` : `Remove this version of ${c.name || c.what} from the list`)}>
                     {c.deleted
-                      ? (removing === c.id ? 'Delete the entry for good?' : 'Delete for good')
+                      ? (removing === c.id ? (c.kind === 'entry' ? 'Delete the entry for good?' : 'Delete it for good?') : 'Delete for good')
                       : (removing === c.id ? 'Remove for good?' : 'Remove')}
                   </QuietLink>
                 </Row>

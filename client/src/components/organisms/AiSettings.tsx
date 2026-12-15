@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { AiPrivacySettings } from './AiPrivacySettings.js';
+import { ChatAvatarPicker } from './ChatAvatarPicker.js';
 import styled from 'styled-components';
 import {
   SettingsGroup, SettingsGroupRow, SettingsActionRow, SettingsNotice, SettingsStatusRow,
@@ -318,6 +319,11 @@ export function AiSettings(_props: { themeMode?: 'light' | 'dark' }) {
               : 'Off. The AI only estimates calories. Click here to enable In-App AI Chat.'}
             action={<Toggle checked={cfg.chatEnabled === true} onChange={v => update({ chatEnabled: v }, true)} aria-label="AI chat" />}
           />
+        )}
+        {cfg.enabled && cfg.chatEnabled === true && (
+          <SettingsActionRow title="How the chat looks" description="The same looks as the Chronicles AI app.">
+            <ChatAvatarPicker />
+          </SettingsActionRow>
         )}
         {/* Sharing features: off until their notice is read and agreed to, in this browser */}
         {cfg.enabled && (Object.keys(FEATURES) as AiFeature[]).map(feature => {

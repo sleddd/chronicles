@@ -28,9 +28,16 @@
  *   rename, reorder or delete one.
  * - Limited reading: entries hidden from AI are left out (routes/entries.ts),
  *   topics on the "Don't share with AI" list are left out (routes/topics.ts),
- *   settings come back filtered (assistantMayReadSetting), finance is bills,
- *   budget categories (read only, for its category picker) and new spending only,
- *   and the account's "Don't share with AI" features are refused outright.
+ *   settings come back filtered (assistantMayReadSetting), and the account's
+ *   "Don't share with AI" features are refused outright.
+ * - Finance (Smith's own Finance screen, through this session): every kind of
+ *   record, read, changed and deleted, and the balance and income settings —
+ *   whether or not Budget & bills is shared with AI (the owner's call: the app's
+ *   own screen shows their finances either way). Keeping Budget & bills from AI
+ *   keeps it from the model, which is the app's own rule: Smith's sync leaves
+ *   bills out of what its companion reads while it's kept. A change keeps the
+ *   version it replaces and a delete the whole record (assistantDeleteFinance),
+ *   for the owner to put back; new records and deletes have their day's budgets.
  * - What it may write it may overwrite: the server can't see inside an
  *   encrypted save, so "add and tick" is the app's own rule for entries, dose
  *   records, bills and the habit log. So the version it replaces is kept first,
@@ -80,8 +87,10 @@ export function assistantAllowedForEmail(email: string, env = process.env.ASSIST
     `topicCustomFields` (each topic's own fields, sealed as one setting) lets its
     quick entry ask for the same fields; read only. It is one sealed value, so the
     server can't leave out a hidden topic's fields: the app ignores those itself. */
-export const ASSISTANT_SETTING_KEYS = new Set(['displayName', 'timezone', 'habitLog', 'goalCategories', 'taskTypes', 'aiConfig', 'dashboardConfig', 'wallpaper', 'wallpaperCopy', 'accentColor', 'topicCustomFields', AI_PRIVACY_KEY, AI_PRIVACY_SEALED_KEY]);
-/** Settings that go with a feature the account can keep from AI: left out while it is. */
+export const ASSISTANT_SETTING_KEYS = new Set(['displayName', 'timezone', 'habitLog', 'goalCategories', 'financeBalance', 'financeIncome', 'taskTypes', 'aiConfig', 'dashboardConfig', 'wallpaper', 'wallpaperCopy', 'accentColor', 'topicCustomFields', AI_PRIVACY_KEY, AI_PRIVACY_SEALED_KEY]);
+/** Settings that go with a feature the account can keep from AI: left out while it is.
+    (`financeBalance` and `financeIncome`, the current balance and the income a month, are
+    not: Smith's Finance screen shows them whether or not Budget & bills is shared with AI) */
 const SETTING_FEATURE: Record<string, AiFeatureKey> = { habitLog: 'habits', goalCategories: 'vision' };
 
 /** Whether an assistant session may read this setting, given the account's choices. */
@@ -90,9 +99,10 @@ export function assistantMayReadSetting(key: string, privacy: AiPrivacy): boolea
   const feature = SETTING_FEATURE[key];
   return !feature || !privacy.hiddenFeatures.includes(feature);
 }
-/** …and the only ones it can write: habit check-ins, and the vision and areas (changed from its
-    Planning page). Each only while its feature is shared with AI. */
-export const ASSISTANT_WRITABLE_SETTINGS = new Set(['habitLog', 'goalCategories']);
+/** …and the only ones it can write: habit check-ins, the vision and areas (changed from its
+    Planning page) and the balance and income (its Finance screen). The first two only while
+    their feature is shared with AI. */
+export const ASSISTANT_WRITABLE_SETTINGS = new Set(['habitLog', 'goalCategories', 'financeBalance', 'financeIncome']);
 
 /** Whether an assistant session may write this setting, given the account's choices. */
 export function assistantMayWriteSetting(key: string, privacy: AiPrivacy): boolean {
@@ -137,13 +147,14 @@ export const ASSISTANT_RULES: Rule[] = [
   { method: 'GET', path: /^\/api\/doses(\/all)?$/, feature: 'doses' },
   { method: 'PUT', path: new RegExp(`^/api/doses/${UUID}$`), feature: 'doses' },
 
-  { method: 'GET', path: /^\/api\/finance\/bills$/, feature: 'bills' },
-  // A new bill (its quick entry, sent with `create`), or a payment on one that exists (the version it replaces kept for the owner)
-  { method: 'PUT', path: new RegExp(`^/api/finance/bills/${UUID}$`), feature: 'bills' },
-  // Budget categories, read only: what a new bill or spending is filed under
-  { method: 'GET', path: /^\/api\/finance\/budget$/, feature: 'bills' },
-  // Spending: a new line only, never one already there (checked in the route)
-  { method: 'PUT', path: new RegExp(`^/api/finance/expenses/${UUID}$`), feature: 'bills' },
+  // Finance (Smith's Finance screen): every kind, read, changed and deleted, whether or
+  // not Budget & bills is shared with AI — the app's own screen shows it either way, and
+  // the app keeps it from its model while it's kept (see the note at the top). A change
+  // keeps the version it replaces, a delete the whole record, for the owner to put back
+  // (routes/finance.ts)
+  { method: 'GET', path: /^\/api\/finance\/(bills|budget|expenses|goals|savings)$/ },
+  { method: 'PUT', path: new RegExp(`^/api/finance/(bills|budget|expenses|goals|savings)/${UUID}$`) },
+  { method: 'DELETE', path: new RegExp(`^/api/finance/(bills|budget|expenses|goals|savings)/${UUID}$`) },
 
   // In-App AI's status, consent and declined requests, shared with the browser
   // (the pause and block count across both apps). Never withdrawing consent

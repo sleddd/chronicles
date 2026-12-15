@@ -27,7 +27,7 @@ export const PRIVATE_SETTING_KEYS = [
 /** Every key the server stores sealed only: private settings, the master-key settings with their own hooks, credentials and the seal marker. */
 export const SEALED_SETTING_KEYS: readonly string[] = [
   ...PRIVATE_SETTING_KEYS,
-  'nutritionGoals', 'dashboardConfig', 'healthLayout', 'planningOrder', 'plannerOrder', 'symptomChips', 'symptomTriggerReviews', 'taskTypes', 'goalCategories', 'onboarding', 'financeBalance', 'financeIncome', 'wallpaper', 'timeLog', 'habitLog', 'followedShelves', 'aiKitchenPrefs', 'doctorReport', 'wallpaperCopy',
+  'nutritionGoals', 'dashboardConfig', 'healthLayout', 'planningOrder', 'plannerOrder', 'symptomChips', 'symptomTriggerReviews', 'taskTypes', 'goalCategories', 'onboarding', 'financeBalance', 'financeIncome', 'wallpaper', 'timeLog', 'habitLog', 'followedShelves', 'aiKitchenPrefs', 'doctorReport', 'wallpaperCopy', 'chatAvatar',
   'aiConfig', 'imageStorageConfig',
   // What AI may not see, as the browser believes it (the readable `aiPrivacy` is the server's copy)
   'aiPrivacySealed',

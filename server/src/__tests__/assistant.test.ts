@@ -31,6 +31,10 @@ describe('assistantMay', () => {
     ['GET', '/api/doses'], ['GET', '/api/doses/all'], ['PUT', `/api/doses/${UUID}`],
     ['GET', '/api/finance/bills'], ['PUT', `/api/finance/bills/${UUID}`],
     ['GET', '/api/finance/budget'], ['PUT', `/api/finance/expenses/${UUID}`],
+    // Smith's Finance screen: every kind, changed and deleted (a copy kept first)
+    ['GET', '/api/finance/expenses'], ['GET', '/api/finance/savings'], ['GET', '/api/finance/goals'],
+    ['PUT', `/api/finance/budget/${UUID}`], ['PUT', `/api/finance/savings/${UUID}`], ['PUT', `/api/finance/goals/${UUID}`],
+    ['DELETE', `/api/finance/expenses/${UUID}`], ['DELETE', `/api/finance/bills/${UUID}`],
     ['GET', '/api/ai-chat'], ['POST', '/api/ai-chat/consent'], ['POST', '/api/ai-chat/refusal'],
   ];
   it.each(allowed)('allows %s %s', (method, path) => {
@@ -44,15 +48,13 @@ describe('assistantMay', () => {
     ['DELETE', '/api/auth/account'], ['POST', '/api/auth/password-wrap'],
     // Removing things, and everything outside the list
     ['POST', '/api/entries/delete'],
-    ['DELETE', `/api/doses/${UUID}`], ['DELETE', `/api/finance/bills/${UUID}`], ['DELETE', '/api/settings/habitLog'],
+    ['DELETE', `/api/doses/${UUID}`], ['DELETE', '/api/settings/habitLog'],
     ['POST', '/api/entries/batch'], ['PUT', '/api/entries/reseal'], ['PUT', '/api/entries/ai-hidden'], ['GET', '/api/entries/ai-hidden'],
     ['GET', '/api/entries/fingerprint'],
     // Topics: it may create one (above), never rename, reorder or delete one
     ['PUT', '/api/topics/3'], ['DELETE', '/api/topics/3'], ['POST', '/api/topics/reorder'], ['GET', '/api/topics/3'],
-    // Finance other than bills, budget categories (read) and new spending
-    ['GET', '/api/finance/expenses'], ['GET', '/api/finance/savings'], ['GET', '/api/finance/goals'],
-    ['PUT', `/api/finance/budget/${UUID}`], ['PUT', `/api/finance/savings/${UUID}`], ['PUT', `/api/finance/goals/${UUID}`],
-    ['DELETE', `/api/finance/expenses/${UUID}`], ['PUT', '/api/finance/bills'], ['PUT', '/api/finance/expenses'],
+    // Finance: never the whole-kind re-seal, nor a kind that isn't one
+    ['PUT', '/api/finance/bills'], ['PUT', '/api/finance/expenses'], ['GET', '/api/finance/other'], ['DELETE', '/api/finance/bills'],
     // Other features
     ['POST', '/api/ai-chat/log'], ['DELETE', '/api/ai-chat/consent'], ['GET', '/api/ai-chat/consent'], ['GET', '/api/ai-chat/refusal'],
     ['POST', '/api/ai-chat'], ['POST', '/api/ai-chat/refusal/extra'], ['GET', '/api/calendar/status'], ['POST', '/api/shares'], ['GET', '/api/analytics/x'],
@@ -73,7 +75,13 @@ describe('assistantMay', () => {
     const p = { ...ON, hiddenFeatures: ['doses', 'bills', 'habits'] as AiPrivacy['hiddenFeatures'] };
     expect(assistantMay('GET', '/api/doses', p).ok).toBe(false);
     expect(assistantMay('PUT', `/api/doses/${UUID}`, p).ok).toBe(false);
-    expect(assistantMay('GET', '/api/finance/bills', p).ok).toBe(false);
+    // Finance is the exception: Smith's own Finance screen shows it either way
+    // (the app keeps it from its model itself)
+    expect(assistantMay('GET', '/api/finance/bills', p).ok).toBe(true);
+    expect(assistantMay('PUT', `/api/finance/expenses/${UUID}`, p).ok).toBe(true);
+    expect(assistantMay('DELETE', `/api/finance/budget/${UUID}`, p).ok).toBe(true);
+    expect(assistantMayWriteSetting('financeBalance', p)).toBe(true);
+    expect(assistantMayReadSetting('financeIncome', p)).toBe(true);
     // Settings are checked one by one: the habit log is kept, the vision still written
     expect(assistantMayWriteSetting('habitLog', p)).toBe(false);
     expect(assistantMayWriteSetting('goalCategories', p)).toBe(true);
@@ -289,7 +297,7 @@ describe('Every write the AI app may make is held to its rule in the route', () 
   const writes = ASSISTANT_RULES.filter(r => r.method !== 'GET' && !/auth|ai-chat/.test(r.path.source) && !/ids/.test(r.path.source));
 
   it('finds them', () => {
-    expect(writes.map(r => r.method).sort()).toEqual(['DELETE', 'POST', 'POST', 'POST', 'PUT', 'PUT', 'PUT', 'PUT', 'PUT']);
+    expect(writes.map(r => r.method).sort()).toEqual(['DELETE', 'DELETE', 'POST', 'POST', 'POST', 'PUT', 'PUT', 'PUT', 'PUT']);
   });
 
   it.each(writes.map(r => [`${r.method} ${r.path.source}`, r] as const))('%s', (_name, rule) => {
@@ -302,11 +310,13 @@ describe('Every write the AI app may make is held to its rule in the route', () 
       expect(source).toContain('assistantTopicAllowed(');
       expect(source).toContain('recordAssistantTopic(');
     }
-    if (rule.method === 'DELETE') {
+    if (rule.method === 'DELETE' && /entries/.test(rule.path.source)) {
       // Outright only its own; anything else with a copy kept first
       expect(source).toContain('assistantMayDelete(');
       expect(source).toContain('assistantDeletePost(');
     }
+    // A finance record: always with its whole payload kept first
+    if (rule.method === 'DELETE' && /finance/.test(rule.path.source)) expect(source).toContain('assistantDeleteFinance(');
     // Its undo: only its own session's delete, within the window
     if (rule.method === 'POST' && /assistant-changes/.test(rule.path.source)) expect(source).toContain('appUndo');
   });

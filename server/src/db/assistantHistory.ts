@@ -17,6 +17,13 @@
  * same id. At most ASSISTANT_DELETES_PER_DAY a day, and a full list refuses
  * the delete just as it refuses a write.
  *
+ * Finance records (a bill, a spending line, a budget category, a finance goal,
+ * a savings fund or debt) are its to change while "Budget & bills" is shared
+ * with AI: Smith's Finance screen is the owner's own, through the app's
+ * session. Each change keeps the version it replaces, as above, and a delete
+ * (assistantDeleteFinance) keeps the record's whole payload first, `extra.deleted`
+ * (FinanceDeletionExtra), so putting it back re-creates it under the same id.
+ *
  * Kept for ASSISTANT_HISTORY_DAYS (the copy of a deleted entry until the owner
  * puts it back or removes it: it is the entry's only copy), at most ASSISTANT_HISTORY_ROWS versions and
  * ASSISTANT_HISTORY_BYTES of them. It has its own cap, apart from the
@@ -54,6 +61,7 @@ import { escapeSchema } from './escapeSchema.js';
 import {
   ensureAiPrivacyTables, aiPrivacyTablesExist, ensureFinanceTables, ensureDoseRecordsTable, ensurePostReservations, withTenantLock,
   createPost, postStorageBytes, pruneDeletedPosts, ensurePostSync, ASSISTANT_CREATES_PER_DAY, ASSISTANT_DELETES_PER_DAY, ASSISTANT_UNDO_MS,
+  FINANCE_TABLES, type FinanceTableKind,
   type CreatePostInput, type TenantClient, type TenantPost,
 } from './tenantQueries.js';
 import { AI_PRIVACY_KEY, parseAiPrivacy } from '@chronicles/shared';
@@ -65,7 +73,19 @@ export const ASSISTANT_HISTORY_BYTES = 20 * 1024 * 1024;
 const PAGE_BYTES = 8 * 1024 * 1024;
 const PAGE_ROWS = 50;
 
-export type AssistantChangeKind = 'entry' | 'dose' | 'bill' | 'expense' | 'setting';
+export type AssistantChangeKind = 'entry' | 'dose' | 'bill' | 'expense' | 'budget' | 'goal' | 'savings' | 'setting';
+
+/** A finance record's kind in this list, from its table's kind (bills → bill …). */
+export const FINANCE_CHANGE_KIND = {
+  bills: 'bill', expenses: 'expense', budget: 'budget', goals: 'goal', savings: 'savings',
+} as const satisfies Record<FinanceTableKind, AssistantChangeKind>;
+export type FinanceChangeKind = typeof FINANCE_CHANGE_KIND[FinanceTableKind];
+
+/** The finance table a change of this kind is kept from, or null when it isn't a finance record. */
+function financeTableOf(kind: AssistantChangeKind): string | null {
+  const found = (Object.keys(FINANCE_CHANGE_KIND) as FinanceTableKind[]).find(k => FINANCE_CHANGE_KIND[k] === kind);
+  return found ? FINANCE_TABLES[found] : null;
+}
 
 export interface AssistantChange {
   id: number;
@@ -109,8 +129,24 @@ export interface EntryDeletionExtra {
 export const isEntryDeletion = (c: Pick<AssistantChange, 'kind' | 'extra'>): boolean =>
   c.kind === 'entry' && c.extra?.deleted === true;
 
+/** What a copy of a finance record the AI app deleted holds besides its payload: its row's times. */
+export interface FinanceDeletionExtra {
+  deleted: true;
+  /** The assistant session that deleted it: only that session may undo it */
+  session: number;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+/** Whether a kept version is the copy of a finance record the AI app deleted. */
+export const isFinanceDeletion = (c: Pick<AssistantChange, 'kind' | 'extra'>): boolean =>
+  financeTableOf(c.kind) !== null && c.extra?.deleted === true;
+
+/** Whether a kept version is the copy of anything the AI app deleted (an entry or a finance record). */
+export const isDeletion = (c: Pick<AssistantChange, 'kind' | 'extra'>): boolean => isEntryDeletion(c) || isFinanceDeletion(c);
+
 /** The SQL test for the same, on an assistant_changes row `c`. */
-const DELETION_SQL = (c: string) => `(${c}.kind = 'entry' AND ${c}.extra->'deleted' = 'true'::jsonb)`;
+const DELETION_SQL = (c: string) => `(${c}.extra->'deleted' = 'true'::jsonb)`;
 
 const COLUMNS = `id::int AS id, kind, ref, saved_at AS "savedAt", body, body_iv AS "bodyIv", meta, meta_iv AS "metaIv", extra`;
 const SIZE = `COALESCE(octet_length(body), 0) + COALESCE(octet_length(meta), 0) + COALESCE(octet_length(extra::text), 0)`;
@@ -123,9 +159,8 @@ function recordTable(s: string, kind: AssistantChangeKind): string {
   switch (kind) {
     case 'entry': return `${s}.posts WHERE id = $1`;
     case 'dose': return `${s}.medication_dose_records WHERE id = $1`;
-    case 'bill': return `${s}.finance_bills WHERE id = $1`;
-    case 'expense': return `${s}.finance_expenses WHERE id = $1`;
     case 'setting': return `${s}.settings WHERE key = $1`;
+    default: return `${s}.${financeTableOf(kind)} WHERE id = $1`;
   }
 }
 
@@ -136,11 +171,11 @@ function currentVersionSql(s: string, kind: AssistantChangeKind): string {
       return `SELECT 'entry', id::text, content_encrypted, content_iv, metadata_encrypted, metadata_iv, NULL::jsonb FROM ${recordTable(s, kind)}`;
     case 'dose':
       return `SELECT 'dose', id, payload_encrypted, payload_iv, NULL::bytea, NULL::bytea, jsonb_build_object('date', TO_CHAR(date, 'YYYY-MM-DD')) FROM ${recordTable(s, kind)}`;
-    case 'bill':
-    case 'expense':
-      return `SELECT '${kind}', id, payload_encrypted, payload_iv, NULL::bytea, NULL::bytea, NULL::jsonb FROM ${recordTable(s, kind)}`;
     case 'setting':
       return `SELECT 'setting', key, NULL::bytea, NULL::bytea, NULL::bytea, NULL::bytea, jsonb_build_object('value', value) FROM ${recordTable(s, kind)}`;
+    default:
+      // A finance record ('${kind}' is one of FINANCE_CHANGE_KIND's own words, never from a request)
+      return `SELECT '${kind}', id, payload_encrypted, payload_iv, NULL::bytea, NULL::bytea, NULL::jsonb FROM ${recordTable(s, kind)}`;
   }
 }
 
@@ -156,13 +191,12 @@ function currentMarkSql(s: string, kind: AssistantChangeKind): string {
     case 'entry':
       return `SELECT sha256(${nn('content_iv')} || ${nn('content_encrypted')} || ${nn('metadata_iv')} || ${nn('metadata_encrypted')}) AS mark,
                 COALESCE(octet_length(content_encrypted), 0) + COALESCE(octet_length(metadata_encrypted), 0) AS bytes FROM ${recordTable(s, kind)}`;
-    case 'dose':
-    case 'bill':
-    case 'expense':
-      return `SELECT sha256(${nn('payload_iv')} || ${nn('payload_encrypted')}) AS mark, COALESCE(octet_length(payload_encrypted), 0) AS bytes FROM ${recordTable(s, kind)}`;
     case 'setting':
       return `SELECT sha256(convert_to(COALESCE(value->>'iv', '') || ':' || COALESCE(value->>'ciphertext', ''), 'UTF8')) AS mark,
                 octet_length(value::text) AS bytes FROM ${recordTable(s, kind)}`;
+    default:
+      // A dose record or a finance record: one payload
+      return `SELECT sha256(${nn('payload_iv')} || ${nn('payload_encrypted')}) AS mark, COALESCE(octet_length(payload_encrypted), 0) AS bytes FROM ${recordTable(s, kind)}`;
   }
 }
 
@@ -199,7 +233,7 @@ const expireSql = (s: string) =>
 
 async function ensureTables(schemaName: string, kind: AssistantChangeKind): Promise<void> {
   await ensureAiPrivacyTables(schemaName);
-  if (kind === 'bill' || kind === 'expense') await ensureFinanceTables(schemaName);
+  if (financeTableOf(kind)) await ensureFinanceTables(schemaName);
   if (kind === 'dose') await ensureDoseRecordsTable(schemaName);
 }
 
@@ -439,6 +473,52 @@ export async function assistantDeletePost(
   return result;
 }
 
+/**
+ * An AI-app session deleting a finance record (Smith's Finance screen: a
+ * spending line, a bill, a category, a goal, a fund or a debt). All under the
+ * account's lock, in one transaction: the record must be there (`unseen`
+ * otherwise), the day's budget of deletes (shared with entries'
+ * ASSISTANT_DELETES_PER_DAY, counted as 'finance-deletion'; `limit` when spent),
+ * room in the list (AssistantHistoryFull otherwise, and nothing deleted), its
+ * whole payload kept (FinanceDeletionExtra), then the delete. Earlier versions
+ * kept of it stay: the copy is what is put back, and those can follow it.
+ */
+export async function assistantDeleteFinance(
+  schemaName: string, kind: FinanceTableKind, id: string, sessionId: number,
+): Promise<AssistantDelete> {
+  await ensureAiPrivacyTables(schemaName);
+  await ensureFinanceTables(schemaName);
+  const s = escapeSchema(schemaName);
+  const changeKind = FINANCE_CHANGE_KIND[kind];
+  const table = FINANCE_TABLES[kind];
+  return withTenantLock<AssistantDelete>(schemaName, async (tx) => {
+    const [record] = await tx.$queryRawUnsafe<{ bytes: number | bigint }[]>(
+      `SELECT COALESCE(octet_length(payload_encrypted), 0) AS bytes FROM ${s}.${table} WHERE id = $1`, id);
+    if (!record) return 'unseen';
+    const [{ n }] = await tx.$queryRawUnsafe<{ n: number | bigint }[]>(
+      `SELECT COUNT(*) AS n FROM ${s}.assistant_new_records
+       WHERE kind IN ('entry-deletion', 'finance-deletion') AND created_at > NOW() - interval '1 day'`);
+    if (Number(n) >= ASSISTANT_DELETES_PER_DAY) return 'limit';
+    await tx.$executeRawUnsafe(expireSql(s));
+    const [used] = await tx.$queryRawUnsafe<{ n: number | bigint; bytes: number | bigint | null }[]>(
+      `SELECT COUNT(*) AS n, COALESCE(SUM(${SIZE}), 0) AS bytes FROM ${s}.assistant_changes`);
+    if (Number(used.n) >= ASSISTANT_HISTORY_ROWS || Number(used.bytes ?? 0) + Number(record.bytes) + 256 > ASSISTANT_HISTORY_BYTES) {
+      throw new AssistantHistoryFull();
+    }
+    const [kept] = await tx.$queryRawUnsafe<{ id: number }[]>(
+      `INSERT INTO ${s}.assistant_changes (kind, ref, body, body_iv, extra)
+       SELECT $3, r.id, r.payload_encrypted, r.payload_iv,
+              jsonb_build_object('deleted', TRUE, 'session', $2::int, 'createdAt', to_jsonb(r.created_at), 'updatedAt', to_jsonb(r.updated_at))
+       FROM ${s}.${table} r WHERE r.id = $1
+       RETURNING id::int AS id`, id, sessionId, changeKind);
+    await tx.$executeRawUnsafe(`INSERT INTO ${s}.assistant_new_records (kind, ref) VALUES ('finance-deletion', $1)`, String(kept.id));
+    await tx.$executeRawUnsafe(`DELETE FROM ${s}.assistant_new_records WHERE created_at < NOW() - interval '2 days'`);
+    await tx.$executeRawUnsafe(`DELETE FROM ${s}.assistant_wrote WHERE kind = $1 AND ref = $2`, changeKind, id);
+    await tx.$executeRawUnsafe(`DELETE FROM ${s}.${table} WHERE id = $1`, id);
+    return { keptChangeId: kept.id };
+  });
+}
+
 /** How many dose records the AI app may make new in a day (ticking an existing one isn't counted). */
 export const ASSISTANT_NEW_DOSES_PER_DAY = 100;
 /** New bills, and new spending lines, the AI app may add in a day (each kind counted on its own). */
@@ -523,13 +603,25 @@ function writeBackSql(s: string, kind: AssistantChangeKind): string {
     case 'dose':
       return `UPDATE ${s}.medication_dose_records d SET payload_encrypted = c.body, payload_iv = c.body_iv,
                 date = (c.extra->>'date')::date, updated_at = NOW() ${from} AND d.id = c.ref`;
-    case 'bill':
-      return `UPDATE ${s}.finance_bills b SET payload_encrypted = c.body, payload_iv = c.body_iv, updated_at = NOW() ${from} AND b.id = c.ref`;
-    case 'expense':
-      return `UPDATE ${s}.finance_expenses x SET payload_encrypted = c.body, payload_iv = c.body_iv, updated_at = NOW() ${from} AND x.id = c.ref`;
     case 'setting':
       return `UPDATE ${s}.settings t SET value = c.extra->'value', updated_at = NOW() ${from} AND t.key = c.ref`;
+    default:
+      return `UPDATE ${s}.${financeTableOf(kind)} r SET payload_encrypted = c.body, payload_iv = c.body_iv, updated_at = NOW() ${from} AND r.id = c.ref`;
   }
+}
+
+/**
+ * Re-create a finance record the AI app deleted, from its copy, inside the
+ * caller's transaction: the same id (its payload is sealed to it) and times.
+ * False when a record with that id is there (never written over).
+ */
+async function recreateDeletedFinance(tx: TenantClient, s: string, change: AssistantChange): Promise<boolean> {
+  const made = await tx.$executeRawUnsafe(
+    `INSERT INTO ${s}.${financeTableOf(change.kind)} (id, payload_encrypted, payload_iv, created_at, updated_at)
+     SELECT c.ref, c.body, c.body_iv, COALESCE((c.extra->>'createdAt')::timestamptz, NOW()), NOW()
+     FROM ${s}.assistant_changes c WHERE c.id = $1::bigint AND c.body IS NOT NULL AND c.body_iv IS NOT NULL
+     ON CONFLICT (id) DO NOTHING`, change.id);
+  return made > 0;
 }
 
 /**
@@ -613,8 +705,15 @@ export async function restoreAssistantChange(schemaName: string, id: number, app
        FROM ${s}.assistant_changes WHERE id = $1::bigint`, id, appUndo?.undoMs ?? ASSISTANT_UNDO_MS);
     if (!change) return { ok: false as const, reason: 'unknown' as const };
     const { recent, ...version } = change;
-    if (appUndo && !(isEntryDeletion(version) && version.extra?.session === appUndo.sessionId && recent)) {
+    if (appUndo && !(isDeletion(version) && version.extra?.session === appUndo.sessionId && recent)) {
       return { ok: false as const, reason: 'not-yours' as const };
+    }
+    if (isFinanceDeletion(version)) {
+      if (!(await recreateDeletedFinance(tx, s, version))) return { ok: false as const, reason: 'taken' as const };
+      await tx.$executeRawUnsafe(`DELETE FROM ${s}.assistant_changes WHERE id = $1::bigint`, id);
+      // The owner's record again: the app's next write keeps this version first
+      await tx.$executeRawUnsafe(`DELETE FROM ${s}.assistant_wrote WHERE kind = $1 AND ref = $2`, version.kind, version.ref);
+      return { ok: true as const, change: version };
     }
     if (isEntryDeletion(version)) {
       if (!(await recreateDeletedEntry(tx, s, version))) return { ok: false as const, reason: 'taken' as const };

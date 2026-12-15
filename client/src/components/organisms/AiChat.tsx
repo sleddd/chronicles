@@ -3,6 +3,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type K
 import styled, { keyframes } from 'styled-components';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ChatOrb, expressionFromCue, type OrbExpression } from '../atoms/ChatOrb.js';
+import { useChatAvatar } from './ChatAvatarPicker.js';
 import { Icon } from '../atoms/core/Icon.jsx';
 import { PillButton } from '../atoms/PillButton.js';
 import { useEncryption } from '../../contexts/EncryptionContext.js';
@@ -383,6 +384,8 @@ function renderReply(text: string, onUse: (cmd: string) => void): ReactNode {
  */
 export function AiChat() {
   const aiReady = useAiReady();
+  // The look chosen in Settings → In-App AI (the standard orb until one is)
+  const avatar = useChatAvatar();
   const topics = useEntriesStore(s => s.topics);
   const addDecryptedEntry = useEntriesStore(s => s.addDecryptedEntry);
   const topicCustomFields = useUIStore(s => s.topicCustomFields);
@@ -884,7 +887,7 @@ export function AiChat() {
         aria-label={open ? 'Close In-App AI' : 'Open In-App AI'}
         aria-expanded={open}
       >
-        <ChatOrb mode={busy ? 'thinking' : open ? 'listening' : 'idle'} size={44} expression={orbFace} giggledAt={giggledAt} />
+        <ChatOrb mode={busy ? 'thinking' : open ? 'listening' : 'idle'} size={44} expression={orbFace} giggledAt={giggledAt} avatar={avatar} />
       </Bubble>
     </>
   );

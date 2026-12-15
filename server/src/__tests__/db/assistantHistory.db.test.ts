@@ -603,4 +603,70 @@ describe.skipIf(!local)('AI app change history and hidden list (real Postgres)',
       await q.upsertSetting(SCHEMA, 'aiPrivacy', { appEnabled: true, hiddenTopicIds: [], hiddenFeatures: [] });
     });
   });
+
+  describe('the app (Smith’s Finance screen) changing and deleting finance records', () => {
+    const payloadOf = async (table: string, id: string) => {
+      const rows = await db.$queryRawUnsafe<{ payload_encrypted: Buffer }[]>(`SELECT payload_encrypted FROM ${SCHEMA}.${table} WHERE id = $1`, id);
+      return rows[0] ? Buffer.from(rows[0].payload_encrypted).toString() : null;
+    };
+    const asKept = (r: Awaited<ReturnType<History['assistantDeleteFinance']>>) => {
+      if (typeof r !== 'object') throw new Error(`not deleted: ${r}`);
+      return r.keptChangeId;
+    };
+
+    it('keeps the owner’s goal, fund and category before the app changes them, and puts each back', async () => {
+      await h.clearAssistantChanges(SCHEMA);
+      await q.ensureFinanceTables(SCHEMA);
+      for (const [kind, changeKind, table] of [['goals', 'goal', 'finance_goals'], ['savings', 'savings', 'finance_savings'], ['budget', 'budget', 'finance_budget_categories']] as const) {
+        await q.upsertFinanceRecord(SCHEMA, kind, `${kind}-1`, bytes(`owner ${kind}`), iv(30));
+        await h.assistantWrite(SCHEMA, changeKind, `${kind}-1`, h.assistantMark.record(iv(31), bytes(`app ${kind}`)),
+          tx => q.upsertFinanceRecord(SCHEMA, kind, `${kind}-1`, bytes(`app ${kind}`), iv(31), tx), r => !!r);
+        const version = (await kept()).find(c => c.kind === changeKind)!;
+        expect(text(version.body)).toBe(`owner ${kind}`);
+        expect(await h.restoreAssistantChange(SCHEMA, version.id)).toMatchObject({ ok: true });
+        expect(await payloadOf(table, `${kind}-1`)).toBe(`owner ${kind}`);
+      }
+    });
+
+    it('deletes with the whole record kept; the owner puts it back under the same id; never over one that is there', async () => {
+      await h.clearAssistantChanges(SCHEMA);
+      await q.upsertFinanceRecord(SCHEMA, 'expenses', 'spend-1', bytes('groceries'), iv(40));
+      const changeId = asKept(await h.assistantDeleteFinance(SCHEMA, 'expenses', 'spend-1', 77));
+      expect(await payloadOf('finance_expenses', 'spend-1')).toBeNull();
+      const copy = (await kept()).find(c => c.id === changeId)!;
+      expect(h.isFinanceDeletion(copy)).toBe(true);
+      expect(copy).toMatchObject({ kind: 'expense', ref: 'spend-1' });
+      expect(text(copy.body)).toBe('groceries');
+      expect(await h.restoreAssistantChange(SCHEMA, changeId)).toMatchObject({ ok: true });
+      expect(await payloadOf('finance_expenses', 'spend-1')).toBe('groceries');
+      expect((await kept()).some(c => c.id === changeId)).toBe(false);
+      // Deleted again, then the owner makes one under that id: the copy never writes over it
+      const again = asKept(await h.assistantDeleteFinance(SCHEMA, 'expenses', 'spend-1', 77));
+      await q.upsertFinanceRecord(SCHEMA, 'expenses', 'spend-1', bytes('owner’s new'), iv(41));
+      expect(await h.restoreAssistantChange(SCHEMA, again)).toEqual({ ok: false, reason: 'taken' });
+      expect(await payloadOf('finance_expenses', 'spend-1')).toBe('owner’s new');
+      // Not there: unseen, nothing kept
+      expect(await h.assistantDeleteFinance(SCHEMA, 'goals', 'no-such-goal', 77)).toBe('unseen');
+    });
+
+    it('the app may undo its own finance delete within the window; the copy never expires; deletes share the day’s budget', async () => {
+      await h.clearAssistantChanges(SCHEMA);
+      await q.upsertFinanceRecord(SCHEMA, 'savings', 'fund-1', bytes('trip fund'), iv(50));
+      const changeId = asKept(await h.assistantDeleteFinance(SCHEMA, 'savings', 'fund-1', 77));
+      expect(await h.restoreAssistantChange(SCHEMA, changeId, { sessionId: 78 })).toEqual({ ok: false, reason: 'not-yours' });
+      await db.$executeRawUnsafe(`UPDATE ${SCHEMA}.assistant_changes SET saved_at = NOW() - interval '${h.ASSISTANT_HISTORY_DAYS + 5} days' WHERE id = $1`, changeId);
+      expect((await kept()).some(c => c.id === changeId)).toBe(true);
+      expect(await h.restoreAssistantChange(SCHEMA, changeId, { sessionId: 77 })).toEqual({ ok: false, reason: 'not-yours' });
+      await db.$executeRawUnsafe(`UPDATE ${SCHEMA}.assistant_changes SET saved_at = NOW() WHERE id = $1`, changeId);
+      expect(await h.restoreAssistantChange(SCHEMA, changeId, { sessionId: 77 })).toMatchObject({ ok: true });
+      expect(await payloadOf('finance_savings', 'fund-1')).toBe('trip fund');
+      // The day's budget of deletes is shared with entries'
+      await db.$executeRawUnsafe(
+        `INSERT INTO ${SCHEMA}.assistant_new_records (kind, ref) SELECT 'entry-deletion', 'x' || g FROM generate_series(1, ${q.ASSISTANT_DELETES_PER_DAY}) g`);
+      expect(await h.assistantDeleteFinance(SCHEMA, 'savings', 'fund-1', 77)).toBe('limit');
+      expect(await payloadOf('finance_savings', 'fund-1')).toBe('trip fund');
+      await db.$executeRawUnsafe(`DELETE FROM ${SCHEMA}.assistant_new_records WHERE kind IN ('entry-deletion', 'finance-deletion')`);
+    });
+  });
 });
+

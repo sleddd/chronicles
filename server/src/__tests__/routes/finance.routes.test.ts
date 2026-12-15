@@ -3,6 +3,8 @@ import request from 'supertest';
 import { createTestApp, TEST_AUTH } from './testHelper.js';
 
 vi.mock('../../db/tenantQueries.js', () => ({
+  // Owner deletes forget the AI app's kept versions: an account that never used it has no tables
+  aiPrivacyTablesExist: vi.fn().mockResolvedValue(false),
   FINANCE_TABLES: {
     bills: 'finance_bills',
     budget: 'finance_budget_categories',

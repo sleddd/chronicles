@@ -68,6 +68,8 @@ vi.mock('../../db/assistantHistory.js', () => ({
   assistantCreatePost: vi.fn(),
   assistantMayDelete: vi.fn().mockResolvedValue(false),
   assistantDeletePost: vi.fn().mockResolvedValue('unseen'),
+  assistantDeleteFinance: vi.fn().mockResolvedValue({ keptChangeId: 3 }),
+  FINANCE_CHANGE_KIND: { bills: 'bill', expenses: 'expense', budget: 'budget', goals: 'goal', savings: 'savings' },
   assistantMark: { entry: (...parts: Buffer[]) => Buffer.concat(parts), record: (...parts: Buffer[]) => Buffer.concat(parts), setting: () => Buffer.from('iv') },
   AssistantHistoryFull: class AssistantHistoryFull extends Error {},
   ASSISTANT_HISTORY_FULL: { error: 'The list is full' },
@@ -86,14 +88,14 @@ import financeRouter from '../../routes/finance.js';
 import topicsRouter from '../../routes/topics.js';
 import dosesRouter from '../../routes/doses.js';
 import historyRouter from '../../routes/assistantHistory.js';
-import { assistantWrite, assistantCreatePost, assistantMayDelete, assistantDeletePost, assistantNewRecordAllowed, AssistantHistoryFull, forgetAssistantChangesFor, listAssistantChanges, restoreAssistantChange, deleteAssistantChange, clearAssistantChanges } from '../../db/assistantHistory.js';
+import { assistantWrite, assistantCreatePost, assistantMayDelete, assistantDeletePost, assistantDeleteFinance, assistantNewRecordAllowed, AssistantHistoryFull, forgetAssistantChangesFor, listAssistantChanges, restoreAssistantChange, deleteAssistantChange, clearAssistantChanges } from '../../db/assistantHistory.js';
 import { revokeAssistantSessions } from '../../middleware/auth.js';
 import { deleteSharesForEntry } from '../../db/shareQueries.js';
 import type { AiPrivacy } from '@chronicles/shared';
 import {
   getPostPage, getPost, getPostChanges, createPostCapped, updatePostCapped, deletePost, isAiHidden, getPostUpdatedAt,
   assistantTopicAllowed, recordAssistantTopic, createTaxonomy, reserveTaxonomyIds, reservePostIds,
-  updatePost, postStorageBytes, upsertDoseRecord, upsertSetting, getAllSettings, upsertSettingCapped, financeRecordBytes, upsertFinanceRecord, setAiHidden, getAllTaxonomies, deleteSetting,
+  updatePost, postStorageBytes, upsertDoseRecord, deleteFinanceRecord, upsertSetting, getAllSettings, upsertSettingCapped, financeRecordBytes, upsertFinanceRecord, setAiHidden, getAllTaxonomies, deleteSetting,
 } from '../../db/tenantQueries.js';
 
 const SCHEMA = 'usr_1_a1b2c3';
@@ -339,7 +341,7 @@ describe('Settings, for the AI app', () => {
   });
 });
 
-describe('Bills, for the AI app', () => {
+describe('Finance, for the AI app (Smith’s Finance screen)', () => {
   beforeEach(() => vi.clearAllMocks());
   const id = '0b5c8f4e-8a51-4c3f-9d55-3a1f7c2e9b10';
 
@@ -376,16 +378,21 @@ describe('Bills, for the AI app', () => {
     expect(upsertFinanceRecord).not.toHaveBeenCalled();
   });
 
-  it('adds new spending, but never changes spending already there', async () => {
+  it('adds new spending (older builds without `create` too), and changes spending that is there', async () => {
     (financeRecordBytes as any).mockResolvedValue(0);
     (upsertFinanceRecord as any).mockResolvedValue(savedRow());
     const added = await request(smith).put(`/api/finance/expenses/${id}`).send({ payload: b64(40), iv: b64(12) });
     expect(added.status).toBe(200);
+    expect(assistantNewRecordAllowed).toHaveBeenCalledTimes(1);
     vi.clearAllMocks();
     (financeRecordBytes as any).mockResolvedValue(120);
+    (upsertFinanceRecord as any).mockResolvedValue(savedRow());
     const changed = await request(smith).put(`/api/finance/expenses/${id}`).send({ payload: b64(40), iv: b64(12) });
-    expect(changed.status).toBe(409);
-    expect(upsertFinanceRecord).not.toHaveBeenCalled();
+    expect(changed.status).toBe(200);
+    expect(assistantWrite).toHaveBeenCalledWith(SCHEMA, 'expense', id, expect.any(Buffer), expect.any(Function), expect.any(Function));
+    expect(assistantNewRecordAllowed).not.toHaveBeenCalled();
+    // …but `create` on one that is there is refused
+    expect((await request(smith).put(`/api/finance/expenses/${id}`).send({ payload: b64(40), iv: b64(12), create: true })).status).toBe(409);
   });
 
   it('adds no more than its day’s budget of new bills and spending', async () => {
@@ -396,10 +403,27 @@ describe('Bills, for the AI app', () => {
     expect(upsertFinanceRecord).not.toHaveBeenCalled();
   });
 
-  it('writes no other finance kind, even if a rule let it through', async () => {
-    const savings = await request(smith).put(`/api/finance/savings/${id}`).send({ payload: b64(40), iv: b64(12) });
-    expect(savings.status).toBe(403);
-    expect(upsertFinanceRecord).not.toHaveBeenCalled();
+  it('writes every finance kind, each keeping the version it replaces under its own kind', async () => {
+    (financeRecordBytes as any).mockResolvedValue(120);
+    (upsertFinanceRecord as any).mockResolvedValue(savedRow());
+    for (const [kind, changeKind] of [['budget', 'budget'], ['goals', 'goal'], ['savings', 'savings']]) {
+      const saved = await request(smith).put(`/api/finance/${kind}/${id}`).send({ payload: b64(40), iv: b64(12) });
+      expect(saved.status).toBe(200);
+      expect(assistantWrite).toHaveBeenLastCalledWith(SCHEMA, changeKind, id, expect.any(Buffer), expect.any(Function), expect.any(Function));
+    }
+  });
+
+  it('deletes with the whole record kept first, and says when its day’s deletes are spent', async () => {
+    const res = await request(smith).delete(`/api/finance/goals/${id}`);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ keptChangeId: 3 });
+    expect(assistantDeleteFinance).toHaveBeenCalledWith(SCHEMA, 'goals', id, 1);
+    expect(deleteFinanceRecord).not.toHaveBeenCalled();
+    expect(forgetAssistantChangesFor).not.toHaveBeenCalled();
+    (assistantDeleteFinance as any).mockResolvedValueOnce('limit');
+    expect((await request(smith).delete(`/api/finance/goals/${id}`)).status).toBe(429);
+    (assistantDeleteFinance as any).mockResolvedValueOnce('unseen');
+    expect((await request(smith).delete(`/api/finance/goals/${id}`)).status).toBe(404);
   });
 });
 

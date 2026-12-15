@@ -3,11 +3,12 @@
  *
  * The server can't see inside an encrypted save, so it can't hold the AI app
  * to "add and tick". Instead it keeps the version of anything the app
- * overwrites — an entry, a dose record, a bill, the habit log — still
+ * overwrites — an entry, a dose record, a finance record, a setting — still
  * encrypted, for 14 days (server/src/db/assistantHistory.ts). It does the
- * same for an entry the app deletes: a full copy is kept (until put back or
- * removed: it never expires, being the entry's only copy), and putting it back
- * brings the entry back as it was, under the same id. Here each kept version
+ * same for an entry or a finance record the app deletes (Smith's Finance
+ * screen deletes through it too): a full copy is kept (until put back or
+ * removed: it never expires, being the only copy), and putting it back
+ * brings it back as it was, under the same id. Here each kept version
  * is opened so it can be named, and one that is put back is shown in this tab
  * straight away.
  *
@@ -42,7 +43,7 @@ export interface ShownChange {
   kind: AssistantChangeWire['kind'];
   /** "Task", "Dose", "Bill", "Habit check-ins" */
   what: string;
-  /** The copy of an entry the AI app deleted (putting it back brings the entry back) */
+  /** The copy of an entry or finance record the AI app deleted (putting it back brings it back) */
   deleted: boolean;
   /** Its name as it was ("Call the dentist"), when it has one */
   name: string;
@@ -83,7 +84,7 @@ async function openEntry(c: AssistantChangeWire, decryptPosts: DecryptPosts): Pr
 /** Open one kept version far enough to name it. */
 export async function describeChange(c: AssistantChangeWire, decryptPosts: DecryptPosts): Promise<ShownChange> {
   const shown = (what: string, name: string, canRestore: boolean): ShownChange =>
-    ({ id: c.id, kind: c.kind, what, deleted: isDeletedEntry(c), name, savedAt: c.savedAt, canRestore, wire: c });
+    ({ id: c.id, kind: c.kind, what, deleted: c.extra?.deleted === true, name, savedAt: c.savedAt, canRestore, wire: c });
   const { decryptedEntries, allTopics } = useEntriesStore.getState();
   try {
     if (c.kind === 'entry') {
@@ -111,9 +112,24 @@ export async function describeChange(c: AssistantChangeWire, decryptPosts: Decry
       const spent = await recordCipher().decrypt<{ description?: string; date?: string }>('expenses', c.ref, c.body, c.bodyIv);
       return shown('Spending', [text(spent.description), text(spent.date)].filter(Boolean).join(' · '), true);
     }
-    // The habit log, or the vision and areas (the only settings the AI app writes)
+    if (c.kind === 'budget') {
+      if (!c.body || !c.bodyIv) return shown('Budget category', '', false);
+      const category = await recordCipher().decrypt<{ name?: string }>('budget', c.ref, c.body, c.bodyIv);
+      return shown('Budget category', text(category.name), true);
+    }
+    if (c.kind === 'goal') {
+      if (!c.body || !c.bodyIv) return shown('Finance goal', '', false);
+      const goal = await recordCipher().decrypt<{ name?: string }>('goals', c.ref, c.body, c.bodyIv);
+      return shown('Finance goal', text(goal.name), true);
+    }
+    if (c.kind === 'savings') {
+      if (!c.body || !c.bodyIv) return shown('Savings fund', '', false);
+      const pot = await recordCipher().decrypt<{ name?: string; kind?: string }>('savings', c.ref, c.body, c.bodyIv);
+      return shown(pot.kind === 'debt' ? 'Debt' : 'Savings fund', text(pot.name), true);
+    }
+    // The settings the AI app writes: the habit log, the vision and areas, the balance and income
     const value = c.extra?.value;
-    const label = c.ref === 'habitLog' ? 'Habit check-ins' : c.ref === 'goalCategories' ? 'Vision and areas' : null;
+    const label = ({ habitLog: 'Habit check-ins', goalCategories: 'Vision and areas', financeBalance: 'Current balance', financeIncome: 'Income a month' } as Record<string, string>)[c.ref] ?? null;
     if (!label || !isSealed(value)) return shown('Setting', '', false);
     const cipher = recordCipher();
     await openSetting(c.ref, value, (ct, iv, aad) => cipher.decryptBytes(ct, iv, aad));
@@ -178,7 +194,7 @@ export async function restoreChange(change: ShownChange, decryptPosts: DecryptPo
     }
   } else if (restored.kind === 'dose') {
     window.dispatchEvent(new Event(DOSES_CHANGED));
-  } else if (restored.kind === 'bill' || restored.kind === 'expense') {
+  } else if (['bill', 'expense', 'budget', 'goal', 'savings'].includes(restored.kind)) {
     clearFinanceCache();
   } else if (restored.ref === 'habitLog' && isSealed(restored.extra?.value)) {
     const cipher = recordCipher();

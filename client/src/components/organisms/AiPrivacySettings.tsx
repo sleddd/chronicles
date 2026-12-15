@@ -22,7 +22,7 @@ const APP_ONLY_FEATURES = new Set<AiFeatureKey>(['habits', 'bills']);
 const FEATURE_NOTES: Record<AiFeatureKey, (app: boolean) => string> = {
   doses: app => `When on, AI never gets a medication’s name and dose to estimate its nutrients${app ? ', and the Chronicles AI app can’t see or tick doses' : ''}.`,
   habits: () => 'When on, the Chronicles AI app can’t see or tick habits.',
-  bills: () => 'When on, the Chronicles AI app can’t see bills or budget categories, record payments, or add bills or spending.',
+  bills: () => 'When on, the Chronicles AI app’s companion can’t see your bills, budget or spending. You can still see and change them on the app’s own Finance screen.',
   vision: app => `When on, AI plan never gets your vision, the vision of each area or your goal categories${app ? ', and neither does the Chronicles AI app' : ''}.`,
 };
 
