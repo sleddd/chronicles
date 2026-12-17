@@ -13,6 +13,8 @@ import { isBedrockRegion } from '@shared/validation/awsRegions.js';
 import { isHiddenFromAi } from './aiPrivacy.js';
 import { aiHold, assertAiNotHeld, reportAiRefusal, requireAiUserId, subscribeAiStatus } from './aiAccess.js';
 import { AiDeclinedError } from './aiDeclined.js';
+import { PiiRedactor, PII_PLACEHOLDER_NOTE } from '../utils/piiRedact.js';
+import { piiNames } from './piiNames.js';
 import { arrayBufferToBase64, base64ToArrayBuffer } from '@shared/crypto/encoding.js';
 import { isSealed, openSetting, sealSetting, seenRevision } from './settingCipher.js';
 import {
@@ -56,6 +58,8 @@ export interface AiConfig {
   weightUnit: 'lb' | 'kg';
   /** The user's own notes for the AI chat (about them, how they like to be talked to) */
   chatNotes: string;
+  /** People's names to keep from AI, one a line (swapped for placeholders before any request — piiNames.ts) */
+  privateNames: string;
   /** The floating AI chat — its own switch, off until chosen; estimates work without it */
   chatEnabled: boolean;
   /** AI task planning: sends tasks, goals and visions when its button is pressed (off until agreed to) */
@@ -80,6 +84,7 @@ export const DEFAULT_AI_CONFIG: AiConfig = {
   bodyWeight: '',
   weightUnit: 'lb',
   chatNotes: '',
+  privateNames: '',
   chatEnabled: false,
   planEnabled: false,
   insightsEnabled: false,
@@ -476,10 +481,18 @@ async function completeTurns(cfg: AiConfig, system: string, turns: ChatTurn[], o
   assertAiNotHeld();
   const userId = await requireAiUserId();
   assertAiNotHeld();
+  // Personal details never leave as they are: one placeholder table for the
+  // whole request (system prompt and every turn), the real values put back in
+  // the answer here, and the table dropped with this call (utils/piiRedact.ts)
+  const pii = new PiiRedactor(piiNames(cfg));
+  const sentTurns = turns.map(t => ({ ...t, content: pii.redact(t.content) }));
+  let sentSystem = pii.redact(system);
+  if (pii.size) sentSystem = `${sentSystem}\n\n${PII_PLACEHOLDER_NOTE}`;
   try {
-    if (cfg.provider === 'anthropic') return await completeClaude(cfg, system, turns, opts, userId);
-    if (cfg.provider === 'bedrock') return await completeBedrock(cfg, system, turns, opts, userId);
-    return await completeOpenAI(cfg, system, turns, opts, userId);
+    const answer = cfg.provider === 'anthropic' ? await completeClaude(cfg, sentSystem, sentTurns, opts, userId)
+      : cfg.provider === 'bedrock' ? await completeBedrock(cfg, sentSystem, sentTurns, opts, userId)
+      : await completeOpenAI(cfg, sentSystem, sentTurns, opts, userId);
+    return pii.restore(answer, opts.mode === 'json');
   } catch (err) {
     // Declined, by any provider: counted on the server once (it may pause In-App AI), then the usual error
     if (err instanceof AiDeclinedError && !opts.uncounted) void reportAiRefusal();

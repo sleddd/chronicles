@@ -13,6 +13,7 @@ import { Select } from '../atoms/Select.js';
 import { Spinner } from '../atoms/Spinner.js';
 import { Textarea } from '../atoms/Textarea.js';
 import { MAX_CHAT_NOTES } from '../../utils/chatSave.js';
+import { MAX_PRIVATE_NAMES } from '../../services/piiNames.js';
 import { AiSafetyProtocol } from '../molecules/AiSafetyProtocol.js';
 import { AiFeatureConsent } from '../molecules/AiFeatureConsent.js';
 import { useAiChatStore } from '../../stores/aiChatStore.js';
@@ -474,6 +475,19 @@ export function AiSettings(_props: { themeMode?: 'light' | 'dark' }) {
                 <span>{cfg.chatNotes.length} / {MAX_CHAT_NOTES}</span>
               </FieldFoot>
             </SettingsGroupRow>}
+            <SettingsGroupRow label="Names to keep from AI" alignTop>
+              <Textarea
+                value={cfg.privateNames}
+                onChange={e => update({ privateNames: e.target.value.slice(0, MAX_PRIVATE_NAMES) })}
+                placeholder={'One a line, e.g.\nSam Lee\nDr. Patel\nAcme Corp'}
+                aria-label="Names to keep from AI"
+                style={{ minHeight: 96 }}
+              />
+              <FieldFoot>
+                <span>Before anything goes to AI, these names, your own name, meeting attendees, emails, phone numbers, addresses, links and ID, card and account numbers are swapped for placeholders like [PERSON_1]. Your browser puts the real ones back in the answer.</span>
+                <span>{cfg.privateNames.length} / {MAX_PRIVATE_NAMES}</span>
+              </FieldFoot>
+            </SettingsGroupRow>
           </SettingsGroup>
         </>
       )}

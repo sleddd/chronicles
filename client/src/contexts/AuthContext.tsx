@@ -1,3 +1,4 @@
+import { setPiiAccount } from '../services/piiNames.js';
 import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from 'react';
 import { auth as authApi, ApiError } from '../services/api.js';
 import { withAuthSecret } from '../utils/passwordForms.js';
@@ -105,6 +106,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!user?.email) setEgressAccount(null);
   }, [user?.email]);
+  // The account's own names are kept from AI (piiNames.ts)
+  useEffect(() => {
+    setPiiAccount(user ? { email: user.email, username: user.username } : null);
+  }, [user]);
   const [isLoading, setIsLoading] = useState(true);
   const [pending2FA, setPending2FA] = useState<Pending2FA | null>(null);
 
