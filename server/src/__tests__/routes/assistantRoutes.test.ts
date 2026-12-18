@@ -232,14 +232,10 @@ describe('Entries, for the AI app', () => {
     expect(forgetAssistantChangesFor).not.toHaveBeenCalled();
   });
 
-  it('a hidden or missing entry is refused as before; so is a delete past the day’s budget or with the list full, deleting nothing', async () => {
+  it('a hidden or missing entry is refused as before; so is a delete with the list full, deleting nothing', async () => {
     (assistantMayDelete as any).mockResolvedValue(false);
     (assistantDeletePost as any).mockResolvedValue('unseen');
     expect((await request(smith).delete('/api/entries/5')).status).toBe(403);
-    (assistantDeletePost as any).mockResolvedValue('limit');
-    const limit = await request(smith).delete('/api/entries/5');
-    expect(limit.status).toBe(429);
-    expect(limit.body.error).toMatch(/as many entries as it may in a day/);
     (assistantDeletePost as any).mockRejectedValue(new AssistantHistoryFull());
     const full = await request(smith).delete('/api/entries/5');
     expect(full.status).toBe(429);
@@ -413,15 +409,13 @@ describe('Finance, for the AI app (Smith’s Finance screen)', () => {
     }
   });
 
-  it('deletes with the whole record kept first, and says when its day’s deletes are spent', async () => {
+  it('deletes with the whole record kept first', async () => {
     const res = await request(smith).delete(`/api/finance/goals/${id}`);
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ keptChangeId: 3 });
     expect(assistantDeleteFinance).toHaveBeenCalledWith(SCHEMA, 'goals', id, 1);
     expect(deleteFinanceRecord).not.toHaveBeenCalled();
     expect(forgetAssistantChangesFor).not.toHaveBeenCalled();
-    (assistantDeleteFinance as any).mockResolvedValueOnce('limit');
-    expect((await request(smith).delete(`/api/finance/goals/${id}`)).status).toBe(429);
     (assistantDeleteFinance as any).mockResolvedValueOnce('unseen');
     expect((await request(smith).delete(`/api/finance/goals/${id}`)).status).toBe(404);
   });

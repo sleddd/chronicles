@@ -518,7 +518,7 @@ describe.skipIf(!local)('AI app change history and hidden list (real Postgres)',
       expect(await q.createPost(SCHEMA, { id: id + 1_000_000, contentEncrypted: bytes('x'), contentIv: iv(1), metadataEncrypted: bytes('m'), metadataIv: iv(2) })).toBeNull();
     });
 
-    it('a full list refuses and deletes nothing; so does the day’s budget', async () => {
+    it('a full list refuses and deletes nothing; there is no daily limit', async () => {
       await h.clearAssistantChanges(SCHEMA);
       const id = await newEntry('keep me', 140);
       await db.$executeRawUnsafe(
@@ -527,14 +527,7 @@ describe.skipIf(!local)('AI app change history and hidden list (real Postgres)',
       expect(await contentOf(id)).toBe('keep me');
       await h.clearAssistantChanges(SCHEMA);
 
-      await db.$executeRawUnsafe(`DELETE FROM ${SCHEMA}.assistant_new_records WHERE kind = 'entry-deletion'`);
-      await db.$executeRawUnsafe(
-        `INSERT INTO ${SCHEMA}.assistant_new_records (kind, ref) SELECT 'entry-deletion', 'spent-' || g FROM generate_series(1, $1::int) g`, q.ASSISTANT_DELETES_PER_DAY);
-      expect(await h.assistantDeletePost(SCHEMA, id, 77)).toBe('limit');
-      expect(await contentOf(id)).toBe('keep me');
-      expect(await kept()).toEqual([]);
-      // A day on, the budget is back
-      await db.$executeRawUnsafe(`UPDATE ${SCHEMA}.assistant_new_records SET created_at = NOW() - interval '25 hours' WHERE kind = 'entry-deletion'`);
+      // However many it deleted today (the owner, 18 December 2026: no limit), the delete goes through
       keptId(await h.assistantDeletePost(SCHEMA, id, 77));
       // Owner clearing the list doesn't give the budget back
       await h.clearAssistantChanges(SCHEMA);
@@ -660,12 +653,6 @@ describe.skipIf(!local)('AI app change history and hidden list (real Postgres)',
       await db.$executeRawUnsafe(`UPDATE ${SCHEMA}.assistant_changes SET saved_at = NOW() WHERE id = $1`, changeId);
       expect(await h.restoreAssistantChange(SCHEMA, changeId, { sessionId: 77 })).toMatchObject({ ok: true });
       expect(await payloadOf('finance_savings', 'fund-1')).toBe('trip fund');
-      // The day's budget of deletes is shared with entries'
-      await db.$executeRawUnsafe(
-        `INSERT INTO ${SCHEMA}.assistant_new_records (kind, ref) SELECT 'entry-deletion', 'x' || g FROM generate_series(1, ${q.ASSISTANT_DELETES_PER_DAY}) g`);
-      expect(await h.assistantDeleteFinance(SCHEMA, 'savings', 'fund-1', 77)).toBe('limit');
-      expect(await payloadOf('finance_savings', 'fund-1')).toBe('trip fund');
-      await db.$executeRawUnsafe(`DELETE FROM ${SCHEMA}.assistant_new_records WHERE kind IN ('entry-deletion', 'finance-deletion')`);
     });
   });
 });

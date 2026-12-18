@@ -515,10 +515,6 @@ router.delete('/:id', async (req, res) => {
         res.status(403).json({ error: 'The Chronicles AI app can’t delete that entry' });
         return;
       }
-      if (kept === 'limit') {
-        res.status(429).json({ error: 'The Chronicles AI app has deleted as many entries as it may in a day' });
-        return;
-      }
       // Again: a link made while the delete ran would outlive the entry
       await deleteSharesForEntry(accountId, id);
       res.json({ keptChangeId: kept.keptChangeId });

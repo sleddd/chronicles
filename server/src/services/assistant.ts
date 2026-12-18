@@ -18,8 +18,8 @@
  *   It may also delete any other entry it can see (not hidden from AI), but
  *   only with a copy kept first in the list of changes, until the owner puts
  *   it back under the same id or removes it (it never expires)
- *   (assistantDeletePost, db/assistantHistory.ts). At most
- *   ASSISTANT_DELETES_PER_DAY a day, and none while that list is full. The
+ *   (assistantDeletePost, db/assistantHistory.ts). No daily limit; none
+ *   while that list is full. The
  *   server can't tell a task from a journal entry, so keeping these deletes to
  *   tasks is the app's own rule. It may undo such a delete itself, within
  *   ASSISTANT_UNDO_MS, and only one its own session made (checked in the

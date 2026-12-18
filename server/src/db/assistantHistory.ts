@@ -14,8 +14,8 @@
  * delete first keeps a full copy of the entry here, kind 'entry' with
  * `extra.deleted` (EntryDeletionExtra): its encrypted text and metadata, when
  * it was made and its topic links, so putting it back re-creates it under the
- * same id. At most ASSISTANT_DELETES_PER_DAY a day, and a full list refuses
- * the delete just as it refuses a write.
+ * same id. There is no daily limit on deletes (the owner, 18 December 2026); a
+ * full list refuses the delete just as it refuses a write.
  *
  * Finance records (a bill, a spending line, a budget category, a finance goal,
  * a savings fund or debt) are its to change while "Budget & bills" is shared
@@ -60,7 +60,7 @@ import { tenantDb } from './shards.js';
 import { escapeSchema } from './escapeSchema.js';
 import {
   ensureAiPrivacyTables, aiPrivacyTablesExist, ensureFinanceTables, ensureDoseRecordsTable, ensurePostReservations, withTenantLock,
-  createPost, postStorageBytes, pruneDeletedPosts, ensurePostSync, ASSISTANT_CREATES_PER_DAY, ASSISTANT_DELETES_PER_DAY, ASSISTANT_UNDO_MS,
+  createPost, postStorageBytes, pruneDeletedPosts, ensurePostSync, ASSISTANT_CREATES_PER_DAY, ASSISTANT_UNDO_MS,
   FINANCE_TABLES, type FinanceTableKind,
   type CreatePostInput, type TenantClient, type TenantPost,
 } from './tenantQueries.js';
@@ -393,7 +393,7 @@ export async function assistantMayDelete(schemaName: string, id: number, undoMs:
   });
 }
 
-export type AssistantDelete = { keptChangeId: number } | 'unseen' | 'limit';
+export type AssistantDelete = { keptChangeId: number } | 'unseen';
 
 /**
  * An AI-app session deleting an entry that isn't its own to remove outright
@@ -401,7 +401,6 @@ export type AssistantDelete = { keptChangeId: number } | 'unseen' | 'limit';
  * lock, in one transaction:
  *  - the entry must be there and not hidden from AI (`unseen` otherwise: to
  *    the app, a hidden entry doesn't exist),
- *  - the day's budget (ASSISTANT_DELETES_PER_DAY; `limit` when spent),
  *  - room in the list (AssistantHistoryFull otherwise, and nothing deleted),
  *  - a full copy of the entry is kept (EntryDeletionExtra),
  *  - `beforeDelete` runs (the route removes the entry's public links: they
@@ -429,9 +428,6 @@ export async function assistantDeletePost(
                 + COALESCE(octet_length(content), 0) + COALESCE(octet_length(metadata::text), 0) AS bytes
        FROM ${s}.posts WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM ${s}.ai_hidden_posts WHERE post_id = $1)`, id);
     if (!post) return 'unseen';
-    const [{ n }] = await tx.$queryRawUnsafe<{ n: number | bigint }[]>(
-      `SELECT COUNT(*) AS n FROM ${s}.assistant_new_records WHERE kind = 'entry-deletion' AND created_at > NOW() - interval '1 day'`);
-    if (Number(n) >= ASSISTANT_DELETES_PER_DAY) return 'limit';
     await tx.$executeRawUnsafe(expireSql(s));
     const [used] = await tx.$queryRawUnsafe<{ n: number | bigint; bytes: number | bigint | null }[]>(
       `SELECT COUNT(*) AS n, COALESCE(SUM(${SIZE}), 0) AS bytes FROM ${s}.assistant_changes`);
@@ -455,7 +451,6 @@ export async function assistantDeletePost(
        FROM ${s}.posts p WHERE p.id = $1
        RETURNING id::int AS id`, id, sessionId, hiddenTopics);
     // Counted for the day's budget, by the copy's id (each delete once)
-    await tx.$executeRawUnsafe(`INSERT INTO ${s}.assistant_new_records (kind, ref) VALUES ('entry-deletion', $1)`, String(kept.id));
     // Old rows have no further use
     await tx.$executeRawUnsafe(`DELETE FROM ${s}.assistant_new_records WHERE created_at < NOW() - interval '2 days'`);
     await tx.$executeRawUnsafe(`DELETE FROM ${s}.assistant_wrote WHERE kind = 'entry' AND ref = $1`, String(id));
@@ -477,9 +472,7 @@ export async function assistantDeletePost(
  * An AI-app session deleting a finance record (Smith's Finance screen: a
  * spending line, a bill, a category, a goal, a fund or a debt). All under the
  * account's lock, in one transaction: the record must be there (`unseen`
- * otherwise), the day's budget of deletes (shared with entries'
- * ASSISTANT_DELETES_PER_DAY, counted as 'finance-deletion'; `limit` when spent),
- * room in the list (AssistantHistoryFull otherwise, and nothing deleted), its
+ * otherwise), room in the list (AssistantHistoryFull otherwise, and nothing deleted), its
  * whole payload kept (FinanceDeletionExtra), then the delete. Earlier versions
  * kept of it stay: the copy is what is put back, and those can follow it.
  */
@@ -495,10 +488,6 @@ export async function assistantDeleteFinance(
     const [record] = await tx.$queryRawUnsafe<{ bytes: number | bigint }[]>(
       `SELECT COALESCE(octet_length(payload_encrypted), 0) AS bytes FROM ${s}.${table} WHERE id = $1`, id);
     if (!record) return 'unseen';
-    const [{ n }] = await tx.$queryRawUnsafe<{ n: number | bigint }[]>(
-      `SELECT COUNT(*) AS n FROM ${s}.assistant_new_records
-       WHERE kind IN ('entry-deletion', 'finance-deletion') AND created_at > NOW() - interval '1 day'`);
-    if (Number(n) >= ASSISTANT_DELETES_PER_DAY) return 'limit';
     await tx.$executeRawUnsafe(expireSql(s));
     const [used] = await tx.$queryRawUnsafe<{ n: number | bigint; bytes: number | bigint | null }[]>(
       `SELECT COUNT(*) AS n, COALESCE(SUM(${SIZE}), 0) AS bytes FROM ${s}.assistant_changes`);
@@ -511,7 +500,6 @@ export async function assistantDeleteFinance(
               jsonb_build_object('deleted', TRUE, 'session', $2::int, 'createdAt', to_jsonb(r.created_at), 'updatedAt', to_jsonb(r.updated_at))
        FROM ${s}.${table} r WHERE r.id = $1
        RETURNING id::int AS id`, id, sessionId, changeKind);
-    await tx.$executeRawUnsafe(`INSERT INTO ${s}.assistant_new_records (kind, ref) VALUES ('finance-deletion', $1)`, String(kept.id));
     await tx.$executeRawUnsafe(`DELETE FROM ${s}.assistant_new_records WHERE created_at < NOW() - interval '2 days'`);
     await tx.$executeRawUnsafe(`DELETE FROM ${s}.assistant_wrote WHERE kind = $1 AND ref = $2`, changeKind, id);
     await tx.$executeRawUnsafe(`DELETE FROM ${s}.${table} WHERE id = $1`, id);

@@ -210,7 +210,6 @@ router.delete('/:kind/:id', async (req, res) => {
     if (req.auth!.assistant) {
       const kept = await assistantDeleteFinance(req.auth!.tenantSchemaName, kind, id.data, req.auth!.sessionId);
       if (kept === 'unseen') { res.status(404).json({ error: 'Record not found' }); return; }
-      if (kept === 'limit') { res.status(429).json({ error: 'The Chronicles AI app has deleted as many things as it may in a day' }); return; }
       res.json({ keptChangeId: kept.keptChangeId });
       return;
     }
