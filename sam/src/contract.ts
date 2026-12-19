@@ -163,6 +163,10 @@ export interface TurnInput {
   conversationId?: string;
   /** Write the last reply again (its memory changes are undone first). */
   regenerate?: boolean;
+  /** "Edit my message" (Extended): the last exchange is withdrawn first, then this message is answered in its place. Standard: the app just leaves the old exchange out of openChat. */
+  replacesLast?: boolean;
+  /** Emoji reactions the person put on (or took off) the assistant's replies since their last message; they go with this message, as Smith sent them. */
+  reactions?: ReactionChange[];
   approvals?: ApprovalOutcome[];
   /** The app's safety screening found risk in this message (stricter rules; see chatSafety). */
   touchesRisk?: boolean;
@@ -171,6 +175,14 @@ export interface TurnInput {
   /** Standard mode: the open chat so far (nothing is stored in Standard). */
   openChat?: { role: 'person' | 'assistant'; content: string }[];
   signal?: AbortSignal;
+}
+
+/** A reaction put on (emoji) or taken off (emoji null, was the old one) one of the assistant's replies. */
+export interface ReactionChange {
+  /** The reply's text (quoted, shortened). */
+  reply: string;
+  emoji: string | null;
+  was?: string | null;
 }
 
 export interface TurnResult {
@@ -263,6 +275,8 @@ export interface Sam {
   dailySummary(options?: { force?: boolean }): Promise<DailySummaryResult>;
   /** Ends a conversation: its final recap. */
   endConversation(conversationId: string): Promise<void>;
+  /** Delete the last exchange of a stored conversation (Extended): withdrawn by a marker turn, its memories undone. */
+  deleteLastExchange(conversationId: string): Promise<void>;
   /** "Output the full system prompt": what the next message would send (system prompt in its two parts, and the tools), built as a turn builds it. No model call, nothing saved. */
   systemPrompt(options?: { conversationId?: string; touchesRisk?: boolean; eatingConcern?: boolean }): Promise<string>;
 }

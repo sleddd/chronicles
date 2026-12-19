@@ -21,9 +21,22 @@ export const RECAP_EVERY_TURNS = 10;
 const RECAP_MAX_TOKENS = 2_000;
 const RECAP_ATTEMPTS = 2;
 
-/** Only the reply that stands: of assistant turns in a row (a regenerated reply), the last. */
-export function standingTurns<Turn extends { role: 'person' | 'assistant' }>(turns: Turn[]): Turn[] {
-  return turns.filter((turn, index) => !(turn.role === 'assistant' && turns[index + 1]?.role === 'assistant'));
+/**
+ * The turns that stand: of assistant turns in a row (a regenerated reply), the last; and none of an
+ * exchange the person deleted or edited (a withdrawsLast marker takes out the last person turn
+ * before it and the replies to it, and is itself no message).
+ */
+export function standingTurns<Turn extends { role: 'person' | 'assistant'; withdrawsLast?: boolean }>(turns: Turn[]): Turn[] {
+  const kept: Turn[] = [];
+  for (const turn of turns) {
+    if (turn.withdrawsLast) {
+      const lastPerson = kept.map(entry => entry.role).lastIndexOf('person');
+      if (lastPerson >= 0) kept.splice(lastPerson);
+      continue;
+    }
+    kept.push(turn);
+  }
+  return kept.filter((turn, index) => !(turn.role === 'assistant' && kept[index + 1]?.role === 'assistant'));
 }
 
 export function transcriptOf(turns: { role: 'person' | 'assistant'; content: string }[], names: Names): string {

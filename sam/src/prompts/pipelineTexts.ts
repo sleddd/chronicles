@@ -201,3 +201,18 @@ export function chatNotesBlock(notes: string): string | null {
   const trimmed = notes.trim().slice(0, CHAT_NOTES_MAX);
   return trimmed ? [CHAT_NOTES_INTRO, '<user_notes>', trimmed, '</user_notes>'].join('\n') : null;
 }
+
+/** Reactions go with the person's next message, in their voice, as Smith sent them (SmithBrain.reactionNotes). */
+export function reactionNote(change: { reply: string; emoji: string | null; was?: string | null }): string | null {
+  const words = change.reply.split(/\r?\n/).join(' ');
+  const quote = words.length > 90 ? `${words.slice(0, 90)}…` : words;
+  if (change.emoji) return `(I reacted ${change.emoji} to your message: “${quote}”)`;
+  if (change.was) return `(I took back my ${change.was} reaction to your message: “${quote}”)`;
+  return null;
+}
+
+/** The person's message as sent to the model: their reactions first (one line each), then what they wrote. */
+export function withReactions(message: string, reactions: { reply: string; emoji: string | null; was?: string | null }[] | undefined): string {
+  const notes = (reactions ?? []).map(reactionNote).filter((note): note is string => note !== null);
+  return notes.length ? `${notes.join('\n')}\n\n${message}` : message;
+}

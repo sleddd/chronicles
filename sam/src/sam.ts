@@ -8,7 +8,8 @@ import { writeLetter } from './letters.js';
 import { namesFor } from './prompts/systemPrompt.js';
 import { AiStore } from './store/aiStore.js';
 import { createStoreApi } from './store/storeApi.js';
-import { recapConversation } from './summary/recap.js';
+import { recapConversation, standingTurns } from './summary/recap.js';
+import { withdrawLastExchange } from './turn/withdraw.js';
 import { runDailySummary } from './summary/daily.js';
 import { runTurn } from './turn/turn.js';
 import { systemPromptReadout } from './turn/promptReadout.js';
@@ -36,11 +37,13 @@ export function createSam(host: SamHost): Sam {
     const row = (await store.conversationRows()).find(candidate => candidate.id === id);
     if (!row) return null;
     const { value } = await store.openConversation(row);
-    const turns: ConversationDetail['turns'] = [];
+    const all: (ConversationDetail['turns'][number] & { withdrawsLast?: boolean })[] = [];
     for (const turnRow of await store.turnRows(id, 0)) {
       const { turn } = await store.openTurn(turnRow);
-      turns.push({ id: turnRow.id, seq: turnRow.seq, role: turn.role, content: turn.content, createdAt: turnRow.createdAt });
+      all.push({ id: turnRow.id, seq: turnRow.seq, role: turn.role, content: turn.content, createdAt: turnRow.createdAt, withdrawsLast: turn.withdrawsLast });
     }
+    // What stands: a regenerated reply's last version, and no deleted or edited exchange
+    const turns: ConversationDetail['turns'] = standingTurns(all).map(({ withdrawsLast: _marker, ...turn }) => turn);
     return { id: row.id, title: value.title, recap: value.summary, app: value.app, startedAt: row.startedAt, lastTurnAt: row.lastTurnAt, turns };
   }
 
@@ -69,5 +72,9 @@ export function createSam(host: SamHost): Sam {
     dailySummary: options => runDailySummary(host, options),
     endConversation,
     systemPrompt: options => systemPromptReadout(host, options),
+    deleteLastExchange: async conversationId => {
+      if (!(await isExtended(host))) return;
+      await withdrawLastExchange(host, conversationId, store);
+    },
   };
 }

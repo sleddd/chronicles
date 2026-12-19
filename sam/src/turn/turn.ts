@@ -24,7 +24,8 @@ import { parseMemoryNote } from '../memory/memoryNote.js';
 import {
   AiHeldError, alternating, ProviderError, RefusalError, sumUsage, type ModelMessage, type ModelRequest, type RecordedUsage,
 } from '../providers/index.js';
-import { APPROVAL_DECLINED, APPROVAL_FAILED, APPROVAL_SAVED } from '../prompts/pipelineTexts.js';
+import { APPROVAL_DECLINED, APPROVAL_FAILED, APPROVAL_SAVED, withReactions } from '../prompts/pipelineTexts.js';
+import { withdrawLastExchange } from './withdraw.js';
 import { PII_PLACEHOLDER_NOTE } from '../prompts/safetyTexts.js';
 import { namesFor, stableSystemPrompt, turnSystemPrompt, type Names } from '../prompts/systemPrompt.js';
 import { AiStore, type OpenedConversation, type OpenedTurn, type TurnRecord } from '../store/aiStore.js';
@@ -140,7 +141,7 @@ async function* standardTurn(host: SamHost, input: TurnInput, info: ProviderInfo
       return;
     }
   } else {
-    chat.push({ role: 'person', content: input.message });
+    chat.push({ role: 'person', content: withReactions(input.message, input.reactions) });
   }
   const messages = alternating(chat.map(entry => textMessage(entry.role === 'person' ? 'user' : 'assistant', entry.content)));
   const now = host.now();
@@ -171,6 +172,19 @@ async function* standardTurn(host: SamHost, input: TurnInput, info: ProviderInfo
 async function* extendedTurn(host: SamHost, input: TurnInput, info: ProviderInfo, names: Names): AsyncGenerator<TurnEvent> {
   const store = new AiStore(host);
   const now = host.now();
+
+  // "Edit my message": the last exchange is withdrawn first, then this message is answered in its place
+  if (input.replacesLast && input.conversationId) {
+    const started = Date.now();
+    try {
+      const withdrawn = await withdrawLastExchange(host, input.conversationId, store);
+      yield stepEvent('conversation', started, true, withdrawn.withdrawn ? `last exchange withdrawn${withdrawn.undone ? `; ${withdrawn.undone} memory change${withdrawn.undone === 1 ? '' : 's'} undone` : ''}` : 'nothing to withdraw');
+    } catch (error) {
+      yield stepEvent('conversation', started, false, `the last exchange couldn't be withdrawn: ${errorMessage(error)}`);
+      yield errorEvent(error);
+      return;
+    }
+  }
 
   // 1. Which conversation
   let stepStarted = Date.now();
@@ -295,7 +309,7 @@ async function* extendedTurn(host: SamHost, input: TurnInput, info: ProviderInfo
   const standing = standingTurns(recentTurns.map(turn => turn.turn));
   const messages = alternating([
     ...standing.map(turn => textMessage(turn.role === 'person' ? 'user' : 'assistant', turn.content)),
-    ...(input.regenerate ? [] : [textMessage('user', input.message)]),
+    ...(input.regenerate ? [] : [textMessage('user', withReactions(input.message, input.reactions))]),
   ]);
   const earlierProposals = [...opened].reverse().find(turn => turn.turn.proposals?.length)?.turn.proposals ?? [];
   const chroniclesTools = host.chronicles !== null;
