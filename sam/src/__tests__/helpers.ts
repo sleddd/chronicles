@@ -3,12 +3,17 @@ import type { Sam, TurnEvent, TurnInput } from '../contract.js';
 import { collect, FakeHost, systemTextOf, type FakeHostOptions, type ScriptedReply } from '../testing/fakeHost.js';
 
 /** What kind of request a provider body is, from its system prompt. */
-export function requestKind(body: Record<string, unknown>): 'recap' | 'tidy' | 'summary' | 'letter' | 'reply' {
+export type RequestKind = 'recap' | 'tidy' | 'summary' | 'titles' | 'letter' | 'letterCheck' | 'letterTitle' | 'reply';
+
+export function requestKind(body: Record<string, unknown>): RequestKind {
   const system = systemTextOf(body) || String(body.instructions ?? '') || JSON.stringify(body.system ?? '');
   if (system.includes('Summarize this conversation')) return 'recap';
   if (system.includes('You maintain the persistent memory')) return 'tidy';
   if (system.includes('to read before every conversation')) return 'summary';
-  if (system.includes('## Writing a letter')) return 'letter';
+  if (system.includes('Give each conversation below a short title')) return 'titles';
+  if (system.includes('You check a letter against a list of numbered rules')) return 'letterCheck';
+  if (system.includes('You give a letter a short title')) return 'letterTitle';
+  if (/^You are .+, writing a letter to /.test(system)) return 'letter';
   return 'reply';
 }
 
@@ -20,9 +25,14 @@ export interface Scenario {
   recap: ScriptedReply;
   tidy: ScriptedReply;
   summary: ScriptedReply;
-  letter: ScriptedReply;
+  /** Conversation titles (one call for a batch). */
+  titles: ScriptedReply;
+  /** Letter drafts, taken in order (the last one repeats). */
+  letters: ScriptedReply[];
+  letterCheck: ScriptedReply;
+  letterTitle: ScriptedReply;
   /** Provider bodies by kind. */
-  bodies(kind: ReturnType<typeof requestKind>): Record<string, unknown>[];
+  bodies(kind: RequestKind): Record<string, unknown>[];
   turn(input: Partial<TurnInput> & { message?: string }): Promise<TurnEvent[]>;
 }
 
@@ -36,7 +46,10 @@ export function scenario(options: FakeHostOptions = {}): Scenario {
     recap: { text: 'They talked about their garden and decided to plant tomatoes.' },
     tidy: { text: '{"operations":[]}' },
     summary: { text: '{"whereThingsStand":"They are planting a garden."}' },
-    letter: { text: 'Title: Spring\n\nThe seeds are in.\n\nSam' },
+    titles: { text: '{"titles":[{"number":1,"title":"Planting the garden"}]}' },
+    letters: [{ text: 'The seeds are in.\n\nWith love,\nSam' }],
+    letterCheck: { text: '{"broken":[]}' },
+    letterTitle: { text: 'Spring' },
     bodies: kind => host.providerBodies.filter(body => requestKind(body) === kind),
     turn: input => collect(sam.turn({ message: input.message ?? 'Hi', ...input })),
   };
@@ -44,6 +57,9 @@ export function scenario(options: FakeHostOptions = {}): Scenario {
     const kind = requestKind(body);
     if (kind === 'reply') {
       return state.replies.length > 1 ? state.replies.shift()! : state.replies[0];
+    }
+    if (kind === 'letter') {
+      return state.letters.length > 1 ? state.letters.shift()! : state.letters[0];
     }
     return state[kind];
   };

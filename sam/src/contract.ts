@@ -12,7 +12,7 @@
  */
 import type {
   AiApp, AiConversation, AiLetter, AiMemory, AiMemoryChange, AiTable, AiUserSummary, AssistantSettings, ModelCallUsage, ModelPrice,
-  TokenCounts, UserSummarySection,
+  LetterWriter, TokenCounts, UserSummarySection,
 } from '@chronicles/shared';
 
 // ---------------------------------------------------------------------------------------------
@@ -221,6 +221,10 @@ export interface DailySummaryResult {
   sections?: Partial<Record<UserSummarySection, string>>;
   /** What the tidying changed, in words, for the view. */
   tidied: string[];
+  /** Conversations whose recap was missing or behind their last turn and was written this run (Sam always gives it; 0 when it didn't get that far). */
+  recapped?: number;
+  /** Conversations without a title that were given one this run (Sam always gives it; 0 when it didn't get that far). */
+  titled?: number;
 }
 
 /** A record from the AI store, opened: its id, version and timestamps beside what it holds. */
@@ -301,13 +305,22 @@ export interface LegacyImportResult {
 /** The assistant: one instance per host. Holds no session; every call reads what it needs. */
 export interface Sam {
   store: AiStoreApi;
-  /** Ask for a letter (Extended): written in the assistant's voice, saved to the letters table. */
-  writeLetter(request: { prompt: string; title?: string; character?: string; wallpaper?: string }): Promise<Stored<AiLetter>>;
+  /** Ask for a letter (Extended): written as the writer (Smith's letters: checked, rewritten when it slips, titled), saved to the letters table with the writer's id. */
+  writeLetter(request: {
+    /** The writer (character) it comes from, as the person set them up; none = the assistant itself, with the default kind. */
+    writer?: LetterWriter;
+    /** What they wrote to ask for it ("yourMessage" in Smith), if anything. */
+    prompt: string;
+    title?: string;
+    /** The app's safety screening (as for chat messages) found a sign of risk in what they asked for: Smith's letter safe rules go with it.
+     *  A likely minor is never sent: the app refuses and locks, as Smith did. */
+    touchesRisk?: boolean;
+  }): Promise<Stored<AiLetter>>;
   turn(input: TurnInput): AsyncIterable<TurnEvent>;
   /** Extended only (empty in Standard). */
   conversations(): Promise<ConversationListItem[]>;
   conversation(id: string): Promise<ConversationDetail | null>;
-  /** Tidy memories and write the user summary. Runs when due (once a day) unless `force`. Extended only. */
+  /** Bring conversations up to date (missing or stale recaps, missing titles), tidy memories and write the user summary. Runs when due (once a day) unless `force`. Extended only. */
   dailySummary(options?: { force?: boolean }): Promise<DailySummaryResult>;
   /** Ends a conversation: its final recap. */
   endConversation(conversationId: string): Promise<void>;

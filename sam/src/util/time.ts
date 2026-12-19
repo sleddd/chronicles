@@ -25,6 +25,11 @@ export function longDateTime(date: Date): string {
   return `${WEEKDAYS[date.getDay()]}, ${MONTHS[date.getMonth()]} ${date.getDate()}, ${date.getFullYear()} at ${clockTime(date)}`;
 }
 
+/** "Saturday, December 19, 10:00 AM" (HenryPrompt.timeLine's "EEEE, MMMM d, h:mm a"). */
+export function letterClock(date: Date): string {
+  return `${WEEKDAYS[date.getDay()]}, ${MONTHS[date.getMonth()]} ${date.getDate()}, ${clockTime(date)}`;
+}
+
 /** "Wednesday 9 December 2026" (WrapUp's long date). */
 export function longDate(date: Date): string {
   return `${WEEKDAYS[date.getDay()]} ${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`;

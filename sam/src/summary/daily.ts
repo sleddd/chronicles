@@ -1,6 +1,9 @@
 /**
  * The daily summary (Extended only): due when the stored summary was compiled on an earlier local
- * day (or there is none), or when forced.
+ * day (or there is none), or when forced ("Update now").
+ *  0. Brings conversations up to date (summary/conversations.ts): recaps that are missing or behind
+ *     the last turn are written (at most 25 a run, newest first), and conversations without a
+ *     title get one from the light model. Never a conversation the person edited.
  *  1. Tidies memories with the light model (Smith's MemoryDreaming / MemoryMaintenance: merge
  *     duplicates, retire what is outdated, correct what changed). The model proposes; every
  *     proposal is checked here, and a memory the person wrote or edited is never changed.
@@ -8,8 +11,8 @@
  *     only when the host gives Chronicles access, recent entries (3 days, at most 15), today,
  *     goals and health. Sections the person edited are kept exactly as they are.
  * If writing the summary fails, the last good one stays and the problem is returned. A part that
- * failed while the summary was still written (tidying, a Chronicles read) is returned as the
- * problem too, with ok false.
+ * failed while the summary was still written (a recap or title, tidying, a Chronicles read) is
+ * returned as the problem too, with ok false; what the other parts did stands.
  */
 import {
   AI_STORE_NOT_ENABLED, AI_VERSION_CONFLICT, USER_SUMMARY_SECTIONS, type AiMemory, type AiUserSummary, type UserSummarySection,
@@ -26,6 +29,8 @@ import { AiStore, SealError, StoreError } from '../store/aiStore.js';
 import { resolveShortId, shortId } from '../util/ids.js';
 import { errorMessage, fillNames, firstJsonObject, neutralizeNoteTags, wordOverlap } from '../util/text.js';
 import { conversationTime, localDayKey, longDate } from '../util/time.js';
+import { AiHeldError } from '../providers/index.js';
+import { bringConversationsUpToDate } from './conversations.js';
 
 /** Memories read in one tidying request (MemoryDreaming.batchSize). */
 const TIDY_BATCH_SIZE = 60;
@@ -222,7 +227,7 @@ async function writeSections(options: {
 
 export async function runDailySummary(host: SamHost, options: { force?: boolean } = {}): Promise<DailySummaryResult> {
   const settings = await host.assistant();
-  if (settings.mode !== 'extended') return { ok: false, problem: AI_STORE_NOT_ENABLED, tidied: [] };
+  if (settings.mode !== 'extended') return { ok: false, problem: AI_STORE_NOT_ENABLED, tidied: [], recapped: 0, titled: 0 };
   const now = host.now();
   const store = new AiStore(host);
   let existing: Awaited<ReturnType<AiStore['userSummary']>>;
@@ -231,21 +236,33 @@ export async function runDailySummary(host: SamHost, options: { force?: boolean 
   try {
     existing = await store.userSummary();
   } catch (error) {
-    if (!(error instanceof SealError)) return { ok: false, problem: `The summary couldn't be read: ${errorMessage(error)}`, tidied: [] };
+    if (!(error instanceof SealError)) return { ok: false, problem: `The summary couldn't be read: ${errorMessage(error)}`, tidied: [], recapped: 0, titled: 0 };
     // A summary that doesn't open can't be trusted or kept: a new one is written in its place
     existing = null;
     unreadableVersion = await store.userSummaryVersion();
     problems.push(`The last summary couldn't be opened and was replaced (${error.message}).`);
   }
   if (!options.force && existing && !isSummaryDue(existing.compiledAt, now)) {
-    return { ok: true, compiledAt: existing.compiledAt, sections: existing.value.sections, tidied: [] };
+    return { ok: true, compiledAt: existing.compiledAt, sections: existing.value.sections, tidied: [], recapped: 0, titled: 0 };
   }
   const hold = await host.aiHold();
-  if (hold) return { ok: false, problem: hold, tidied: [] };
+  if (hold) return { ok: false, problem: hold, tidied: [], recapped: 0, titled: 0 };
 
+  let recapped = 0;
+  let titled = 0;
   try {
     const info = await host.provider();
     const names = namesFor(settings.name, (await host.personName()) ?? undefined);
+
+    // 0. Conversations up to date: recaps, then titles
+    try {
+      const upToDate = await bringConversationsUpToDate({ host, info, store, names });
+      ({ recapped, titled } = upToDate);
+      problems.push(...upToDate.problems);
+    } catch (error) {
+      if (error instanceof AiHeldError) return { ok: false, problem: error.message, tidied: [], recapped, titled };
+      problems.push(`Conversations couldn't be brought up to date: ${errorMessage(error)}`);
+    }
 
     // The last conversations' recaps, newest first
     const rows = (await store.conversationRows())
@@ -307,7 +324,7 @@ export async function runDailySummary(host: SamHost, options: { force?: boolean 
       try {
         written = await writeSections({ host, info, names, now, toWrite, kept, material });
       } catch (error) {
-        return { ok: false, problem: `The summary couldn't be written: ${errorMessage(error)}${problems.length ? ` ${problems.join(' ')}` : ''}`, tidied: tidy.tidied };
+        return { ok: false, problem: `The summary couldn't be written: ${errorMessage(error)}${problems.length ? ` ${problems.join(' ')}` : ''}`, tidied: tidy.tidied, recapped, titled };
       }
     }
     const compiledAt = now.toISOString();
@@ -337,8 +354,10 @@ export async function runDailySummary(host: SamHost, options: { force?: boolean 
       compiledAt,
       sections,
       tidied: tidy.tidied,
+      recapped,
+      titled,
     };
   } catch (error) {
-    return { ok: false, problem: `The summary couldn't be written: ${errorMessage(error)}`, tidied: [] };
+    return { ok: false, problem: `The summary couldn't be written: ${errorMessage(error)}${problems.length ? ` ${problems.join(' ')}` : ''}`, tidied: [], recapped, titled };
   }
 }

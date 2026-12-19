@@ -132,21 +132,24 @@ describe('The daily summary', () => {
     const test = scenario();
     test.host.hold = 'Paused.';
     const result = await test.sam.dailySummary({ force: true });
-    expect(result).toEqual({ ok: false, problem: 'Paused.', tidied: [] });
+    expect(result).toEqual({ ok: false, problem: 'Paused.', tidied: [], recapped: 0, titled: 0 });
     expect(test.host.providerBodies).toEqual([]);
   });
 });
 
 describe('Letters', () => {
-  it('writes a letter in the assistant\'s voice and saves it sealed', async () => {
+  it('writes a letter as the assistant itself when no writer is given, and saves it sealed', async () => {
     const test = scenario();
-    const letter = await test.sam.writeLetter({ prompt: 'Something about spring', character: 'Sam' });
-    expect(letter.value).toEqual(expect.objectContaining({ title: 'Spring', body: 'The seeds are in.\n\nSam', character: 'Sam', editedByPerson: false }));
+    const letter = await test.sam.writeLetter({ prompt: 'Something about spring' });
+    expect(letter.value).toEqual(expect.objectContaining({
+      title: 'Spring', body: 'The seeds are in.\n\nWith love,\nSam', character: 'Sam', editedByPerson: false, yourMessage: 'Something about spring',
+    }));
+    expect(letter.value.writerId).toBeUndefined();
     expect(await test.sam.store.letters()).toHaveLength(1);
     const system = JSON.stringify(test.bodies('letter')[0].system);
+    expect(system).toContain('You are Sam, writing a letter to the person you love.');
     expect(system).toContain('Never use flattery. Never use platitudes.');
     expect(system).toContain('Write to them simply as \\"you\\"');
-    expect(system).toContain('## Voice & Persona: Familiar Expressive');
   });
 
   it('a letter the person edits is marked as theirs', async () => {

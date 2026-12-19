@@ -86,8 +86,9 @@ describe('Usage', () => {
     expect(test.host.usage.filter(call => call.purpose === 'tidy')).toHaveLength(1);
     expect(test.host.usage.filter(call => call.purpose === 'dailySummary')).toEqual([expect.objectContaining({ model: 'claude-sonnet-5-5' })]);
 
+    // A letter: the draft, the check against the kind's rules, and its title
     await test.sam.writeLetter({ prompt: 'A letter' });
-    expect(test.host.usage.filter(call => call.purpose === 'letter')).toHaveLength(1);
+    expect(test.host.usage.filter(call => call.purpose === 'letter')).toHaveLength(3);
   });
 
   it('a recap brought up to date when a new conversation starts is reported in that turn', async () => {
