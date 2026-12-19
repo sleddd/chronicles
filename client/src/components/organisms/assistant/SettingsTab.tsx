@@ -11,6 +11,7 @@ import { UsageSection } from '../UsageSection.js';
 import { AiAppSettings } from '../AiAppSettings.js';
 import { HideFromAiSettings } from '../HideFromAiSettings.js';
 import { Card, CardLabel, Note } from './parts.js';
+import { LegacyMoveCard } from './LegacyMoveCard.js';
 import { useEncryption } from '../../../contexts/EncryptionContext.js';
 import { useOptionalAuth } from '../../../contexts/AuthContext.js';
 import { useAssistantStore } from '../../../stores/assistantStore.js';
@@ -28,6 +29,7 @@ import { MAX_CHAT_NOTES } from '../../../utils/chatSave.js';
  *    and Extended alike — the host's `chatNotes()`).
  *  - Standard or Extended (in Standard, what Extended adds is said first).
  *  - The Chronicles AI app (Mac and iPad), for accounts it's offered to: it comes with Extended.
+ *  - Moving Smith's AI Memory here (LegacyMoveCard): while anything is left to move or remove; moving needs Extended.
  *  - Hide from AI: it governs every AI feature, so it shows while Extended is on and, in Standard,
  *    while any other AI is — In-App AI (its estimates run whenever it's on, and insights, planning
  *    and the kitchen are switches under it) or the Chronicles AI app still signed in from before.
@@ -86,6 +88,8 @@ export function AssistantSettingsArea({ extended }: { extended: boolean }) {
       )}
 
       <SettingsGroup><AssistantModeSwitch /></SettingsGroup>
+      {/* Smith's AI Memory, letters and saved chats, moved into the AI store (shown only while there is any) */}
+      <LegacyMoveCard extended={extended} />
       <AiAppSettings extended={extended} />
       <HideFromAiSettings shown={hideShown} />
       {/* Tokens and estimated cost, month by month (folded to one line until opened) — never shown in the chat */}

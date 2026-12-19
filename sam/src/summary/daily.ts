@@ -25,7 +25,7 @@ import { namesFor, type Names } from '../prompts/systemPrompt.js';
 import { AiStore, SealError, StoreError } from '../store/aiStore.js';
 import { resolveShortId, shortId } from '../util/ids.js';
 import { errorMessage, fillNames, firstJsonObject, neutralizeNoteTags, wordOverlap } from '../util/text.js';
-import { localDayKey, longDate } from '../util/time.js';
+import { conversationTime, localDayKey, longDate } from '../util/time.js';
 
 /** Memories read in one tidying request (MemoryDreaming.batchSize). */
 const TIDY_BATCH_SIZE = 60;
@@ -249,13 +249,13 @@ export async function runDailySummary(host: SamHost, options: { force?: boolean 
 
     // The last conversations' recaps, newest first
     const rows = (await store.conversationRows())
-      .sort((first, second) => (second.lastTurnAt ?? second.startedAt).localeCompare(first.lastTurnAt ?? first.startedAt));
+      .sort((first, second) => conversationTime(second).localeCompare(conversationTime(first)));
     const recaps: { day: string; text: string }[] = [];
     for (const row of rows) {
       if (recaps.length >= TIDY_CONVERSATIONS_READ) break;
       try {
         const opened = await store.openConversation(row);
-        if (opened.value.summary.trim()) recaps.push({ day: (row.lastTurnAt ?? row.startedAt).slice(0, 10), text: opened.value.summary.trim() });
+        if (opened.value.summary.trim()) recaps.push({ day: conversationTime(row).slice(0, 10), text: opened.value.summary.trim() });
       } catch { /* a conversation that doesn't open is left out */ }
     }
 

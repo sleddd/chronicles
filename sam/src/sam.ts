@@ -26,7 +26,9 @@ export function createSam(host: SamHost): Sam {
     for (const row of rows) {
       try {
         const { value } = await store.openConversation(row);
-        items.push({ id: row.id, title: value.title, recap: value.summary, app: value.app, startedAt: row.startedAt, lastTurnAt: row.lastTurnAt });
+        // One moved in from a saved chat: its turns were stored when it moved, so it is dated by when it was had
+        const lastTurnAt = value.movedFrom ? row.endedAt ?? row.startedAt : row.lastTurnAt;
+        items.push({ id: row.id, title: value.title, recap: value.summary, app: value.app, startedAt: row.startedAt, lastTurnAt });
       } catch { /* a conversation that doesn't open isn't listed */ }
     }
     return items.sort((first, second) => (second.lastTurnAt ?? second.startedAt).localeCompare(first.lastTurnAt ?? first.startedAt));
@@ -44,7 +46,8 @@ export function createSam(host: SamHost): Sam {
     }
     // What stands: a regenerated reply's last version, and no deleted or edited exchange
     const turns: ConversationDetail['turns'] = standingTurns(all).map(({ withdrawsLast: _marker, ...turn }) => turn);
-    return { id: row.id, title: value.title, recap: value.summary, app: value.app, startedAt: row.startedAt, lastTurnAt: row.lastTurnAt, turns };
+    const lastTurnAt = value.movedFrom ? row.endedAt ?? row.startedAt : row.lastTurnAt;
+    return { id: row.id, title: value.title, recap: value.summary, app: value.app, startedAt: row.startedAt, lastTurnAt, turns };
   }
 
   async function endConversation(conversationId: string): Promise<void> {

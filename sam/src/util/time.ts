@@ -44,3 +44,12 @@ export function describeWhen(then: Date, now: Date): string {
   if (days === 1) return `yesterday at ${clockTime(then)}`;
   return `${days} days ago (${WEEKDAYS[then.getDay()]}, ${MONTHS[then.getMonth()]} ${then.getDate()})`;
 }
+
+/**
+ * When a conversation last happened: when it ended, if it did (a moved conversation's turns were
+ * stamped by the server on the day they moved, so its end is the true time), else its last turn,
+ * else when it started.
+ */
+export function conversationTime(row: { endedAt?: string | null; lastTurnAt: string | null; startedAt: string }): string {
+  return row.endedAt ?? row.lastTurnAt ?? row.startedAt;
+}

@@ -316,12 +316,19 @@ export class AiStore {
 
   /** Appends a turn: sealed, chained to the previous turn's ciphertext, at exactly the next seq. Returns its ciphertext (the next turn's link). */
   async appendTurn(conversationId: string, id: string, seq: number, turn: Omit<TurnRecord, 'previousTurnHash'>, previousCiphertext: string | null): Promise<string> {
+    return (await this.appendTurnRow(conversationId, id, seq, turn, previousCiphertext)).ciphertext;
+  }
+
+  /** appendTurn, also answering the stored row (its createdAt is the server's time for the turn). */
+  async appendTurnRow(
+    conversationId: string, id: string, seq: number, turn: Omit<TurnRecord, 'previousTurnHash'>, previousCiphertext: string | null,
+  ): Promise<{ ciphertext: string; row: AiTurnRow | undefined }> {
     const previousTurnHash = previousCiphertext ? await this.host.sha256(previousCiphertext) : '';
     const { proposals, ...record } = turn;
     const value: TurnRecord = { ...aiTurnSchema.parse({ ...record, previousTurnHash }) };
     if (proposals?.length) value.proposals = proposals;
     const sealed = await this.seal('turns', id, TURN_VERSION, value);
-    await this.call('POST', AI_ROUTES.turns(conversationId), { id, seq, ...sealed });
-    return sealed.ciphertext;
+    const row = this.row<AiTurnRow>(await this.call('POST', AI_ROUTES.turns(conversationId), { id, seq, ...sealed }));
+    return { ciphertext: sealed.ciphertext, row };
   }
 }

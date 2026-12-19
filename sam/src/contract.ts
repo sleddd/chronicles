@@ -11,7 +11,7 @@
  * Plan: docs/SAM_HARNESS_PLAN.md.
  */
 import type {
-  AiApp, AiLetter, AiMemory, AiMemoryChange, AiTable, AiUserSummary, AssistantSettings, ModelCallUsage, ModelPrice,
+  AiApp, AiConversation, AiLetter, AiMemory, AiMemoryChange, AiTable, AiUserSummary, AssistantSettings, ModelCallUsage, ModelPrice,
   TokenCounts, UserSummarySection,
 } from '@chronicles/shared';
 
@@ -260,6 +260,42 @@ export interface AiStoreApi {
   editConversation(id: string, change: { title?: string; summary?: string }): Promise<void>;
   /** Deletes the conversation and its turns; with `withMemories`, the memories it produced too. */
   deleteConversation(id: string, options: { withMemories: boolean }): Promise<void>;
+
+  /**
+   * The one-time move of what was kept before the AI store (Smith's "AI Memory" and older topics, saved chats):
+   * records already read and shaped by the app, written under the ids given, so running it again finds what is
+   * already there (a create the server refuses as a version conflict) and skips it. A conversation already there
+   * with fewer turns than given gets the rest appended. Never throws for one record: each failure is listed.
+   */
+  importLegacy(batch: LegacyImportBatch): Promise<LegacyImportResult>;
+}
+
+/** One record to move in, with the Chronicles entry it came from (for the failures list). */
+export interface LegacyMemoryItem { id: string; entryId: number; memory: AiMemory }
+export interface LegacyLetterItem { id: string; entryId: number; letter: AiLetter }
+export interface LegacyConversationItem {
+  id: string;
+  entryId: number;
+  conversation: AiConversation;
+  startedAt: string;
+  endedAt: string;
+  /** A saved chat's turns, in order (none for a conversation kept only as a summary). */
+  turns?: { role: 'person' | 'assistant'; content: string }[];
+}
+export interface LegacyImportBatch {
+  memories: LegacyMemoryItem[];
+  letters: LegacyLetterItem[];
+  conversations: LegacyConversationItem[];
+}
+export interface LegacyImportCounts {
+  added: number;
+  alreadyThere: number;
+  failed: { id: string; entryId: number; problem: string }[];
+}
+export interface LegacyImportResult {
+  memories: LegacyImportCounts;
+  letters: LegacyImportCounts;
+  conversations: LegacyImportCounts;
 }
 
 /** The assistant: one instance per host. Holds no session; every call reads what it needs. */
@@ -282,4 +318,4 @@ export interface Sam {
 }
 
 // Re-exported for hosts and apps
-export type { AiLetter, AiMemory, AiMemoryChange, AiTable, AiUserSummary, AssistantSettings };
+export type { AiConversation, AiLetter, AiMemory, AiMemoryChange, AiTable, AiUserSummary, AssistantSettings };

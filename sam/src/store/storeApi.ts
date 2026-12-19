@@ -9,6 +9,7 @@
 import { AI_STORE_NOT_ENABLED, type AiConversation, type AiLetter, type AiMemory, type AiUserSummary, type UserSummarySection } from '@chronicles/shared';
 import type { AiStoreApi, SamHost, Stored } from '../contract.js';
 import { AiStore } from './aiStore.js';
+import { importLegacy } from './legacyImport.js';
 import { AI_ROUTES } from './routes.js';
 import { newId } from '../util/ids.js';
 
@@ -84,6 +85,8 @@ export function createStoreApi(host: SamHost): AiStoreApi {
       }
       await store.deleteConversation(id);
     }),
+
+    importLegacy: batch => extended(() => importLegacy(store, batch)),
   };
 }
 

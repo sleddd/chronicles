@@ -15,7 +15,7 @@ import {
 import type { Names } from '../prompts/systemPrompt.js';
 import type { AiStore, OpenedConversation, TurnRecord } from '../store/aiStore.js';
 import { errorMessage, fillNames, neutralizeNoteTags } from '../util/text.js';
-import { longDate } from '../util/time.js';
+import { conversationTime, longDate } from '../util/time.js';
 
 export const RECAP_EVERY_TURNS = 10;
 const RECAP_MAX_TOKENS = 2_000;
@@ -132,7 +132,7 @@ export async function recapConversation(options: {
   const lastSeq = rows[rows.length - 1].seq;
   const recap = await writeRecap({
     host, info: options.info, names: options.names, previousRecap: value.summary, turns,
-    conversationDate: new Date(row.lastTurnAt ?? row.startedAt), onUsage: options.onUsage, signal: options.signal,
+    conversationDate: new Date(conversationTime(row)), onUsage: options.onUsage, signal: options.signal,
   });
   await store.updateConversation(conversation, { ...value, summary: recap }, {
     summarizedThroughSeq: lastSeq,

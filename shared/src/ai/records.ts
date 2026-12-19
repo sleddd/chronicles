@@ -10,6 +10,11 @@ import { tokenCountsSchema } from './usage.js';
 const ISO_DATE = z.string().datetime({ offset: true });
 const UUID = z.string().uuid();
 
+/** Where a record moved in from: the Chronicles entry it was kept in before the AI store (Smith's "AI Memory", its
+ *  letters and conversation summaries, and saved chats; client/src/services/legacyAiMove.ts). */
+export const aiMovedFromSchema = z.object({ entryId: z.number().int().positive() });
+export type AiMovedFrom = z.infer<typeof aiMovedFromSchema>;
+
 /** A memory: a fact, event, topic or critical piece of data pulled from a conversation. */
 export const MEMORY_KINDS = ['fact', 'event', 'topic', 'critical'] as const;
 export const MEMORY_STATES = ['current', 'superseded', 'historical'] as const;
@@ -32,6 +37,9 @@ export const aiMemorySchema = z.object({
   conversationId: UUID.optional(),
   /** The person edited it: the daily summary's tidying never changes it. */
   editedByPerson: z.boolean().default(false),
+  /** When it was first saved, for one that moved in from elsewhere (the row's createdAt is when it moved). */
+  savedAt: ISO_DATE.optional(),
+  movedFrom: aiMovedFromSchema.optional(),
 });
 export type AiMemory = z.infer<typeof aiMemorySchema>;
 
@@ -45,6 +53,7 @@ export const aiConversationSchema = z.object({
   summary: z.string().max(8_000).default(''),
   /** The person edited the title or recap: kept as written. */
   editedByPerson: z.boolean().default(false),
+  movedFrom: aiMovedFromSchema.optional(),
 });
 export type AiConversation = z.infer<typeof aiConversationSchema>;
 
@@ -85,6 +94,13 @@ export const aiLetterSchema = z.object({
   wallpaper: z.string().max(500).optional(),
   conversationId: UUID.optional(),
   editedByPerson: z.boolean().default(false),
+  /** When it was written, for one that moved in from elsewhere (the row's createdAt is when it moved). */
+  writtenAt: ISO_DATE.optional(),
+  /** What the person wrote that it answers. */
+  yourMessage: z.string().max(20_000).optional(),
+  /** Marked as a favourite. */
+  favorite: z.boolean().optional(),
+  movedFrom: aiMovedFromSchema.optional(),
 });
 export type AiLetter = z.infer<typeof aiLetterSchema>;
 

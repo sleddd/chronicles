@@ -76,7 +76,8 @@ export function LettersTab() {
   const load = useCallback(async () => {
     try {
       const all = await sam.store.letters();
-      setLetters([...all].sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
+      // A letter moved in keeps the day it was written (writtenAt); the row's createdAt is when it moved
+      setLetters([...all].sort((a, b) => (b.value.writtenAt ?? b.createdAt).localeCompare(a.value.writtenAt ?? a.createdAt)));
     } catch (err) {
       setLetters([]);
       setProblem(problemText(err, 'The letters couldn’t be loaded.'));
@@ -188,7 +189,7 @@ export function LettersTab() {
             <Row key={letter.id}>
               <RowButton type="button" aria-expanded={isOpen} onClick={() => { setOpenId(isOpen ? null : letter.id); setEditing(null); }}>
                 <RowTitle>{letter.value.title || 'A letter'}</RowTitle>
-                <RowMeta>{[letter.value.character ? `From ${letter.value.character}` : '', day(letter.createdAt), letter.value.editedByPerson ? 'Edited by you' : ''].filter(Boolean).join(' · ')}</RowMeta>
+                <RowMeta>{[letter.value.character ? `From ${letter.value.character}` : '', day(letter.value.writtenAt ?? letter.createdAt), letter.value.editedByPerson ? 'Edited by you' : ''].filter(Boolean).join(' · ')}</RowMeta>
               </RowButton>
               {isOpen && (editing?.id === letter.id ? (
                 <div style={{ marginTop: 14 }}>

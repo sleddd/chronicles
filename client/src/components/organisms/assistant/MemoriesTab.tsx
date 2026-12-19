@@ -114,7 +114,7 @@ export function MemoriesTab() {
                       {[
                         memory.value.state !== 'current' ? STATE_NAMES[memory.value.state] : '',
                         memory.value.subject ?? '',
-                        day(memory.value.occurredAt ?? memory.updatedAt),
+                        day(memory.value.occurredAt ?? (memory.version === 1 ? memory.value.savedAt : undefined) ?? memory.updatedAt),
                         memory.value.editedByPerson ? 'Edited by you' : '',
                       ].filter(Boolean).join(' · ')}
                     </RowMeta>
