@@ -124,12 +124,14 @@ describe('the assistant’s page', () => {
     expect(document.title).toBe('Juniper · Chronicles');
   });
 
-  it('Standard: only what Extended adds and the switch — no tabs, nothing read from the AI store', () => {
+  it('Standard: the same tab bar with just Settings, the settings under it, nothing read from the AI store', () => {
     setMode('standard');
     view(<AssistantView />);
     expect(screen.getByText('What Extended Juniper adds')).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'Extended Juniper' })).not.toBeChecked();
-    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(['Settings']);
+    expect(screen.getByRole('tab', { name: 'Settings' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tabpanel', { name: 'Settings' })).toBeInTheDocument();
     expect(sam.store.userSummary).not.toHaveBeenCalled();
     expect(sam.store.memories).not.toHaveBeenCalled();
     // Usage is kept in Standard too

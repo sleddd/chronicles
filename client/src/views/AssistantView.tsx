@@ -123,11 +123,12 @@ export function AssistantView() {
           </Head>
 
           {!loaded && <Note role="status">Loading…</Note>}
-          {extended && (
+          {/* The same tab bar in both modes: Standard has just its one tab, Settings, with the content under it */}
+          {loaded && (
             <Tabs>
               <SectionTabBar aria-label={`${name}’s sections`} role="tablist">
-                {TABS.map(t => (
-                  <SectionTab key={t.key} type="button" role="tab" $active={tab === t.key} aria-selected={tab === t.key}
+                {(extended ? TABS : TABS.filter(t => t.key === 'settings')).map(t => (
+                  <SectionTab key={t.key} type="button" role="tab" $active={extended ? tab === t.key : true} aria-selected={extended ? tab === t.key : true}
                     onClick={() => setTab(t.key)}>{t.label}</SectionTab>
                 ))}
               </SectionTabBar>
@@ -144,7 +145,7 @@ export function AssistantView() {
           {/* The settings keep one place in the tree, Standard or Extended's Settings tab, so the
               switch flipping the mode never remounts them part way through (or loses what it says) */}
           {loaded && (!extended || tab === 'settings') && (
-            <div {...(extended ? { role: 'tabpanel', 'aria-label': 'Settings' } : {})}>
+            <div role="tabpanel" aria-label="Settings">
               <AssistantSettingsArea extended={extended} />
             </div>
           )}
