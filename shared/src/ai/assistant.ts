@@ -25,6 +25,8 @@ export const assistantSettingsSchema = z.object({
   /** A voice id for the apps that speak. */
   voice: z.string().max(120).optional(),
   mode: z.enum(ASSISTANT_MODES).default('standard'),
+  /** The linguistic voice style (a profile id from the style library); none = Familiar Expressive, the owner's own text. */
+  voiceStyle: z.string().max(60).optional(),
   /** When Extended was last turned on. */
   extendedSince: z.string().datetime({ offset: true }).optional(),
 });

@@ -36,6 +36,8 @@ export const SEALED_SETTING_KEYS: readonly string[] = [
   'aiLetterWriters',
   // "What the assistant knows about you": the questionnaire answers (shared/src/ai/aboutYou.ts)
   'aiAboutYou',
+  // The assistant's spoken voice: ElevenLabs key and voices, or the browser's (shared/src/ai/voice.ts)
+  'aiVoice',
   'aiConfig', 'imageStorageConfig',
   // What AI may not see, as the browser believes it (the readable `aiPrivacy` is the server's copy)
   'aiPrivacySealed',

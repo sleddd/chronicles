@@ -167,6 +167,8 @@ export interface TurnInput {
   regenerate?: boolean;
   /** "Edit my message" (Extended): the last exchange is withdrawn first, then this message is answered in its place. Standard: the app just leaves the old exchange out of openChat. */
   replacesLast?: boolean;
+  /** The reply will be read aloud (the voice is on): Smith's voice-cue instructions go with it. */
+  spoken?: boolean;
   /** Emoji reactions the person put on (or took off) the assistant's replies since their last message; they go with this message, as Smith sent them. */
   reactions?: ReactionChange[];
   approvals?: ApprovalOutcome[];
