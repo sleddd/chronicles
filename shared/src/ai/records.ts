@@ -5,6 +5,7 @@
  * Plan: docs/SAM_HARNESS_PLAN.md.
  */
 import { z } from 'zod';
+import { tokenCountsSchema } from './usage.js';
 
 const ISO_DATE = z.string().datetime({ offset: true });
 const UUID = z.string().uuid();
@@ -63,6 +64,8 @@ export const aiTurnSchema = z.object({
   /** The model that wrote an assistant turn. */
   model: z.string().max(120).optional(),
   memoryChanges: z.array(aiMemoryChangeSchema).default([]),
+  /** Tokens and estimated cost of the model calls that made an assistant turn. */
+  usage: z.object({ tokens: tokenCountsSchema, costUsd: z.number().nullable(), provider: z.string(), model: z.string() }).optional(),
   /** Exactly what was sent for an assistant turn (the developer panel and "what was sent"). */
   sent: z.string().max(400_000).optional(),
   /** SHA-256 (base64) of the previous turn's ciphertext; "" for the first. A missing or reordered turn breaks the chain. */

@@ -11,7 +11,8 @@
  * Plan: docs/SAM_HARNESS_PLAN.md.
  */
 import type {
-  AiApp, AiLetter, AiMemory, AiMemoryChange, AiTable, AiUserSummary, AssistantSettings, UserSummarySection,
+  AiApp, AiLetter, AiMemory, AiMemoryChange, AiTable, AiUserSummary, AssistantSettings, ModelCallUsage, ModelPrice,
+  TokenCounts, UserSummarySection,
 } from '@chronicles/shared';
 
 // ---------------------------------------------------------------------------------------------
@@ -109,6 +110,10 @@ export interface SamHost {
   chronicles: ChroniclesReader | null;
   /** Reported when a model declines for safety reasons (counted per account, never the content). */
   reportRefusal(): Promise<void>;
+  /** Prices per million tokens by model id (defaults with the person's overrides), for the cost estimate. */
+  prices(): Promise<Record<string, ModelPrice>>;
+  /** Called after every model call, in Standard and Extended alike (chat, recap, daily summary, tidying, letters): the host adds it to the month's totals (sealed setting aiUsage). */
+  recordUsage(call: ModelCallUsage): Promise<void>;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -144,6 +149,8 @@ export type TurnEvent =
   /** Each step's outcome and time, for the developer panel. A failed step is always reported, never skipped silently. */
   | { type: 'step'; step: TurnStep; ok: boolean; ms: number; detail?: string }
   | { type: 'error'; message: string; retryable: boolean }
+  /** After each model call in the turn (the reply, and any tool rounds): its tokens and estimated cost. For the host's records, never shown in the chat. */
+  | { type: 'usage'; call: ModelCallUsage }
   | { type: 'done'; turn: TurnResult };
 
 export interface TurnInput {
@@ -171,6 +178,8 @@ export interface TurnResult {
   sent: string;
   memoryChanges: AiMemoryChange[];
   proposals: WriteProposal[];
+  /** The whole turn's tokens and estimated cost (all its model calls). Saved on the turn in Extended; never shown in the chat (usage lives in settings). */
+  usage: { tokens: TokenCounts; costUsd: number | null; provider: string; model: string };
 }
 
 export interface ConversationListItem {

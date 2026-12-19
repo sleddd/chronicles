@@ -30,6 +30,8 @@ export const SEALED_SETTING_KEYS: readonly string[] = [
   'nutritionGoals', 'dashboardConfig', 'healthLayout', 'planningOrder', 'plannerOrder', 'symptomChips', 'symptomTriggerReviews', 'taskTypes', 'goalCategories', 'onboarding', 'financeBalance', 'financeIncome', 'wallpaper', 'timeLog', 'habitLog', 'followedShelves', 'aiKitchenPrefs', 'doctorReport', 'wallpaperCopy', 'chatAvatar',
   // The assistant's name, look, voice and mode (shared/src/ai/assistant.ts)
   'aiAssistant',
+  // The assistant's token usage and estimated cost by month (shared/src/ai/usage.ts)
+  'aiUsage',
   'aiConfig', 'imageStorageConfig',
   // What AI may not see, as the browser believes it (the readable `aiPrivacy` is the server's copy)
   'aiPrivacySealed',
