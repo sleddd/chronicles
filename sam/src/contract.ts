@@ -94,6 +94,8 @@ export interface SamHost {
   now(): Date;
   /** The account's user id (uuid), for binding sealed records to the account. */
   accountUserId(): string;
+  /** The person's display name from their Chronicles settings, or null (prompts then say "the person"). */
+  personName(): Promise<string | null>;
   /** The assistant's settings (name, look, voice, mode). Standard unless the person chose Extended. */
   assistant(): Promise<AssistantSettings>;
   /** Checked before every turn and every model call. */

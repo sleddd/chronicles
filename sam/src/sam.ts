@@ -1,16 +1,71 @@
-import type { AiStoreApi, Sam, SamHost } from './contract.js';
+/**
+ * Sam, the assistant: stateless turn-in/turn-out. `createSam(host)` returns the assistant for one
+ * app; every call reads what it needs through the host (the mode included, on every call: nothing
+ * is cached between calls). Plan: docs/SAM_HARNESS_PLAN.md.
+ */
+import type { ConversationDetail, ConversationListItem, Sam, SamHost } from './contract.js';
+import { writeLetter } from './letters.js';
+import { namesFor } from './prompts/systemPrompt.js';
+import { AiStore } from './store/aiStore.js';
+import { createStoreApi } from './store/storeApi.js';
+import { recapConversation } from './summary/recap.js';
+import { runDailySummary } from './summary/daily.js';
+import { runTurn } from './turn/turn.js';
 
-/** Built in phase 2 (the Sam library). Until then, every call says so. */
-export function createSam(_host: SamHost): Sam {
-  const notYet = (): never => { throw new Error('Sam is not built yet'); };
-  const store = new Proxy({}, { get: () => notYet }) as AiStoreApi;
+const isExtended = async (host: SamHost): Promise<boolean> => (await host.assistant()).mode === 'extended';
+
+export function createSam(host: SamHost): Sam {
+  const store = new AiStore(host);
+
+  async function conversations(): Promise<ConversationListItem[]> {
+    if (!(await isExtended(host))) return [];
+    const rows = await store.conversationRows();
+    const items: ConversationListItem[] = [];
+    for (const row of rows) {
+      try {
+        const { value } = await store.openConversation(row);
+        items.push({ id: row.id, title: value.title, recap: value.summary, app: value.app, startedAt: row.startedAt, lastTurnAt: row.lastTurnAt });
+      } catch { /* a conversation that doesn't open isn't listed */ }
+    }
+    return items.sort((first, second) => (second.lastTurnAt ?? second.startedAt).localeCompare(first.lastTurnAt ?? first.startedAt));
+  }
+
+  async function conversation(id: string): Promise<ConversationDetail | null> {
+    if (!(await isExtended(host))) return null;
+    const row = (await store.conversationRows()).find(candidate => candidate.id === id);
+    if (!row) return null;
+    const { value } = await store.openConversation(row);
+    const turns: ConversationDetail['turns'] = [];
+    for (const turnRow of await store.turnRows(id, 0)) {
+      const { turn } = await store.openTurn(turnRow);
+      turns.push({ id: turnRow.id, seq: turnRow.seq, role: turn.role, content: turn.content, createdAt: turnRow.createdAt });
+    }
+    return { id: row.id, title: value.title, recap: value.summary, app: value.app, startedAt: row.startedAt, lastTurnAt: row.lastTurnAt, turns };
+  }
+
+  async function endConversation(conversationId: string): Promise<void> {
+    if (!(await isExtended(host))) return;
+    const row = (await store.conversationRows()).find(candidate => candidate.id === conversationId);
+    if (!row || row.endedAt) return;
+    const opened = await store.openConversation(row);
+    const settings = await host.assistant();
+    const endedAt = host.now().toISOString();
+    try {
+      await recapConversation({ host, info: await host.provider(), store, names: namesFor(settings.name, (await host.personName()) ?? undefined), conversation: opened, endedAt });
+    } catch (error) {
+      // The recap failed (retried once): the conversation still ends, and the failure is reported
+      await store.updateConversation(opened, opened.value, { endedAt });
+      throw error;
+    }
+  }
+
   return {
-    store,
-    writeLetter: notYet,
-    turn: notYet,
-    conversations: notYet,
-    conversation: notYet,
-    dailySummary: notYet,
-    endConversation: notYet,
+    store: createStoreApi(host),
+    writeLetter: request => writeLetter(host, request),
+    turn: input => runTurn(host, input),
+    conversations,
+    conversation,
+    dailySummary: options => runDailySummary(host, options),
+    endConversation,
   };
 }
