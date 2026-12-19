@@ -20,6 +20,7 @@ import { initPublicShelvesTable } from './db/publicShelfQueries.js';
 import dosesRoutes from './routes/doses.js';
 import financeRoutes from './routes/finance.js';
 import assistantHistoryRoutes from './routes/assistantHistory.js';
+import aiStoreRoutes, { AI_BODY_LIMIT_BYTES } from './routes/ai.js';
 import calendarRoutes from './routes/calendar.js';
 import analyticsRoutes from './routes/analytics.js';
 import aiChatRoutes from './routes/aiChat.js';
@@ -124,6 +125,11 @@ app.use('/api', failedAuthLimiter);
 // (and the per-account limit) checks out, so no one signed out can make the
 // server buffer 5 MB bodies. Everything else stays at 1mb.
 app.use('/api/entries', authMiddleware, apiLimiter, writeGate, express.json({ limit: '5mb', inflate: false }), entriesRoutes);
+// The assistant's AI store (Extended only, sealed on the device): a turn can
+// carry ~1.5 MB of ciphertext, so its own parser, read only after the session
+// and the per-account limit check out, like the entries'. ('/api/ai' never
+// matches '/api/ai-chat': Express mounts on whole path segments.)
+app.use('/api/ai', authMiddleware, apiLimiter, writeGate, express.json({ limit: AI_BODY_LIMIT_BYTES, inflate: false }), aiStoreRoutes);
 // The public shelf's PUT carries up to 1,000 items with small JPEG covers:
 // its own 8 MB parser, mounted inside the route after the session check
 app.use('/api/public-shelf', publicShelfRoutes); // public GET by token; the rest use authMiddleware inline

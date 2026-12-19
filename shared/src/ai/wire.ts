@@ -111,4 +111,15 @@ export const AI_VERSION_CONFLICT = 'ai_version_conflict';
 /** The answer when a turn's seq isn't the next one. */
 export const AI_TURN_OUT_OF_ORDER = 'ai_turn_out_of_order';
 
-export interface AiRowsResponse<Row> { rows: Row[] }
+/** The answer when the account's AI store is over its storage cap (HTTP 413). */
+export const AI_STORE_FULL = 'ai_store_full';
+
+/** The user summary is one row per account, always under this id (sealed with it in the associated data). */
+export const AI_USER_SUMMARY_ID = '00000000-0000-0000-0000-000000000000';
+
+/** GET lists: rows oldest first by updatedAt (turns: by seq); `more` = ask again with since = the last row's updatedAt (turns: afterSeq = its seq). Re-ask with about a minute of overlap: rows are keyed by id and version, so receiving one twice is harmless. */
+export interface AiRowsResponse<Row> { rows: Row[]; more: boolean }
+/** PUT, a tombstoning DELETE and POST turn (201) answer the stored row. */
+export interface AiRowResponse<Row> { row: Row }
+/** DELETE /api/ai/conversations/:id */
+export interface AiDeletedResponse { deleted: true }

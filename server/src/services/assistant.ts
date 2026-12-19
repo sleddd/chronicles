@@ -38,6 +38,13 @@
  *   bills out of what its companion reads while it's kept. A change keeps the
  *   version it replaces and a delete the whole record (assistantDeleteFinance),
  *   for the owner to put back; new records and deletes have their day's budgets.
+ * - The assistant's AI store (Extended only, routes/ai.ts): its own sealed
+ *   memories, letters, conversations, turns and user summary. It may turn the
+ *   store on, read and write it and tombstone a memory or letter; never turn
+ *   it off or delete a conversation (the person's choices, made in Chronicles).
+ *   These are the assistant's own records, not the journal's: the version rule
+ *   on each write (routes/ai.ts) is what keeps a stale write out, and nothing
+ *   is kept for the owner to put back.
  * - What it may write it may overwrite: the server can't see inside an
  *   encrypted save, so "add and tick" is the app's own rule for entries, dose
  *   records, bills and the habit log. So the version it replaces is kept first,
@@ -155,6 +162,21 @@ export const ASSISTANT_RULES: Rule[] = [
   { method: 'GET', path: /^\/api\/finance\/(bills|budget|expenses|goals|savings)$/ },
   { method: 'PUT', path: new RegExp(`^/api/finance/(bills|budget|expenses|goals|savings)/${UUID}$`) },
   { method: 'DELETE', path: new RegExp(`^/api/finance/(bills|budget|expenses|goals|savings)/${UUID}$`) },
+
+  // The assistant's AI store (Extended only; routes/ai.ts): its own memories,
+  // letters, conversations, turns and user summary, all sealed on the device.
+  // Turning the store on, reading and writing it, tombstoning a memory or
+  // letter. Never turning it off (DELETE /api/ai/enable) nor deleting a
+  // conversation and its turns: those are the person's choices, made in Chronicles
+  { method: 'GET', path: /^\/api\/ai\/enable$/ },
+  { method: 'POST', path: /^\/api\/ai\/enable$/ },
+  { method: 'GET', path: /^\/api\/ai\/(memories|letters|conversations)$/ },
+  { method: 'PUT', path: new RegExp(`^/api/ai/(memories|letters|conversations)/${UUID}$`) },
+  { method: 'DELETE', path: new RegExp(`^/api/ai/(memories|letters)/${UUID}$`) },
+  { method: 'GET', path: new RegExp(`^/api/ai/conversations/${UUID}/turns$`) },
+  { method: 'POST', path: new RegExp(`^/api/ai/conversations/${UUID}/turns$`) },
+  { method: 'GET', path: /^\/api\/ai\/user-summary$/ },
+  { method: 'PUT', path: /^\/api\/ai\/user-summary$/ },
 
   // In-App AI's status, consent and declined requests, shared with the browser
   // (the pause and block count across both apps). Never withdrawing consent

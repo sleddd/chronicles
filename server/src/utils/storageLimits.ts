@@ -15,6 +15,14 @@ export const ENTRY_STORAGE_LIMIT_BYTES = mb('ENTRY_STORAGE_LIMIT_MB', 200);
 /** Encrypted finance payloads, all tables of one account */
 export const FINANCE_STORAGE_LIMIT_BYTES = mb('FINANCE_STORAGE_LIMIT_MB', 50);
 
+/**
+ * The assistant's AI store (Extended only): sealed memories, conversations,
+ * turns, letters and the user summary, all five tables of one account
+ * together. Turns are the bulk — each can carry what was sent to the provider,
+ * up to ~1.1 MB sealed — so this is well above the journal's cap.
+ */
+export const AI_STORE_LIMIT_BYTES = mb('AI_STORE_LIMIT_MB', 500);
+
 /** One account's public shelf (plaintext items with small JPEG covers) */
 export const PUBLIC_SHELF_STORAGE_LIMIT_BYTES = mb('PUBLIC_SHELF_LIMIT_MB', 6);
 

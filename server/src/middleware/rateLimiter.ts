@@ -205,6 +205,25 @@ export const aiRefusalLimiter = rateLimit({
 });
 
 /**
+ * Turning the assistant's AI store on or off (POST / DELETE /api/ai/enable):
+ * each one creates or drops five tables, so an account can't churn the
+ * database's catalog with it. A person flips Extended a few times at most.
+ * Per account (its browsers and the AI app together), in this instance's memory.
+ */
+export const aiStoreSwitchLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => {
+    const auth = (req as Request).auth;
+    if (auth) return `${auth.accountId}:ai-store-switch`;
+    return ipKeyGenerator(req.ip || 'unknown');
+  },
+  message: { error: 'Too many requests, please try again later' },
+});
+
+/**
  * Ids the Chronicles AI app reserves for new entries and topics. An account
  * holds only so many reservations (the oldest dropped first), so without a cap
  * the app could push out the ones the owner's browser is holding. Browser

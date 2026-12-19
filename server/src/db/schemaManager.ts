@@ -3,6 +3,7 @@ import { prisma } from './prisma.js';
 import { escapeSchema } from './escapeSchema.js';
 import { MAIN_SHARD, shardClient, shardForNewAccount, tenantDb, forgetTenant } from './shards.js';
 import { financeTableStatements, doseRecordStatements, postSyncStatements, postReservationStatements, taxonomyReservationStatements } from './tenantQueries.js';
+import { forgetAiStore } from './aiStoreQueries.js';
 
 // =============================================================================
 // Tenant Schema Manager
@@ -96,6 +97,8 @@ function generateTenantSchemaStatements(schemaName: string): string[] {
     ...taxonomyReservationStatements(s),
     // The AI privacy tables are NOT made here: an account gets them the first
     // time it hides an entry from AI or the AI app signs in (ensureAiPrivacyTables)
+    // Nor is the assistant's AI store: only an account that turns Extended on
+    // gets it (POST /api/ai/enable, ensureAiStoreTables)
 
     // Record initial schema version
     `INSERT INTO ${s}._migrations (version, name) VALUES (1, 'initial_schema')`,
@@ -111,11 +114,13 @@ async function createTenantSchema(schemaName: string, shardId = MAIN_SHARD): Pro
   }
 }
 
-/** Drop a user's schema on its shard (given, else looked up while the account still exists). */
+/** Drop a user's schema on its shard (given, else looked up while the account still exists).
+ *  Everything in it goes, the AI store (if the account had one) included. */
 async function dropTenantSchema(schemaName: string, shardId?: number): Promise<void> {
   const escaped = escapeSchema(schemaName);
   const db = shardId === undefined ? await tenantDb(escaped) : shardClient(shardId);
   await db.$executeRawUnsafe(`DROP SCHEMA IF EXISTS ${escaped} CASCADE`);
+  forgetAiStore(escaped);
   forgetTenant(escaped);
 }
 

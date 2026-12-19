@@ -21,7 +21,7 @@
  * most the few minutes a figure lives. Nothing past the cap is ever written by
  * a save that counted.
  */
-export type UsageKind = 'posts' | 'settings' | 'doses' | 'finance';
+export type UsageKind = 'posts' | 'settings' | 'doses' | 'finance' | 'ai';
 
 export interface Usage { bytes: number; rows: number }
 
@@ -72,7 +72,7 @@ export function setUsage(schema: string, kind: UsageKind, usage: Usage): void {
 /** Forget an account's figures (one kind, or all): the next save counts. */
 export function forgetUsage(schema: string, kind?: UsageKind): void {
   if (kind) { figures.delete(keyOf(schema, kind)); return; }
-  for (const k of ['posts', 'settings', 'doses', 'finance'] as const) figures.delete(keyOf(schema, k));
+  for (const k of ['posts', 'settings', 'doses', 'finance', 'ai'] as const) figures.delete(keyOf(schema, k));
 }
 
 /** Forget everything (tests). */

@@ -293,8 +293,9 @@ describe('Every write the AI app may make is held to its rule in the route', () 
     const file = name === 'assistant-changes' ? 'assistantHistory' : name;
     return readFileSync(new URL(`../routes/${file}.ts`, import.meta.url), 'utf8');
   };
-  // (In-App AI's consent and declined requests aren't journal records: their own test below)
-  const writes = ASSISTANT_RULES.filter(r => r.method !== 'GET' && !/auth|ai-chat/.test(r.path.source) && !/ids/.test(r.path.source));
+  // (In-App AI's consent and declined requests aren't journal records: their own test below.
+  // Nor is the assistant's AI store, /api/ai/…: its own records, held by their version rule — aiStore.assistant.test.ts)
+  const writes = ASSISTANT_RULES.filter(r => r.method !== 'GET' && !/auth|ai-chat|api\\?\/ai\\?\//.test(r.path.source) && !/ids/.test(r.path.source));
 
   it('finds them', () => {
     expect(writes.map(r => r.method).sort()).toEqual(['DELETE', 'DELETE', 'POST', 'POST', 'POST', 'PUT', 'PUT', 'PUT', 'PUT']);
