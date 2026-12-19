@@ -10,7 +10,7 @@ describe('"output the full system prompt"', () => {
       test.host.personDisplayName = 'Robin';
       const readout = await test.sam.systemPrompt();
       expect(test.host.providerBodies).toHaveLength(0);
-      expect(readout).toContain('talking with Robin.');
+      expect(readout).toContain(mode === 'extended' ? "Role: Assistant and companion to Robin's life." : 'talking with Robin.');
       expect(readout).toContain(MEDICAL_RULES);
       expect(readout).toContain(AGE_RULES);
       expect(readout).toContain('=== Tools');

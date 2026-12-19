@@ -98,8 +98,9 @@ describe('The core identity (ported from Smith)', () => {
     const standard = stableSystemPrompt({ names: namesFor('Sam'), mode: 'standard', chroniclesTools: false, summary: null });
     expect(standard.endsWith('Sam has no memory of earlier conversations and no access to the person\'s Chronicles: it knows only what is said in this chat.')).toBe(true);
     const extended = stableSystemPrompt({ names: namesFor('Sam'), mode: 'extended', chroniclesTools: true, summary: null });
-    expect(extended).toContain('## Memory note');
-    expect(extended).toContain('## What you know about the person\n(Nothing summarized yet.)');
+    expect(extended).toContain('<<memory>>{"operations":[…]}<</memory>>');
+    expect(extended).toContain('Below is what you know about the person.');
+    expect(extended).toContain('(Nothing summarized yet.)\n</memory>');
   });
 });
 

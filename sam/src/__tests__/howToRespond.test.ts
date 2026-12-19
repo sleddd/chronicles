@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import { messagesOf, systemTextOf } from '../testing/fakeHost.js';
+import { HOUR, scenario } from './helpers.js';
+
+const lastPart = (text: string) => text.slice(text.lastIndexOf('## Current context'));
+
+describe('Extended: how to respond, in the one prompt', () => {
+  it("is the owner's character card, in their order, with the turn's last word and the voice; one model call per reply", async () => {
+    const test = scenario();
+    test.host.personDisplayName = 'Robin';
+    await test.turn({ message: 'Hello there, I was thinking about the trip again today.' });
+    expect(test.bodies('reply')).toHaveLength(1);
+    const system = systemTextOf(test.bodies('reply')[0]);
+    const order = ['<character_profile>', '<backstory>', '<textual_style>', '<examples>', '<voice_and_audio>', '<conversation_rules>', '<safety_and_guardrails>', '<memory>'];
+    const positions = order.map(tag => system.indexOf(tag));
+    expect(positions.every(position => position >= 0)).toBe(true);
+    expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+    expect(system).toContain('Name: Sam\nRole: Assistant and companion to Robin\'s life.');
+    expect(system).toContain('much like a Smith from the Netflix movie Atlas or Jarvis from Iron Man');
+    expect(system).toContain('pick up on what someone close to them who cared about them would naturally pick up on');
+    expect(system).toMatch(/Today is \w+day \d+ \w+ \d{4}\. Every date here is counted from today/);
+    expect(lastPart(system)).toContain('For this reply: take the initiative.');
+    expect(lastPart(system).trim().split('\n\n').pop()).toBe('Voice for this reply: stay in your textual style. Speak in warm, rhythmic, everyday conversational English—like a sharp, grounded friend talking out loud.');
+  });
+
+  it('a message that says little gets the lead line instead', async () => {
+    const test = scenario();
+    await test.turn({ message: 'hey' });
+    expect(lastPart(systemTextOf(test.bodies('reply')[0]))).toContain("For this reply: the person's message gives little to go on, so Sam leads.");
+  });
+
+  it('a new conversation after one earlier today: not a first hello', async () => {
+    const test = scenario();
+    await test.turn({ message: 'Morning! Off to the market.' });
+    test.host.advance(4 * HOUR);
+    await test.turn({ message: 'Back now.' });
+    const second = systemTextOf(test.bodies('reply')[1]);
+    expect(second).toContain('already talked earlier today, so this carries on from that');
+    expect(messagesOf(test.bodies('reply')[1])).toHaveLength(1);
+  });
+
+  it('Standard gets none of it', async () => {
+    const test = scenario({ mode: 'standard' });
+    await test.turn({ message: 'hey' });
+    const system = systemTextOf(test.bodies('reply')[0]);
+    expect(system).not.toContain('<character_profile>');
+    expect(system).not.toContain('For this reply:');
+  });
+});

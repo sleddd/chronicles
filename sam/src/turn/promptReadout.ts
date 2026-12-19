@@ -10,7 +10,7 @@ import { namesFor, stableSystemPrompt, turnSystemPrompt } from '../prompts/syste
 import { AiStore } from '../store/aiStore.js';
 import { toolsFor } from '../tools/tools.js';
 import { errorMessage } from '../util/text.js';
-import { describeWhen } from '../util/time.js';
+import { conversationTime, describeWhen, localDayKey, longDate } from '../util/time.js';
 import { CONTINUE_WITHIN_MS } from './turn.js';
 
 export interface PromptReadoutOptions {
@@ -40,9 +40,10 @@ export async function systemPromptReadout(host: SamHost, options: PromptReadoutO
     try { summary = (await store.userSummary())?.value ?? null; } catch (error) { notes.push(`The user summary couldn't be read: ${errorMessage(error)}`); }
     let lastConversation: { recap: string; when: string } | null = null;
     let conversationRecap: string | undefined;
+    let talkedToday: 'withRecap' | 'withoutRecap' | undefined;
     try {
       const rows = await store.conversationRows();
-      const timeOf = (row: (typeof rows)[number]) => new Date(row.lastTurnAt ?? row.startedAt).getTime();
+      const timeOf = (row: (typeof rows)[number]) => new Date(conversationTime(row)).getTime();
       const byRecent = [...rows].sort((first, second) => timeOf(second) - timeOf(first));
       const latest = byRecent[0];
       const current = options.conversationId
@@ -52,6 +53,7 @@ export async function systemPromptReadout(host: SamHost, options: PromptReadoutO
         conversationRecap = (await store.openConversation(current)).value.summary;
       } else if (latest) {
         lastConversation = { recap: (await store.openConversation(latest)).value.summary, when: describeWhen(new Date(timeOf(latest)), now) };
+        if (localDayKey(new Date(timeOf(latest))) === localDayKey(now)) talkedToday = lastConversation.recap.trim() ? 'withRecap' : 'withoutRecap';
       }
     } catch (error) {
       notes.push(`Conversations couldn't be read: ${errorMessage(error)}`);
@@ -61,6 +63,8 @@ export async function systemPromptReadout(host: SamHost, options: PromptReadoutO
     turn = turnSystemPrompt({
       names, now, lastConversation, conversationRecap,
       touchesRisk: options.touchesRisk, eatingConcern: options.eatingConcern,
+      // As for a next message that says more than a few words (a short one gets the lead line instead)
+      respond: { today: longDate(now), talkedToday, lastWord: 'keepGoing' },
     });
     tools = toolsFor({ mode: 'extended', chronicles: chroniclesTools });
   }
@@ -75,7 +79,7 @@ export async function systemPromptReadout(host: SamHost, options: PromptReadoutO
     stable,
     '=== Part 2: this turn ===',
     turn,
-    `=== Tools (${tools.length}) ===`,
-    toolLines.join('\n\n'),
+    `=== Tools (${tools.length}), sent with the prompt as tool definitions ===`,
+    `<tools>\n${toolLines.join('\n\n')}\n</tools>`,
   ].join('\n\n');
 }

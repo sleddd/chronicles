@@ -115,7 +115,7 @@ describe('Extended: memory notes', () => {
     expect(stored[1].content).toBe('Tomatoes, nice!');
     expect(stored[1].memoryChanges).toHaveLength(1);
     // The model is told how to write the note
-    expect(systemTextOf(test.host.providerBodies[0])).toContain('## Memory note');
+    expect(systemTextOf(test.host.providerBodies[0])).toContain('<<memory>>{"operations":[…]}<</memory>>');
   });
 
   it('saves only what the person said: a note resting on anything else is not applied', async () => {
@@ -372,7 +372,8 @@ describe('Extended: tools and prompt', () => {
     const system = test.host.providerBodies[0].system as { text: string; cache_control?: unknown }[];
     expect(system).toHaveLength(2);
     expect(system[0].cache_control).toEqual({ type: 'ephemeral' });
-    expect(system[0].text).toContain('## What you know about the person\n\n### Goals\nRun a half marathon in May.');
+    expect(system[0].text).toContain('<memory>');
+    expect(system[0].text).toContain('\n\n### Goals\nRun a half marathon in May.\n</memory>');
     expect(system[1].cache_control).toBeUndefined();
     expect(system[1].text).toContain('Local time\nSaturday, December 19, 2026 at 10:00 AM');
     expect(test.host.providerBodies[0].metadata).toEqual({ user_id: 'anon-1234' });

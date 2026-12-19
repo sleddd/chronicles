@@ -33,7 +33,8 @@ import { RECAP_EVERY_TURNS, recapConversation, standingTurns } from '../summary/
 import { toolsFor, type ToolContext } from '../tools/tools.js';
 import { newId } from '../util/ids.js';
 import { errorMessage, matchScore, neutralizeNoteTags } from '../util/text.js';
-import { describeWhen } from '../util/time.js';
+import { conversationTime, describeWhen, localDayKey, longDate } from '../util/time.js';
+import { givesLittle } from '../prompts/respondTexts.js';
 import { inferWithTools, type InferOutcome } from './infer.js';
 
 /** A conversation continues when its last turn was this recent. */
@@ -56,7 +57,7 @@ function errorEvent(error: unknown): TurnEvent {
   return { type: 'error', message: errorMessage(error), retryable: true };
 }
 
-const timeOf = (row: { lastTurnAt: string | null; startedAt: string }): number => new Date(row.lastTurnAt ?? row.startedAt).getTime();
+const timeOf = (row: { endedAt?: string | null; lastTurnAt: string | null; startedAt: string }): number => new Date(conversationTime(row)).getTime();
 
 function sentText(body: Record<string, unknown>): string {
   const text = JSON.stringify(body);
@@ -275,7 +276,7 @@ async function* extendedTurn(host: SamHost, input: TurnInput, info: ProviderInfo
         }
       }
       if (recap.trim()) {
-        lastConversation = { recap, when: describeWhen(new Date(previousRow.lastTurnAt ?? previousRow.startedAt), now) };
+        lastConversation = { recap, when: describeWhen(new Date(conversationTime(previousRow)), now) };
         loadNotes.push('previous conversation\'s recap');
       }
     } catch (error) {
@@ -288,6 +289,10 @@ async function* extendedTurn(host: SamHost, input: TurnInput, info: ProviderInfo
       loadProblems.push(`previous conversation couldn't be read: ${errorMessage(error)}`);
     }
   }
+  // A new conversation after one earlier today: not a first hello
+  const talkedToday = isNew && previousRow && localDayKey(new Date(conversationTime(previousRow))) === localDayKey(now)
+    ? (lastConversation ? 'withRecap' as const : 'withoutRecap' as const)
+    : undefined;
   yield* usageEvents(loadUsage, 'load');
   yield stepEvent('load', stepStarted, loadProblems.length === 0, [...loadNotes, ...loadProblems].join('; '));
 
@@ -321,6 +326,8 @@ async function* extendedTurn(host: SamHost, input: TurnInput, info: ProviderInfo
       conversationRecap: conversation?.value.summary,
       approvals: approvalLines(input.approvals, earlierProposals),
       touchesRisk: input.touchesRisk, eatingConcern: input.eatingConcern,
+      // How to respond, this turn: the date, earlier today, and who leads (the message, or the last one when writing again)
+      respond: { today: longDate(now), talkedToday, lastWord: givesLittle(lastPersonText(input, standing)) ? 'lead' : 'keepGoing' },
     }),
   };
   if (shieldChangesAny(host, [system.stable, system.turn, input.message, ...standing.map(turn => turn.content)])) system.turn += `\n\n${PII_PLACEHOLDER_NOTE}`;
@@ -340,7 +347,7 @@ async function* extendedTurn(host: SamHost, input: TurnInput, info: ProviderInfo
           try {
             const { value } = await store.openConversation(row);
             const score = query.trim() ? matchScore(query, `${value.title} ${value.summary}`) : 1;
-            if (score > 0) matches.push({ id: row.id, when: describeWhen(new Date(row.lastTurnAt ?? row.startedAt), now), title: value.title, recap: value.summary, score });
+            if (score > 0) matches.push({ id: row.id, when: describeWhen(new Date(conversationTime(row)), now), title: value.title, recap: value.summary, score });
           } catch { /* a conversation that doesn't open isn't offered */ }
         }
         return matches.sort((first, second) => second.score - first.score).slice(0, MAX_CONVERSATION_MATCHES);
@@ -475,4 +482,10 @@ export async function* runTurn(host: SamHost, input: TurnInput): AsyncGenerator<
   } catch (error) {
     yield errorEvent(error);
   }
+}
+
+/** The message this reply answers: the new one, or (writing a reply again) the last one that stands. */
+function lastPersonText(input: TurnInput, standing: { role: 'person' | 'assistant'; content: string }[]): string {
+  if (!input.regenerate) return input.message;
+  return [...standing].reverse().find(turn => turn.role === 'person')?.content ?? '';
 }
