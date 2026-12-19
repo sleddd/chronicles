@@ -344,7 +344,6 @@ export function toolsFor(options: { mode: 'standard' | 'extended'; chronicles: b
   if (options.mode !== 'extended') return tools;
   tools.push(memorySearchTool, findConversationTool);
   if (options.chronicles) tools.push(searchEntriesTool, entriesByTopicOrDateTool, todayTool, goalsTool, healthTool);
-  tools.push(proposeMealTool, proposeWinTool, proposeEntryTool);
   return tools;
 }
 

@@ -332,7 +332,7 @@ async function* extendedTurn(host: SamHost, input: TurnInput, info: ProviderInfo
   const chroniclesTools = host.chronicles !== null;
   const aboutYou = await readAboutThem(host);
   const system = {
-    stable: stableSystemPrompt({
+    stable: stableSystemPrompt({ saveTargets: input.saveTargets, today: now,
       names, mode: 'extended', chatNotes: await host.chatNotes(), chroniclesTools, summary: summary?.value ?? null,
       voice: { voiceStyle: settings.voiceStyle, spoken: input.spoken }, aboutYou: aboutYou.about,
     }),

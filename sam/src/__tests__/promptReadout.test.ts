@@ -15,8 +15,9 @@ describe('"output the full system prompt"', () => {
       expect(readout).toContain(AGE_RULES);
       expect(readout).toContain('=== Tools');
       expect(readout).toContain('express:');
-      if (mode === 'extended') expect(readout).toContain('propose_meal:');
-      else expect(readout).not.toContain('propose_meal:');
+      if (mode === 'extended') expect(readout).toContain('memory_search:');
+      else expect(readout).not.toContain('memory_search:');
+      expect(readout).not.toContain('propose_meal:');
       // The same text a real turn sends
       await test.turn({ message: 'Hi' });
       const sent = systemTextOf(test.bodies('reply')[0]);

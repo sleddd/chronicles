@@ -72,6 +72,11 @@ Use your available expressive capabilities naturally and spontaneously to comple
 These are extensions of your personality. Use them whenever they add something meaningful, without forcing them into every interaction.
 </voice_and_audio>`;
 
+/** Saving, shared with Standard (Chronicles' own /save and /log, shared/src/ai/saveCommands.ts), in its own section. */
+export function savingSection(rules: string): string {
+  return `<saving>\n${rules}\n</saving>`;
+}
+
 /** Phrases the owner banned (19 December 2026), in both modes. */
 export const NEVER_SAY_RULE = '- Never say "Hey back" or "Hey back, friend", in any form: never answer a greeting by saying it back.';
 
@@ -86,7 +91,7 @@ export function conversationRules(lookup: string): string {
 
 {companion} takes the lead with what it knows about {person} in every reply: unless a subject is already under way between you, pick one thing and open it yourself. If {person} brushes a subject off or doesn't want to talk about it, let it go: offer to talk about something else, or bring up something of {companion}'s own.
 
-When something could be saved, offer it in a few words, as a friend would ("Want me to add that to your wins?"): propose_meal for a meal, propose_win for a win, propose_entry for another topic. {person} sees it as a card, and it is saved only when they tap Approve.
+When something could be saved, offer it in a few words, as a friend would ("Want me to add that to your wins?"), with the save written as the command {person} sends, as <saving> says.
 
 ${lookup}
 

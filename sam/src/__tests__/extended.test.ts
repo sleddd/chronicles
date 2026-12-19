@@ -175,42 +175,22 @@ describe('Extended: memory notes', () => {
 });
 
 describe('Extended: proposals and approvals', () => {
-  it('a save is only proposed: an event and a card, nothing written', async () => {
+  it('saving is the person\'s: Extended carries Chronicles\' /save and /log rules with their topics, and has no save tools', async () => {
     const test = scenario();
-    test.replies = [
-      { toolCalls: [{ name: 'propose_win', input: { text: 'Finished the garden bed' } }] },
-      { text: 'That one deserves a spot on your wins. Tap Approve if you want it there.' },
-    ];
-    const events = await test.turn({ message: 'I finished the garden bed!' });
-    const proposals = events.filter(event => event.type === 'proposal');
-    expect(proposals).toHaveLength(1);
-    const turn = doneOf(events);
-    expect(turn.proposals).toEqual([expect.objectContaining({ kind: 'win', topic: 'Wins', preview: 'Finished the garden bed', fields: { text: 'Finished the garden bed' } })]);
-    // Nothing but the AI store was written; the journal is the app's to write, after Approve
-    expect(test.host.server.log.every(entry => entry.path.startsWith('/api/ai/'))).toBe(true);
-    expect(events.some(event => event.type === 'tool' && event.name === 'propose_win' && event.status === 'done')).toBe(true);
-    // The tool's answer tells the model nothing is saved yet
-    expect(JSON.stringify(test.host.providerBodies[1])).toContain('Nothing is saved unless they tap Approve');
+    await test.turn({ message: 'I had lentil soup for lunch', saveTargets: { topicNames: ['Meals', 'Wins'], saveFormats: ['Meals: what | mealType: breakfast/lunch/dinner/snack'] } });
+    const body = test.bodies('reply')[0];
+    const system = systemTextOf(body);
+    expect(system).toContain('<saving>');
+    expect(system).toContain("The user's topics are: Meals, Wins. Only use one of these names after /save.");
+    expect(system).toContain('Meals: what | mealType: breakfast/lunch/dinner/snack');
+    expect(system).toContain('When a message starts with /log');
+    expect(system).toContain('You cannot save anything yourself — only the user can, by sending the /save command.');
+    expect(system).not.toContain('This chat is not saved');
+    expect(system).not.toContain('propose_meal');
+    const names = ((body.tools ?? []) as { name: string }[]).map(tool => tool.name);
+    expect(names.some(name => name.startsWith('propose_'))).toBe(false);
   });
 
-  it('what the person did with the proposals is in the next prompt', async () => {
-    const test = scenario();
-    test.replies = [
-      { toolCalls: [{ name: 'propose_meal', input: { description: 'Lentil soup', meal_type: 'lunch' } }, { name: 'propose_win', input: { text: 'Ran 5k' } }] },
-      { text: 'Two cards for you.' },
-      { text: 'Done.' },
-    ];
-    const turn = doneOf(await test.turn({ message: 'Had lentil soup for lunch after my 5k.' }));
-    const [meal, win] = turn.proposals;
-    await test.turn({ message: 'Thanks', approvals: [{ proposalId: meal.id, approved: true, result: 'saved' }, { proposalId: win.id, approved: false }] });
-    const system = systemTextOf(test.host.providerBodies[2]);
-    expect(system).toContain('What the person did with what Sam proposed last time:');
-    expect(system).toContain('- meal to Meals ("Lentil soup · lunch"): approved and saved');
-    expect(system).toContain('- win to Wins ("Ran 5k"): not approved (nothing was saved)');
-  });
-});
-
-describe('Extended: integrity, hold, shield, refusal', () => {
   it('a broken turn chain is reported as a failed load step', async () => {
     const test = scenario();
     const { conversationId } = doneOf(await test.turn({ message: 'One' }));
@@ -325,12 +305,12 @@ describe('Extended: tools and prompt', () => {
     const withAccess = scenario({ chronicles: true });
     await withAccess.turn({ message: 'Hi' });
     const names = (withAccess.host.providerBodies[0].tools as { name: string }[]).map(tool => tool.name);
-    expect(names).toEqual(['express', 'react', 'memory_search', 'find_conversation', 'search_entries', 'entries_by_topic_or_date', 'today', 'goals', 'health', 'propose_meal', 'propose_win', 'propose_entry']);
+    expect(names).toEqual(['express', 'react', 'memory_search', 'find_conversation', 'search_entries', 'entries_by_topic_or_date', 'today', 'goals', 'health']);
 
     const without = scenario({ chronicles: false });
     await without.turn({ message: 'Hi' });
     const namesWithout = (without.host.providerBodies[0].tools as { name: string }[]).map(tool => tool.name);
-    expect(namesWithout).toEqual(['express', 'react', 'memory_search', 'find_conversation', 'propose_meal', 'propose_win', 'propose_entry']);
+    expect(namesWithout).toEqual(['express', 'react', 'memory_search', 'find_conversation']);
     expect(systemTextOf(without.host.providerBodies[0])).toContain('Sam can\'t read the person\'s Chronicles in this chat');
   });
 

@@ -12,7 +12,7 @@
  */
 import type {
   AiApp, AiConversation, AiLetter, AiMemory, AiMemoryChange, AiTable, AiUserSummary, AssistantSettings, ModelCallUsage, ModelPrice,
-  AboutYouAnswers, LetterWriter, TokenCounts, UserSummarySection,
+  AboutYouAnswers, LetterWriter, SaveTargets, TokenCounts, UserSummarySection,
 } from '@chronicles/shared';
 
 // ---------------------------------------------------------------------------------------------
@@ -174,6 +174,9 @@ export interface TurnInput {
    *  Standard sends it as the whole system prompt, unchanged, with no tools, and keeps Chronicles' house style on the reply
    *  (shared/src/ai/chatStyle.ts: one rewrite without banned phrases, then removal, and the emoji cap). */
   standardSystemPrompt?: string;
+  /** Extended: the topics a save may go to (shared with AI) and their save formats, for the save instructions
+   *  (shared/src/ai/saveCommands.ts). Saving is the person's: the model only suggests `/save` commands. */
+  saveTargets?: SaveTargets;
   /** The reply will be read aloud (the voice is on): Smith's voice-cue instructions go with it. */
   spoken?: boolean;
   /** Emoji reactions the person put on (or took off) the assistant's replies since their last message; they go with this message, as Smith sent them. */
@@ -338,7 +341,7 @@ export interface Sam {
   /** Delete the last exchange of a stored conversation (Extended): withdrawn by a marker turn, its memories undone. */
   deleteLastExchange(conversationId: string): Promise<void>;
   /** "Output the full system prompt": what the next message would send (system prompt in its two parts, and the tools), built as a turn builds it. No model call, nothing saved. */
-  systemPrompt(options?: { conversationId?: string; touchesRisk?: boolean; eatingConcern?: boolean; spoken?: boolean }): Promise<string>;
+  systemPrompt(options?: { conversationId?: string; touchesRisk?: boolean; eatingConcern?: boolean; spoken?: boolean; saveTargets?: SaveTargets }): Promise<string>;
 }
 
 // Re-exported for hosts and apps

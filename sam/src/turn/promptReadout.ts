@@ -14,6 +14,8 @@ import { conversationTime, describeWhen, localDayKey, longDate } from '../util/t
 import { CONTINUE_WITHIN_MS, readAboutThem } from './turn.js';
 
 export interface PromptReadoutOptions {
+  /** Extended: the topics a save may go to and their save formats. */
+  saveTargets?: import('@chronicles/shared').SaveTargets;
   /** The conversation open in the chat (Extended). */
   conversationId?: string;
   touchesRisk?: boolean;
@@ -64,7 +66,7 @@ export async function systemPromptReadout(host: SamHost, options: PromptReadoutO
     const chroniclesTools = host.chronicles !== null;
     const aboutYou = await readAboutThem(host);
     if (aboutYou.problem) notes.push(`Left out: ${aboutYou.problem}.`);
-    stable = stableSystemPrompt({ names, mode: 'extended', chatNotes: await host.chatNotes(), chroniclesTools, summary, voice, aboutYou: aboutYou.about });
+    stable = stableSystemPrompt({ saveTargets: options.saveTargets, today: now, names, mode: 'extended', chatNotes: await host.chatNotes(), chroniclesTools, summary, voice, aboutYou: aboutYou.about });
     turn = turnSystemPrompt({
       names, now, lastConversation, conversationRecap, voiceStyle: settings.voiceStyle,
       touchesRisk: options.touchesRisk, eatingConcern: options.eatingConcern,

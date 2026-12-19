@@ -17,10 +17,10 @@ import {
   LOCAL_TIME_HEADING, MEMORY_NOTE_INSTRUCTIONS, STANDARD_MODE_NOTE, TOOLS_DATA_NOTE, TOOLS_NOTE_CHRONICLES,
   TOOLS_NOTE_STORE, USER_SUMMARY_EMPTY, USER_SUMMARY_HEADING, USER_SUMMARY_SECTION_TITLES, chatNotesBlock,
 } from './pipelineTexts.js';
-import { AGE_RULES, EATING_SAFE_RULES, MEDICAL_RULES, SAFE_CONVERSATION_RULES } from '@chronicles/shared';
+import { AGE_RULES, EATING_SAFE_RULES, MEDICAL_RULES, SAFE_CONVERSATION_RULES, saveCommandRules, type SaveTargets } from '@chronicles/shared';
 import { KEEP_GOING_LINE, LEAD_LINE, SPOKE_TODAY_LINE, TALKED_TODAY_LINE, TODAY_LINE, VOICE_REMINDER } from './respondTexts.js';
 import {
-  BACKSTORY, CHARACTER_PROFILE, conversationRules, EXAMPLES, LOOKUP_WITH_CHRONICLES, LOOKUP_WITHOUT_CHRONICLES, memorySection, NEVER_SAY_RULE,
+  BACKSTORY, CHARACTER_PROFILE, conversationRules, savingSection, EXAMPLES, LOOKUP_WITH_CHRONICLES, LOOKUP_WITHOUT_CHRONICLES, memorySection, NEVER_SAY_RULE,
   safetyAndGuardrails, TEXTUAL_STYLE, VOICE_AND_AUDIO,
 } from './extendedPrompt.js';
 import { chosenVoice, VOICE_CUES, voiceStyleReminder, voiceStyleTags, voiceStyleText } from './voiceStyles.js';
@@ -141,6 +141,10 @@ export interface StablePromptOptions {
   voice?: VoiceOptions;
   /** Extended: what they answered in "What {companion} knows about you" (aboutThemFrom). */
   aboutYou?: AboutThem | null;
+  /** Extended: the topics a save may go to and their save formats (the saving section). */
+  saveTargets?: SaveTargets;
+  /** Extended: today, for the save formats' dates. */
+  today?: Date;
 }
 
 /** The part of the system prompt that stays the same from turn to turn (cached). */
@@ -156,6 +160,7 @@ export function stableSystemPrompt(options: StablePromptOptions): string {
   return [
     CHARACTER_PROFILE, BACKSTORY, ...extendedVoiceSections(options.voice), voiceAndAudio(options.voice?.spoken),
     conversationRules(options.chroniclesTools ? LOOKUP_WITH_CHRONICLES : LOOKUP_WITHOUT_CHRONICLES),
+    savingSection(saveCommandRules(options.saveTargets ?? { topicNames: [], saveFormats: [] }, options.today)),
     ...(notes ? [notes] : []),
     safetyAndGuardrails(MEDICAL_RULES, AGE_RULES),
     memorySection(summarySections(options.summary), aboutYouBlock(options.aboutYou)),
