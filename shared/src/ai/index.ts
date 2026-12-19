@@ -1,0 +1,4 @@
+// The assistant (Sam): its settings, and the AI store's records and wire format.
+export * from './assistant.js';
+export * from './records.js';
+export * from './wire.js';

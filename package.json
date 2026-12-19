@@ -9,6 +9,7 @@
   "license": "SEE LICENSE IN LICENSE",
   "workspaces": [
     "shared",
+    "sam",
     "server",
     "client"
   ],
@@ -19,7 +20,7 @@
     "dev": "concurrently \"npm run dev:server\" \"npm run dev:client\"",
     "dev:server": "npm run dev --workspace=server",
     "dev:client": "npm run dev --workspace=client",
-    "test": "npm run test --workspace=shared && npm run test --workspace=server && npm run test --workspace=client",
+    "test": "npm run test --workspace=shared && npm run test --workspace=sam && npm run test --workspace=server && npm run test --workspace=client",
     "test:watch": "concurrently \"npm run test:watch --workspace=shared\" \"npm run test:watch --workspace=server\" \"npm run test:watch --workspace=client\"",
     "test:coverage": "npm run test:coverage --workspace=shared && npm run test:coverage --workspace=server && npm run test:coverage --workspace=client",
     "migrate:tenants": "npm run -s migrate:tenants --workspace=server --",

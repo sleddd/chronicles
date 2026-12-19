@@ -1,0 +1,212 @@
+/**
+ * Sam's contract: what a host (an app) gives Sam, and what Sam gives back.
+ *
+ * Sam is plain TypeScript with no browser, Node or iOS APIs. Everything platform-specific comes
+ * through the host. Sam never holds a URL, a session token, a provider key or the encryption key:
+ *  - it asks for a *destination* ("chronicles" or "provider"); the host adds the address and the
+ *    credentials, so the only two places Sam can reach are the ones the host maps (the allowlist
+ *    holds by construction);
+ *  - it asks the host to seal and open records; the key stays with the host.
+ * Hosts: the browser (chronicles/client), Node (tests, synthetic accounts only), Swift (later).
+ * Plan: docs/SAM_HARNESS_PLAN.md.
+ */
+import type {
+  AiApp, AiMemory, AiMemoryChange, AiTable, AssistantSettings, UserSummarySection,
+} from '@chronicles/shared';
+
+// ---------------------------------------------------------------------------------------------
+// The host
+// ---------------------------------------------------------------------------------------------
+
+/** Where a request may go. Nothing else can be named. */
+export type Destination = 'chronicles' | 'provider';
+
+export interface HostRequest {
+  destination: Destination;
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  /** For "chronicles": the API path ("/api/ai/memories?since=…"). For "provider": the provider's own path ("/v1/messages"); the host prefixes its endpoint. */
+  path: string;
+  body?: unknown;
+  /** Stream the response (server-sent events). */
+  stream?: boolean;
+  signal?: AbortSignal;
+}
+
+export interface HostResponse {
+  status: number;
+  json(): Promise<unknown>;
+  /** The body line by line, as it arrives (for streams). */
+  lines(): AsyncIterable<string>;
+}
+
+/** The selected provider and models, as the host's AI settings hold them (no key). */
+export interface ProviderInfo {
+  provider: 'anthropic' | 'openai' | 'bedrock';
+  /** The model for replies. */
+  model: string;
+  /** The smaller model for summaries and tidying. */
+  lightModel: string;
+  /** The account's anonymous AI user id (Anthropic metadata.user_id, OpenAI safety_identifier). */
+  aiUserId: string;
+}
+
+/** Names, contacts, places and organisations swapped for placeholders before anything goes to the provider, and back after. */
+export interface PrivacyShield {
+  redact(text: string): string;
+  restore(text: string): string;
+}
+
+/** A record sealed by the host (AES-GCM, master key, with `aad`). */
+export interface Sealed { ciphertext: string; iv: string }
+
+/** Why the AI may not be used right now (no consent, paused after declined requests, blocked), or null. */
+export type AiHold = string | null;
+
+/**
+ * Chronicles' own information, read by the host from what the app has already opened, with
+ * "Don't share with AI" applied. Only given in Extended mode; null in Standard.
+ */
+export interface ChroniclesReader {
+  topics(): Promise<{ id: number; name: string }[]>;
+  /** Entries newest first, text only (no hidden topics). */
+  recentEntries(options: { days: number; limit: number }): Promise<ChroniclesEntry[]>;
+  searchEntries(query: string, options?: { topic?: string; from?: string; to?: string; limit?: number }): Promise<ChroniclesEntry[]>;
+  /** Today: events, tasks due and overdue, priorities, habits, as plain text. */
+  today(): Promise<string>;
+  /** Goals and milestones with where each stands, as plain text. */
+  goals(): Promise<string>;
+  /** Health: conditions, medications, allergies, recent days (sleep, steps, water, mood), as plain text. */
+  health(): Promise<string>;
+}
+
+export interface ChroniclesEntry {
+  id: number;
+  topic: string;
+  /** yyyy-MM-dd */
+  date: string;
+  text: string;
+}
+
+export interface SamHost {
+  /** Which app is calling (recorded on conversations). */
+  app: AiApp;
+  now(): Date;
+  /** The account's user id (uuid), for binding sealed records to the account. */
+  accountUserId(): string;
+  /** The assistant's settings (name, look, voice, mode). Standard unless the person chose Extended. */
+  assistant(): Promise<AssistantSettings>;
+  /** Checked before every turn and every model call. */
+  aiHold(): Promise<AiHold>;
+  provider(): Promise<ProviderInfo>;
+  request(request: HostRequest): Promise<HostResponse>;
+  /** Seal / open a record with the account key and the given associated data (`aiRecordAad`). */
+  seal(plaintext: string, aad: string): Promise<Sealed>;
+  open(sealed: Sealed, aad: string): Promise<string>;
+  /** SHA-256 of a string, base64 (turn hash chain). */
+  sha256(text: string): Promise<string>;
+  shield: PrivacyShield;
+  /** Chronicles reads: Extended mode only (null in Standard; the host also refuses them in Standard). */
+  chronicles: ChroniclesReader | null;
+  /** Reported when a model declines for safety reasons (counted per account, never the content). */
+  reportRefusal(): Promise<void>;
+}
+
+// ---------------------------------------------------------------------------------------------
+// What Sam gives back
+// ---------------------------------------------------------------------------------------------
+
+/** A journal write Sam proposes. Nothing is written until the person taps Approve; the app writes it. */
+export interface WriteProposal {
+  id: string;
+  kind: 'meal' | 'win' | 'entry';
+  /** The Chronicles topic it goes to. */
+  topic: string;
+  /** What will be written, for the Approve card. */
+  preview: string;
+  /** The fields for the app's write (as the topic's form takes them). */
+  fields: Record<string, unknown>;
+}
+
+/** What the person did with a proposal from the last reply, given with the next turn. */
+export interface ApprovalOutcome {
+  proposalId: string;
+  approved: boolean;
+  /** What happened when the app wrote it (on approval). */
+  result?: 'saved' | 'failed';
+}
+
+export type TurnStep = 'conversation' | 'load' | 'build' | 'infer' | 'remember' | 'save' | 'recap';
+
+export type TurnEvent =
+  | { type: 'text'; text: string }
+  | { type: 'tool'; name: string; status: 'started' | 'done' | 'failed'; detail?: string }
+  | { type: 'proposal'; proposal: WriteProposal }
+  /** Each step's outcome and time, for the developer panel. A failed step is always reported, never skipped silently. */
+  | { type: 'step'; step: TurnStep; ok: boolean; ms: number; detail?: string }
+  | { type: 'error'; message: string; retryable: boolean }
+  | { type: 'done'; turn: TurnResult };
+
+export interface TurnInput {
+  message: string;
+  /** The conversation picked in the app; otherwise the last one if recent, else a new one (Extended), or the open chat (Standard). */
+  conversationId?: string;
+  /** Write the last reply again (its memory changes are undone first). */
+  regenerate?: boolean;
+  approvals?: ApprovalOutcome[];
+  /** The app's safety screening found risk in this message (stricter rules; see chatSafety). */
+  touchesRisk?: boolean;
+  /** Standard mode: the open chat so far (nothing is stored in Standard). */
+  openChat?: { role: 'person' | 'assistant'; content: string }[];
+  signal?: AbortSignal;
+}
+
+export interface TurnResult {
+  /** Extended: the stored conversation. Standard: undefined (nothing stored). */
+  conversationId?: string;
+  personTurnId?: string;
+  assistantTurnId?: string;
+  text: string;
+  model: string;
+  /** Exactly what was sent (shield applied), for the developer panel. */
+  sent: string;
+  memoryChanges: AiMemoryChange[];
+  proposals: WriteProposal[];
+}
+
+export interface ConversationListItem {
+  id: string;
+  title: string;
+  recap: string;
+  app: AiApp;
+  startedAt: string;
+  lastTurnAt: string | null;
+}
+
+export interface ConversationDetail extends ConversationListItem {
+  turns: { id: string; seq: number; role: 'person' | 'assistant'; content: string; createdAt: string }[];
+}
+
+export interface DailySummaryResult {
+  ok: boolean;
+  /** Why it failed (the last good summary stays). */
+  problem?: string;
+  compiledAt?: string;
+  sections?: Partial<Record<UserSummarySection, string>>;
+  /** What the tidying changed, in words, for the view. */
+  tidied: string[];
+}
+
+/** The assistant: one instance per host. Holds no session; every call reads what it needs. */
+export interface Sam {
+  turn(input: TurnInput): AsyncIterable<TurnEvent>;
+  /** Extended only (empty in Standard). */
+  conversations(): Promise<ConversationListItem[]>;
+  conversation(id: string): Promise<ConversationDetail | null>;
+  /** Tidy memories and write the user summary. Runs when due (once a day) unless `force`. Extended only. */
+  dailySummary(options?: { force?: boolean }): Promise<DailySummaryResult>;
+  /** Ends a conversation: its final recap. */
+  endConversation(conversationId: string): Promise<void>;
+}
+
+// Re-exported for hosts and apps
+export type { AiMemory, AiMemoryChange, AiTable, AssistantSettings };

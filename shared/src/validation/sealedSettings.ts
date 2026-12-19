@@ -28,6 +28,8 @@ export const PRIVATE_SETTING_KEYS = [
 export const SEALED_SETTING_KEYS: readonly string[] = [
   ...PRIVATE_SETTING_KEYS,
   'nutritionGoals', 'dashboardConfig', 'healthLayout', 'planningOrder', 'plannerOrder', 'symptomChips', 'symptomTriggerReviews', 'taskTypes', 'goalCategories', 'onboarding', 'financeBalance', 'financeIncome', 'wallpaper', 'timeLog', 'habitLog', 'followedShelves', 'aiKitchenPrefs', 'doctorReport', 'wallpaperCopy', 'chatAvatar',
+  // The assistant's name, look, voice and mode (shared/src/ai/assistant.ts)
+  'aiAssistant',
   'aiConfig', 'imageStorageConfig',
   // What AI may not see, as the browser believes it (the readable `aiPrivacy` is the server's copy)
   'aiPrivacySealed',
