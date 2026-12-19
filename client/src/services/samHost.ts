@@ -77,9 +77,14 @@ const PROVIDER_PATHS: Record<AiConfig['provider'], RegExp> = {
 };
 
 /** The smaller model for summaries and tidying, per provider (Bedrock: the chosen model — what an account may call varies). */
+/** The smaller model each provider runs the light jobs on (Smith's LightModels). */
+export const LIGHT_MODELS = { anthropic: 'claude-haiku-5-5', openai: 'gpt-6-luna' } as const;
+
 export function lightModelFor(cfg: Pick<AiConfig, 'provider' | 'model'>): string {
-  if (cfg.provider === 'anthropic') return AI_MODEL_PRESETS.anthropic.find(m => /haiku/.test(m.id))?.id ?? cfg.model;
-  if (cfg.provider === 'openai') return AI_MODEL_PRESETS.openai.find(m => /mini/.test(m.id))?.id ?? cfg.model;
+  // The light jobs (recaps, the daily summary, tidying) on each provider's smaller current model, as Smith ran them
+  if (cfg.provider === 'anthropic') return LIGHT_MODELS.anthropic;
+  // OpenAI: always Luna, whatever model is chosen for replies (the others cost far more)
+  if (cfg.provider === 'openai') return LIGHT_MODELS.openai;
   return cfg.model;
 }
 

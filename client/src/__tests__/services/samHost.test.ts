@@ -174,9 +174,9 @@ describe('keys and the rest', () => {
   it('the provider info carries no key, and a light model per provider', async () => {
     const { host } = await hostWith();
     const info = await host.provider();
-    expect(info).toEqual({ provider: 'anthropic', model: 'claude-sonnet-5-5', lightModel: 'claude-haiku-4-5', aiUserId: USER_ID });
+    expect(info).toEqual({ provider: 'anthropic', model: 'claude-sonnet-5-5', lightModel: 'claude-haiku-5-5', aiUserId: USER_ID });
     expect(JSON.stringify(info)).not.toContain('sk-ant');
-    expect(lightModelFor({ provider: 'openai', model: 'gpt-5' })).toBe('gpt-5-mini');
+    expect(lightModelFor({ provider: 'openai', model: 'gpt-5' })).toBe('gpt-6-luna');
     expect(lightModelFor({ provider: 'bedrock', model: 'amazon.nova-pro-v1:0' })).toBe('amazon.nova-pro-v1:0');
   });
 

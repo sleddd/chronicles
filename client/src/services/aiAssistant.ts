@@ -73,7 +73,8 @@ export interface AiConfig {
 export const DEFAULT_AI_CONFIG: AiConfig = {
   enabled: false,
   provider: 'anthropic',
-  model: 'claude-opus-5-5',
+  // Sonnet is the default for Anthropic (the owner, 2026-12-19)
+  model: 'claude-sonnet-5-5',
   apiKey: '',
   bedrockRegion: 'us-east-1',
   bedrockAuth: 'iam',
@@ -94,14 +95,16 @@ export const DEFAULT_AI_CONFIG: AiConfig = {
 /** Suggested models per provider — the Settings form also accepts any model ID. */
 export const AI_MODEL_PRESETS: Record<AiProvider, { id: string; label: string }[]> = {
   anthropic: [
-    { id: 'claude-opus-5-5', label: 'Claude Opus 5.5' },
     { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' },
+    { id: 'claude-opus-5-5', label: 'Claude Opus 5.5' },
+    { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' },
     { id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5' },
   ],
   // Bedrock's picker loads the account's own model list (see listBedrockTextModels);
   // this is only the starter list before that loads
   bedrock: fallbackBedrockModels('us-east-1'),
   openai: [
+    { id: 'gpt-6-luna', label: 'GPT-6 Luna' },
     { id: 'gpt-5-mini', label: 'GPT-5 mini' },
     { id: 'gpt-5', label: 'GPT-5' },
     { id: 'gpt-4.1-mini', label: 'GPT-4.1 mini' },
