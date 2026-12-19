@@ -15,7 +15,7 @@ import {
 import {
   APPROVALS_HEADING, CONTEXT_HEADING, CONVERSATION_RECAP_HEADING, EXTENDED_NO_CHRONICLES_NOTE, LAST_CONVERSATION_LINE,
   LOCAL_TIME_HEADING, MEMORY_NOTE_INSTRUCTIONS, PROPOSALS_NOTE, STANDARD_MODE_NOTE, TOOLS_DATA_NOTE, TOOLS_NOTE_CHRONICLES,
-  TOOLS_NOTE_STORE, USER_SUMMARY_EMPTY, USER_SUMMARY_HEADING, USER_SUMMARY_SECTION_TITLES,
+  TOOLS_NOTE_STORE, USER_SUMMARY_EMPTY, USER_SUMMARY_HEADING, USER_SUMMARY_SECTION_TITLES, chatNotesBlock,
 } from './pipelineTexts.js';
 import { AGE_RULES, EATING_SAFE_RULES, MEDICAL_RULES, SAFE_CONVERSATION_RULES } from '@chronicles/shared';
 import { fillNames } from '../util/text.js';
@@ -61,6 +61,8 @@ export interface StablePromptOptions {
   /** Extended: whether the Chronicles read tools are there. */
   chroniclesTools: boolean;
   summary: AiUserSummary | null;
+  /** "Notes for the AI" (both modes), after the core identity and before the medical and age rules, as the chat placed them. */
+  chatNotes?: string;
 }
 
 /** The part of the system prompt that stays the same from turn to turn (cached). */
@@ -68,7 +70,8 @@ export function stableSystemPrompt(options: StablePromptOptions): string {
   const { names } = options;
   const fill = (text: string) => fillNames(text, names.companion, names.person);
   // Chronicles' medical and age rules, in every chat as they always were (shared/src/ai/safety.ts)
-  const parts = [coreIdentity(names), MEDICAL_RULES, AGE_RULES];
+  const notes = chatNotesBlock(options.chatNotes ?? '');
+  const parts = [coreIdentity(names), ...(notes ? [notes] : []), MEDICAL_RULES, AGE_RULES];
   if (options.mode === 'standard') {
     parts.push(fill(STANDARD_MODE_NOTE));
     return parts.join('\n\n');

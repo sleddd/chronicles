@@ -26,3 +26,19 @@ describe("Chronicles' safety rules, sent as the chat always sent them", () => {
     });
   }
 });
+
+describe('"Notes for the AI"', () => {
+  it('go with every prompt, in both modes, worded as the chat sent them; none when empty', async () => {
+    for (const mode of ['standard', 'extended'] as const) {
+      const test = scenario({ mode });
+      test.host.notesForAi = 'I like short answers.';
+      await test.turn({ message: 'Hi' });
+      const system = systemTextOf(test.bodies('reply')[0]);
+      expect(system).toContain('The user wrote these notes for you (about themselves and how they like to be spoken to).');
+      expect(system).toContain('<user_notes>\nI like short answers.\n</user_notes>');
+      const empty = scenario({ mode });
+      await empty.turn({ message: 'Hi' });
+      expect(systemTextOf(empty.bodies('reply')[0])).not.toContain('<user_notes>');
+    }
+  });
+});

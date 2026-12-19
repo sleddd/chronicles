@@ -94,6 +94,8 @@ export interface SamHost {
   now(): Date;
   /** The account's user id (uuid), for binding sealed records to the account. */
   accountUserId(): string;
+  /** "Notes for the AI": what the person wrote for the assistant about themselves and how they like to be spoken to ("" when none). */
+  chatNotes(): Promise<string>;
   /** The person's display name from their Chronicles settings, or null (prompts then say "the person"). */
   personName(): Promise<string | null>;
   /** The assistant's settings (name, look, voice, mode). Standard unless the person chose Extended. */

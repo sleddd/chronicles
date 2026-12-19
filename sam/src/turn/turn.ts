@@ -145,7 +145,7 @@ async function* standardTurn(host: SamHost, input: TurnInput, info: ProviderInfo
   const messages = alternating(chat.map(entry => textMessage(entry.role === 'person' ? 'user' : 'assistant', entry.content)));
   const now = host.now();
   const system = {
-    stable: stableSystemPrompt({ names, mode: 'standard', chroniclesTools: false, summary: null }),
+    stable: stableSystemPrompt({ names, mode: 'standard', chatNotes: await host.chatNotes(), chroniclesTools: false, summary: null }),
     turn: turnSystemPrompt({ names, now, touchesRisk: input.touchesRisk, eatingConcern: input.eatingConcern }),
   };
   if (shieldChangesAny(host, [system.stable, system.turn, ...chat.map(entry => entry.content)])) system.turn += `\n\n${PII_PLACEHOLDER_NOTE}`;
@@ -300,7 +300,7 @@ async function* extendedTurn(host: SamHost, input: TurnInput, info: ProviderInfo
   const earlierProposals = [...opened].reverse().find(turn => turn.turn.proposals?.length)?.turn.proposals ?? [];
   const chroniclesTools = host.chronicles !== null;
   const system = {
-    stable: stableSystemPrompt({ names, mode: 'extended', chroniclesTools, summary: summary?.value ?? null }),
+    stable: stableSystemPrompt({ names, mode: 'extended', chatNotes: await host.chatNotes(), chroniclesTools, summary: summary?.value ?? null }),
     turn: turnSystemPrompt({
       names, now,
       lastConversation,

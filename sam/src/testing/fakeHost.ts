@@ -455,6 +455,9 @@ export class FakeHost implements SamHost {
   /** The person's display name (null: prompts say "the person"). */
   personDisplayName: string | null = null;
   async personName(): Promise<string | null> { return this.personDisplayName; }
+  /** "Notes for the AI". */
+  notesForAi = '';
+  async chatNotes(): Promise<string> { return this.notesForAi; }
   async assistant(): Promise<AssistantSettings> { return { ...this.settings }; }
   async aiHold(): Promise<string | null> { return this.hold; }
   async provider(): Promise<ProviderInfo> { return { ...this.info }; }

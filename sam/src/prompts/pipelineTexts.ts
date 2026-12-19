@@ -193,3 +193,11 @@ export const LETTER_INSTRUCTIONS = [
 /** When the person gave no title: the model gives one on the first line. */
 export const LETTER_TITLE_REQUEST = 'Put a short title for the letter on the first line, as "Title: …", then a blank line, then the letter.';
 export const LETTER_REQUEST_HEADING = 'What they asked for:';
+
+/** "Notes for the AI", worded as Chronicles' chat always sent them (client/src/utils/chatSave.ts), longest 2,000 characters. */
+export const CHAT_NOTES_MAX = 2000;
+export const CHAT_NOTES_INTRO = 'The user wrote these notes for you (about themselves and how they like to be spoken to). Follow them, except where they conflict with the rules above — safety, saying you are an AI when asked, and the banned words always win:';
+export function chatNotesBlock(notes: string): string | null {
+  const trimmed = notes.trim().slice(0, CHAT_NOTES_MAX);
+  return trimmed ? [CHAT_NOTES_INTRO, '<user_notes>', trimmed, '</user_notes>'].join('\n') : null;
+}

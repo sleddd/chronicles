@@ -31,7 +31,7 @@ export async function systemPromptReadout(host: SamHost, options: PromptReadoutO
   let turn: string;
   let tools;
   if (settings.mode !== 'extended') {
-    stable = stableSystemPrompt({ names, mode: 'standard', chroniclesTools: false, summary: null });
+    stable = stableSystemPrompt({ names, mode: 'standard', chatNotes: await host.chatNotes(), chroniclesTools: false, summary: null });
     turn = turnSystemPrompt({ names, now, touchesRisk: options.touchesRisk, eatingConcern: options.eatingConcern });
     tools = toolsFor({ mode: 'standard', chronicles: false });
   } else {
@@ -57,7 +57,7 @@ export async function systemPromptReadout(host: SamHost, options: PromptReadoutO
       notes.push(`Conversations couldn't be read: ${errorMessage(error)}`);
     }
     const chroniclesTools = host.chronicles !== null;
-    stable = stableSystemPrompt({ names, mode: 'extended', chroniclesTools, summary });
+    stable = stableSystemPrompt({ names, mode: 'extended', chatNotes: await host.chatNotes(), chroniclesTools, summary });
     turn = turnSystemPrompt({
       names, now, lastConversation, conversationRecap,
       touchesRisk: options.touchesRisk, eatingConcern: options.eatingConcern,
