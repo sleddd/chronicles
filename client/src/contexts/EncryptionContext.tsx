@@ -18,6 +18,7 @@ import { clearAiStatus } from '../services/aiAccess.js';
 import { clearRecordCipher, installRecordCipher } from '../services/recordCipher.js';
 import { clearFinanceCache } from '../stores/financeStore.js';
 import { stopAllFocusSounds } from '../services/focusSounds.js';
+import { clearSpeech } from '../services/speech.js';
 import { useEntriesStore } from '../stores/entriesStore.js';
 import { olderEntriesAllowed, reserveEntryId, clearReservedEntryIds } from '../services/entryReseal.js';
 import { clearSealMarkers, clearIssuedTopicIds } from '../services/api.js';
@@ -169,6 +170,8 @@ function dropDecryptedState(): void {
   clearFinanceCache();
   // Focus sounds stop with the session
   stopAllFocusSounds();
+  // …and the assistant's voice, mid-sentence or not (its ElevenLabs key goes with it)
+  clearSpeech();
   // And the app-wide copies of the sealed settings (habit log, time log,
   // dashboard layout, chips…) held by useEncryptedSetting
   clearEncryptedSettings();

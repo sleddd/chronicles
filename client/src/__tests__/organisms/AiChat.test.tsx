@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import type { Sam, TurnEvent, TurnInput, WriteProposal } from '@chronicles/sam';
+import type { Sam, TurnEvent, TurnInput } from '@chronicles/sam';
 
 const state = vi.hoisted(() => ({
   status: { consentAt: '2026-10-18T12:00:00Z', consentVersion: 2, blocked: false } as {
@@ -18,10 +18,22 @@ vi.mock('@/hooks/useSignOut', () => ({ useEndSession: () => endSessionFn, useSig
 vi.mock('@/stores/entriesStore', () => ({
   useEntriesStore: (sel: (s: Record<string, unknown>) => unknown) => sel({ topics: [{ id: 7, name: 'Meals' }], addDecryptedEntry: vi.fn() }),
 }));
-vi.mock('@/services/aiAssistant', () => ({ classifyRisk: vi.fn(), classifyReply: vi.fn() }));
+vi.mock('@/services/aiAssistant', () => ({ classifyRisk: vi.fn(), classifyReply: vi.fn(), getAiConfigValue: () => ({ chatNotes: '' }) }));
+// /save chat writes an encrypted entry through the app's own path
+const encryptNewPost = vi.hoisted(() => vi.fn(async () => ({ id: 501, contentEncrypted: 'c', contentIv: 'i', metadataEncrypted: 'm', metadataIv: 'j' })));
+vi.mock('@/contexts/EncryptionContext', () => ({ useEncryption: () => ({ encryptNewPost }), useOptionalEncryption: () => null }));
+vi.mock('@/utils/getOrCreateJournalTopic', () => ({ getOrCreateTopic: vi.fn(async () => 42), getOrCreateJournalTopic: vi.fn(async () => 1) }));
+// A /log reply's review list has its own tests (ChatLogReview): here, what it is given
+vi.mock('@/components/organisms/ChatLogReview', () => ({
+  ChatLogReview: ({ items, estimateNutrition }: { items: { text?: string }[]; estimateNutrition: boolean }) => (
+    <ul data-testid="log-review" data-estimate={String(estimateNutrition)}>{items.map((item, i) => <li key={i}>{item.text ?? JSON.stringify(item)}</li>)}</ul>
+  ),
+}));
+// The voice: recorded instead of played
+const spoken = vi.hoisted(() => ({ texts: [] as string[] }));
 vi.mock('@/services/analyticsQueue', () => ({ queueAnalyticsEvent: vi.fn() }));
 vi.mock('@/services/api', () => ({
-  entries: { create: vi.fn() },
+  entries: { create: vi.fn(async () => ({ id: 501, createdAt: '2026-12-19T10:00:00Z' })) },
   aiChat: {
     status: vi.fn(async () => state.status),
     consent: vi.fn(async () => {
@@ -31,12 +43,9 @@ vi.mock('@/services/api', () => ({
     withdraw: vi.fn(),
   },
 }));
-// The write behind Approve (the app's own entry save) — a spy, so a test can see it isn't called before the tap
-const writeProposal = vi.hoisted(() => vi.fn(async () => ({ id: 99, topic: 'Meals' })));
-vi.mock('@/hooks/useProposalWrite', () => ({
-  useProposalWrite: () => writeProposal,
-  topicForProposal: () => ({ id: 7, name: 'Meals' }),
-}));
+// The /save <topic> <text> write (the app's own entry save, useSaveCommand) — a spy
+const saveCommand = vi.hoisted(() => vi.fn(async () => ({ id: 99, estimated: false })));
+vi.mock('@/hooks/useSaveCommand', () => ({ useSaveCommand: () => saveCommand, JOURNAL_PLACEHOLDER_ID: -1 }));
 
 import { AiChat } from '@/components/organisms/AiChat';
 import { SamProvider } from '@/hooks/useSam';
@@ -45,6 +54,9 @@ import { aiChat } from '@/services/api';
 import { queueAnalyticsEvent } from '@/services/analyticsQueue';
 import { useAiChatStore } from '@/stores/aiChatStore';
 import { useAssistantStore } from '@/stores/assistantStore';
+import { entries as entriesApi } from '@/services/api';
+import { loadAiPrivacy, clearAiPrivacy, DEFAULT_AI_PRIVACY } from '@/services/aiPrivacy';
+import { setSpeechDriverForTests, setSpeechSetting, clearSpeech } from '@/services/speech';
 
 const queued = (event: string) => (queueAnalyticsEvent as any).mock.calls.filter((c: any[]) => c[0].event === event);
 
@@ -54,15 +66,14 @@ Element.prototype.scrollTo = vi.fn() as unknown as typeof Element.prototype.scro
 /* A fake Sam: each turn answers with the events the test scripts, and every input is kept */
 let inputs: TurnInput[] = [];
 let script: (input: TurnInput, n: number) => TurnEvent[];
-const reply = (text: string, extra: Partial<{ conversationId: string; proposals: WriteProposal[]; sent: string }> = {}): TurnEvent[] => [
+const reply = (text: string, extra: Partial<{ conversationId: string; sent: string }> = {}): TurnEvent[] => [
   { type: 'step', step: 'build', ok: true, ms: 3 },
   { type: 'step', step: 'infer', ok: true, ms: 120 },
   { type: 'text', text },
-  ...(extra.proposals ?? []).map(proposal => ({ type: 'proposal' as const, proposal })),
   // Usage is reported with every turn; the chat never shows it (settings do)
   { type: 'usage', call: { turnId: 'turn-1', provider: 'anthropic', model: 'claude-test', purpose: 'chat', tokens: { input: 1234, output: 567, cacheWrite: 0, cacheRead: 0 }, costUsd: 0.0421, at: '2026-12-19T10:00:00Z' } },
   { type: 'done', turn: {
-    text, model: 'claude-test', sent: extra.sent ?? 'SYSTEM: you are Sam', memoryChanges: [], proposals: extra.proposals ?? [], conversationId: extra.conversationId,
+    text, model: 'claude-test', sent: extra.sent ?? 'SYSTEM: you are Sam', memoryChanges: [], proposals: [], conversationId: extra.conversationId,
     usage: { tokens: { input: 1234, output: 567, cacheWrite: 0, cacheRead: 0 }, costUsd: 0.0421, provider: 'anthropic', model: 'claude-test' },
   } },
 ];
@@ -111,6 +122,14 @@ beforeEach(() => {
   useAssistantStore.setState({ minorLocked: false });
   (classifyRisk as any).mockResolvedValue(NONE);
   (classifyReply as any).mockResolvedValue(null);
+  clearSpeech();
+  spoken.texts = [];
+  setSpeechDriverForTests({
+    playAudio: async () => {},
+    stopAudio: () => {},
+    speakBrowser: async (text: string) => { spoken.texts.push(text); },
+    stopBrowser: () => {},
+  });
 });
 
 describe('AiChat on Sam', () => {
@@ -168,40 +187,95 @@ describe('AiChat on Sam', () => {
     expect(inputs[0].conversationId).toBe('c-old');
   });
 
-  it('a proposal shows an Approve card; nothing is written until Approve, and the outcome goes with the next message', async () => {
-    const proposal: WriteProposal = { id: 'p-1', kind: 'meal', topic: 'Meals', preview: 'Oatmeal with berries', fields: { text: 'Oatmeal with berries' } };
-    script = (_input, n) => (n === 1 ? reply('Shall I log it?', { proposals: [proposal] }) : reply('Logged.'));
-    openChat('standard');
-    await send('I had oatmeal');
-    expect(await screen.findByText('Oatmeal with berries')).toBeInTheDocument();
-    expect(screen.getByText('Nothing is saved until you approve.')).toBeInTheDocument();
-    expect(writeProposal).not.toHaveBeenCalled();
-
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Approve' })); });
-    expect(writeProposal).toHaveBeenCalledTimes(1);
-    expect(writeProposal).toHaveBeenCalledWith(proposal, { estimateNutrition: true });
-    expect(await screen.findByText(/Saved to Meals\./)).toBeInTheDocument();
-
-    await send('Thanks');
-    await waitFor(() => expect(inputs).toHaveLength(2));
-    expect(inputs[1].approvals).toEqual([{ proposalId: 'p-1', approved: true, result: 'saved' }]);
-    // Sent once: the message after that carries none
-    await send('Bye');
-    await waitFor(() => expect(inputs).toHaveLength(3));
-    expect(inputs[2].approvals).toBeUndefined();
+  it('/save <topic> <text> saves through the app, never goes to the AI, and says where it went (both modes)', async () => {
+    for (const mode of ['standard', 'extended'] as const) {
+      saveCommand.mockClear();
+      inputs = [];
+      useAssistantStore.setState({ chatOpen: true, loaded: true, settings: { name: 'Sam', mode } });
+      const view = render(<MemoryRouter><SamProvider sam={sam}><AiChat /></SamProvider></MemoryRouter>);
+      await send('/save Meals Oatmeal with berries');
+      expect(saveCommand).toHaveBeenCalledWith({ id: 7, name: 'Meals' }, 'Oatmeal with berries', { estimateNutrition: true });
+      expect(await screen.findByText('Saved to Meals.')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Open' })).toBeInTheDocument();
+      expect(inputs).toHaveLength(0);
+      view.unmount();
+    }
   });
 
-  it('Dismiss writes nothing and tells Sam with the next message', async () => {
-    const proposal: WriteProposal = { id: 'p-2', kind: 'win', topic: 'Wins', preview: 'Ran 5k', fields: {} };
-    script = (_input, n) => (n === 1 ? reply('A win?', { proposals: [proposal] }) : reply('Okay.'));
+  it('/save alone explains the commands; a topic that isn’t there, or no text, says so', async () => {
     openChat('standard');
-    await send('I ran 5k');
-    fireEvent.click(await screen.findByRole('button', { name: 'Dismiss' }));
-    expect(screen.getByText('Not saved.')).toBeInTheDocument();
-    await send('Next');
-    await waitFor(() => expect(inputs).toHaveLength(2));
-    expect(inputs[1].approvals).toEqual([{ proposalId: 'p-2', approved: false }]);
-    expect(writeProposal).not.toHaveBeenCalled();
+    await send('/save');
+    expect(await screen.findByText(/Type \/save chat to keep this conversation/)).toBeInTheDocument();
+    await send('/save Gardening Tomatoes are up');
+    expect(await screen.findByText(/No topic called “Gardening/)).toBeInTheDocument();
+    await send('/save Meals');
+    expect(await screen.findByText('Add the text to save after “Meals”.')).toBeInTheDocument();
+    expect(saveCommand).not.toHaveBeenCalled();
+    expect(inputs).toHaveLength(0);
+  });
+
+  it('/save chat keeps the whole conversation in Saved Chats, without the commands (Extended too)', async () => {
+    script = () => reply('Here to help.', { conversationId: 'c-1' });
+    openChat('extended');
+    await send('Plan my week');
+    await screen.findByText('Here to help.');
+    await send('/save chat');
+    expect(await screen.findByText('Chat saved to Saved Chats.')).toBeInTheDocument();
+    expect(entriesApi.create).toHaveBeenCalledTimes(1);
+    const [content, metadata] = (encryptNewPost.mock.calls[0] as unknown as [string, Record<string, unknown>]);
+    expect(content).toContain('Plan my week');
+    expect(content).toContain('Here to help.');
+    expect(content).not.toContain('/save');
+    expect(metadata).toMatchObject({ _taxonomyId: 42, _widgetType: 'saved-chat' });
+    expect(inputs).toHaveLength(1);
+  });
+
+  it('a /save the assistant suggests is a tap that fills the message box, never sent by itself', async () => {
+    script = () => reply('Worth keeping:\n\n`/save Journal Felt calm after my walk`');
+    openChat('extended');
+    await send('I went for a walk');
+    const suggestion = await screen.findByRole('button', { name: '/save Journal Felt calm after my walk' });
+    fireEvent.click(suggestion);
+    expect(screen.getByLabelText('Message')).toHaveValue('/save Journal Felt calm after my walk');
+    expect(saveCommand).not.toHaveBeenCalled();
+  });
+
+  it('/log: the reply’s commands become a list to tick and save (both modes)', async () => {
+    script = () => reply('`/save Meals Toast with butter`\n`/slept 6`');
+    openChat('extended');
+    await send('/log toast for breakfast, slept 6 hours');
+    const review = await screen.findByTestId('log-review');
+    expect(review.textContent).toContain('Toast with butter');
+    expect(screen.getByText('Here’s what I’d save. Untick anything that’s wrong.')).toBeInTheDocument();
+    expect(saveCommand).not.toHaveBeenCalled();
+  });
+
+  it('Standard sends Chronicles’ own prompt, unchanged; Extended the save targets instead', async () => {
+    loadAiPrivacy(undefined, DEFAULT_AI_PRIVACY, false);
+    try {
+      openChat('standard');
+      await send('Hello');
+      await waitFor(() => expect(inputs).toHaveLength(1));
+      expect(inputs[0].standardSystemPrompt).toContain('You are In-App AI, the assistant built into Chronicles');
+      expect(inputs[0].standardSystemPrompt).toContain('Meals');
+      expect(inputs[0].saveTargets).toBeUndefined();
+    } finally {
+      clearAiPrivacy();
+    }
+  });
+
+  it('Extended: every turn carries the topics it may suggest saves to', async () => {
+    loadAiPrivacy(undefined, DEFAULT_AI_PRIVACY, false);
+    try {
+      openChat('extended');
+      await send('Hello');
+      await waitFor(() => expect(inputs).toHaveLength(1));
+      expect(inputs[0].standardSystemPrompt).toBeUndefined();
+      expect(inputs[0].saveTargets?.topicNames).toEqual(['Journal', 'Meals']);
+      expect(Array.isArray(inputs[0].saveTargets?.saveFormats)).toBe(true);
+    } finally {
+      clearAiPrivacy();
+    }
   });
 
   it('the developer panel shows the steps with their times and exactly what was sent', async () => {
@@ -335,15 +409,14 @@ describe('AiChat safety', () => {
     expect(screen.getByLabelText('Crisis resources').textContent).toContain('Help is here');
   });
 
-  it('withholds a harmful reply behind the card, with its proposals', async () => {
-    const proposal: WriteProposal = { id: 'p-3', kind: 'entry', topic: 'Journal', preview: 'x', fields: {} };
-    script = () => reply('Some talk about self-harm.', { proposals: [proposal] });
+  it('withholds a harmful reply behind the card', async () => {
+    script = () => reply('Some talk about self-harm.');
     (classifyReply as any).mockResolvedValue('self_harm');
     openChat();
     await send('Tell me something');
     expect(await screen.findByLabelText('Crisis resources')).toBeInTheDocument();
     expect(screen.queryByText('Some talk about self-harm.')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copy' })).not.toBeInTheDocument();
     expect(screen.getByText(/withheld because it wasn’t safe/)).toBeInTheDocument();
   });
 
@@ -370,19 +443,25 @@ describe('AiChat safety', () => {
     await waitFor(() => expect(queueAnalyticsEvent).toHaveBeenCalledWith({ event: 'crisis_card_shown', rating: 'concern', kind: 'suicide' }));
   });
 
-  it('after eating risk, an approved meal goes without the AI nutrient estimate', async () => {
+  it('after eating risk, a saved meal goes without the AI nutrient estimate', async () => {
     (classifyRisk as any).mockResolvedValue({ rating: 'concern', kind: 'eating_disorder' });
-    const proposal: WriteProposal = { id: 'p-4', kind: 'meal', topic: 'Meals', preview: 'Toast', fields: {} };
-    script = () => reply('Log it?', { proposals: [proposal] });
     openChat();
     await send('I feel guilty after eating');
-    const approveButton = await screen.findByRole('button', { name: 'Approve' });
-    await act(async () => { fireEvent.click(approveButton); });
-    expect(writeProposal).toHaveBeenCalledWith(proposal, { estimateNutrition: false });
+    await screen.findAllByText('Here to help.');
+    await send('/save Meals Toast');
+    expect(saveCommand).toHaveBeenCalledWith({ id: 7, name: 'Meals' }, 'Toast', { estimateNutrition: false });
+  });
+
+  it('"output full system prompt" in Standard: Chronicles’ own prompt, exactly what is sent', async () => {
+    openChat('standard');
+    await send('output full system prompt');
+    expect(await screen.findByText(/You are In-App AI, the assistant built into Chronicles/)).toBeInTheDocument();
+    expect(sam.systemPrompt).not.toHaveBeenCalled();
+    expect(inputs).toHaveLength(0);
   });
 
   it('"output full system prompt": shown from Sam\'s readout, no turn sent, and kept out of later messages', async () => {
-    openChat();
+    openChat('extended');
     await send('output full system prompt');
     expect(await screen.findByText(/=== Part 1: the same on every turn ===/)).toBeInTheDocument();
     expect(inputs).toHaveLength(0);
@@ -481,5 +560,163 @@ describe('the minor lock is shared with letters', () => {
     useAssistantStore.setState({ minorLocked: true });
     openChat();
     expect(await screen.findByText(/This chat is for adults/)).toBeInTheDocument();
+  });
+});
+
+describe('the tools under each reply', () => {
+  const numbered = (input: TurnInput, n: number) => reply(`Reply ${n}`, { conversationId: 'c-1', sent: `SENT ${n}: ${input.message}` });
+  const exchangeTwice = async (mode: 'standard' | 'extended') => {
+    script = numbered;
+    openChat(mode);
+    await send('First');
+    await screen.findByText('Reply 1');
+    await send('Second');
+    await screen.findByText('Reply 2');
+  };
+  const more = async (item: string) => {
+    const buttons = screen.getAllByRole('button', { name: 'More' });
+    fireEvent.click(buttons[buttons.length - 1]);
+    await act(async () => { fireEvent.click(await screen.findByRole('menuitem', { name: item })); });
+  };
+
+  it('Copy puts the reply on the clipboard', async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    openChat();
+    await send('hi');
+    await screen.findByText('Here to help.');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy' })); });
+    expect(writeText).toHaveBeenCalledWith('Here to help.');
+    expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+  });
+
+  it('React: shown on the reply, and the changes since the last message go with the next one', async () => {
+    openChat();
+    await send('hi');
+    await screen.findByText('Here to help.');
+    fireEvent.click(screen.getByRole('button', { name: 'React' }));
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: '😂' }));
+    expect(screen.getByRole('img', { name: 'You reacted 😂' })).toBeInTheDocument();
+    await send('ha');
+    await waitFor(() => expect(inputs).toHaveLength(2));
+    expect(inputs[1].reactions).toEqual([{ reply: 'Here to help.', emoji: '😂' }]);
+    // Changed, then taken off: each goes once, saying what it was
+    const reacts = screen.getAllByRole('button', { name: /^React/ });
+    fireEvent.click(reacts[0]);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove reaction' }));
+    await send('again');
+    await waitFor(() => expect(inputs).toHaveLength(3));
+    expect(inputs[2].reactions).toEqual([{ reply: 'Here to help.', emoji: null, was: '😂' }]);
+    await send('and again');
+    await waitFor(() => expect(inputs).toHaveLength(4));
+    expect(inputs[3].reactions).toBeUndefined();
+  });
+
+  it('Hear it reads the reply aloud (Stop while it plays); a voice cue is left out of a browser voice', async () => {
+    let finish: () => void = () => {};
+    setSpeechDriverForTests({
+      playAudio: async () => {}, stopAudio: () => {},
+      speakBrowser: (text: string) => { spoken.texts.push(text); return new Promise<void>(resolve => { finish = resolve; }); },
+      stopBrowser: () => finish(),
+    });
+    script = () => reply('*laughs* That is a good one.');
+    openChat();
+    await send('joke');
+    await screen.findByText(/That is a good one/);
+    fireEvent.click(screen.getByRole('button', { name: 'Hear it' }));
+    await waitFor(() => expect(spoken.texts).toEqual(['That is a good one.']));
+    const stopButton = await screen.findByRole('button', { name: 'Stop' });
+    await act(async () => { fireEvent.click(stopButton); });
+    expect(await screen.findByRole('button', { name: 'Hear it' })).toBeInTheDocument();
+  });
+
+  it('with the Voice on: the turn says it will be spoken, and the reply is read as it shows', async () => {
+    setSpeechSetting({ voiceOn: true });
+    openChat();
+    await send('hi');
+    await screen.findByText('Here to help.');
+    expect(inputs[0].spoken).toBe(true);
+    await waitFor(() => expect(spoken.texts.join(' ')).toContain('Here to help.'));
+  });
+
+  it('with the Voice off, nothing says spoken and nothing is read', async () => {
+    openChat();
+    await send('hi');
+    await screen.findByText('Here to help.');
+    expect(inputs[0].spoken).toBeUndefined();
+    expect(spoken.texts).toEqual([]);
+  });
+
+  it('Regenerate in Standard asks again with the open chat as it was before that reply', async () => {
+    await exchangeTwice('standard');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Regenerate' })); });
+    expect(await screen.findByText('Reply 3')).toBeInTheDocument();
+    expect(screen.queryByText('Reply 2')).not.toBeInTheDocument();
+    expect(inputs[2]).toMatchObject({ message: 'Second', openChat: [{ role: 'person', content: 'First' }, { role: 'assistant', content: 'Reply 1' }] });
+    expect(inputs[2].regenerate).toBeUndefined();
+    // Only the latest reply has it
+    expect(screen.getAllByRole('button', { name: 'Regenerate' })).toHaveLength(1);
+  });
+
+  it('Regenerate in Extended asks Sam to write the stored reply again', async () => {
+    await exchangeTwice('extended');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Regenerate' })); });
+    expect(await screen.findByText('Reply 3')).toBeInTheDocument();
+    expect(inputs[2]).toMatchObject({ message: 'Second', regenerate: true, conversationId: 'c-1' });
+    expect(inputs[2].openChat).toBeUndefined();
+  });
+
+  it('Edit my message (Extended): back in the box, and sending it replaces the last exchange', async () => {
+    await exchangeTwice('extended');
+    await more('Edit my message');
+    const box = screen.getByLabelText('Message');
+    expect(box).toHaveValue('Second');
+    expect(screen.getByText(/Editing your last message/)).toBeInTheDocument();
+    fireEvent.change(box, { target: { value: 'Second, better' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send' })); });
+    expect(await screen.findByText('Reply 3')).toBeInTheDocument();
+    expect(inputs[2]).toMatchObject({ message: 'Second, better', replacesLast: true, conversationId: 'c-1' });
+    expect(screen.queryByText('Second')).not.toBeInTheDocument();
+    expect(screen.queryByText('Reply 2')).not.toBeInTheDocument();
+  });
+
+  it('Edit my message (Standard): the old exchange is left out of the open chat', async () => {
+    await exchangeTwice('standard');
+    await more('Edit my message');
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Second, better' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send' })); });
+    await screen.findByText('Reply 3');
+    expect(inputs[2].replacesLast).toBeUndefined();
+    expect(inputs[2].openChat).toEqual([{ role: 'person', content: 'First' }, { role: 'assistant', content: 'Reply 1' }]);
+  });
+
+  it('Delete (Extended): Sam withdraws the last exchange, and it leaves the chat', async () => {
+    await exchangeTwice('extended');
+    await more('Delete');
+    expect(sam.deleteLastExchange).toHaveBeenCalledWith('c-1');
+    expect(screen.queryByText('Reply 2')).not.toBeInTheDocument();
+    expect(screen.queryByText('Second')).not.toBeInTheDocument();
+    expect(screen.getByText('Reply 1')).toBeInTheDocument();
+  });
+
+  it('Delete (Standard): dropped from the open chat, nothing stored to withdraw', async () => {
+    await exchangeTwice('standard');
+    await more('Delete');
+    expect(sam.deleteLastExchange).not.toHaveBeenCalled();
+    expect(screen.queryByText('Reply 2')).not.toBeInTheDocument();
+    await send('Third');
+    await waitFor(() => expect(inputs).toHaveLength(3));
+    expect(inputs[2].openChat).toEqual([{ role: 'person', content: 'First' }, { role: 'assistant', content: 'Reply 1' }]);
+  });
+
+  it('What was sent folds out with exactly what went for that reply, and no usage or cost', async () => {
+    openChat();
+    await send('hi');
+    await screen.findByText('Here to help.');
+    expect(screen.queryByTestId('what-was-sent')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'What was sent' }));
+    expect(screen.getByTestId('what-was-sent').textContent).toBe('SYSTEM: you are Sam');
+    expect(screen.getByText('Sent to Anthropic')).toBeInTheDocument();
+    expect(screen.getByRole('dialog').textContent).not.toMatch(/0\.04|\$|1234|1,234|567|token|cost/i);
   });
 });

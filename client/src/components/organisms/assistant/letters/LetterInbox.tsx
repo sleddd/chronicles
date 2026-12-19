@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import styled from 'styled-components';
 import type { AiLetter, LetterWriter } from '@chronicles/shared';
 import { entryRowPlain } from '../../../../styles/entryRow.js';
@@ -12,6 +12,10 @@ import { RoundSearch } from '../../../molecules/RoundSearch.js';
 import { ChatMarkdown } from '../../../molecules/ChatMarkdown.js';
 import { Actions, DeleteLink, Note, Prose } from '../parts.js';
 import { writerName } from '../../../../utils/letterWriters.js';
+import { useSpeechState } from '../../../../hooks/useSpeech.js';
+import { speak, speechState, stop as stopSpeech, unlockAudio } from '../../../../services/speech.js';
+
+const speechStateTag = () => speechState().tag;
 import {
   FavoriteHeart, WriterPicture, letterDay, letterFrom, letterPicture, writtenOn, type StoredLetter,
 } from './letterParts.js';
@@ -21,7 +25,8 @@ import {
  * From (every writer, the assistant itself, or one character) and the rounded search — then the
  * letters newest first (each with its writer's picture, title, who it's from, when, and its heart)
  * beside the one open to read: its writer's picture across the top, the title, who it's from and
- * when, the letter, and Favourite / Copy / Edit / Delete. Narrow, the list alone, a letter opening
+ * when, the letter, and Favourite / Hear it / Copy / Edit / Delete (Hear it reads it in the letters
+ * voice, Settings → Voice; Stop while it plays). Narrow, the list alone, a letter opening
  * on its own.
  */
 
@@ -277,6 +282,11 @@ function LetterReader({ letter, writers, assistantName, busy, onFavorite, onSave
   const from = letterFrom(letter.value, writers, assistantName);
   const picture = letterPicture(letter.value, from.writer);
   const title = letter.value.title || 'A letter';
+  const speech = useSpeechState();
+  const tag = `letter-${letter.id}`;
+  const hearing = speech.speaking && speech.tag === tag;
+  // Reading another letter (or leaving the letters) stops this one being read
+  useEffect(() => () => { if (speechStateTag() === tag) stopSpeech(); }, [tag]);
 
   if (editing) {
     return (
@@ -307,6 +317,10 @@ function LetterReader({ letter, writers, assistantName, busy, onFavorite, onSave
       </ReaderMeta>
       <ReaderTools>
         <FavoriteHeart on={!!letter.value.favorite} onToggle={() => onFavorite(letter)} />
+        <QuietLink type="button" aria-pressed={hearing}
+          onClick={() => { if (hearing) { stopSpeech(); return; } unlockAudio(); speak(letter.value.body, { voice: 'letters', tag }); }}>
+          {hearing ? 'Stop' : 'Hear it'}
+        </QuietLink>
         <QuietLink type="button" onClick={() => onCopy(letter)}>Copy</QuietLink>
         <QuietLink type="button" onClick={() => setEditing({ title: letter.value.title, body: letter.value.body })}>Edit</QuietLink>
         <DeleteLink onDelete={() => onDelete(letter.id)} />

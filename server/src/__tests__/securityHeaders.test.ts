@@ -45,6 +45,8 @@ describe('securityHeaders middleware', () => {
     for (const host of ['https://openlibrary.org', 'https://covers.openlibrary.org', 'https://*.archive.org', 'https://itunes.apple.com', 'https://*.mzstatic.com', 'https://api.tvmaze.com', 'https://static.tvmaze.com', 'https://en.wikipedia.org', 'https://upload.wikimedia.org']) {
       expect(connect.split(' ')).toContain(host);
     }
+    // The assistant's ElevenLabs voice (the person's own key)
+    expect(connect.split(' ')).toContain('https://api.elevenlabs.io');
     expect(connect).not.toContain('*.amazonaws.com');
     // Google Calendar's API path only — never all of www.googleapis.com (Cloud Storage uploads)
     expect(connect.split(' ')).toContain('https://www.googleapis.com/calendar/v3/');

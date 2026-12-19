@@ -18,6 +18,8 @@ const CONNECT_SRC = [
   'https://*.r2.cloudflarestorage.com',
   'https://api.anthropic.com',
   'https://api.openai.com',
+  // The assistant's spoken voice with the person's own ElevenLabs key (client/src/services/speech.ts): voices and speech only
+  'https://api.elevenlabs.io',
   ...bedrockOrigins(),
   // Media covers (client/src/services/coverLookup.ts): Open Library (its cover
   // files redirect to archive.org), Apple's iTunes Search (artwork on

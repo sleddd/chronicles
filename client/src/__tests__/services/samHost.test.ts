@@ -154,6 +154,9 @@ describe('Standard and Extended', () => {
     useAssistantStore.setState({ settings: { name: 'Sam', mode: 'standard' } });
     expect(host.chronicles).toBeNull();
     await expect(reader.recentEntries({ days: 7, limit: 10 })).rejects.toBeInstanceOf(HostRefusal);
+    // The vision too
+    expect(typeof reader.vision).toBe('function');
+    await expect(reader.vision!()).rejects.toBeInstanceOf(HostRefusal);
   });
 });
 

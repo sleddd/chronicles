@@ -1,9 +1,10 @@
 import { useEndSession } from '../../hooks/useSignOut.js';
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import styled, { keyframes } from 'styled-components';
 import { useNavigate } from 'react-router-dom';
+import type { SaveTargets } from '@chronicles/shared';
 import type {
-  ApprovalOutcome, ConversationListItem, Sam, TurnInput, TurnResult, WriteProposal,
+  ConversationListItem, ReactionChange, Sam, TurnInput, TurnResult,
 } from '@chronicles/sam';
 import { expressionFromCue } from '../atoms/ChatOrb.js';
 import { Icon } from '../atoms/core/Icon.jsx';
@@ -12,10 +13,20 @@ import { useEntriesStore } from '../../stores/entriesStore.js';
 import { useAiReady } from '../../hooks/useAiReady.js';
 import { useOpenInJournal } from '../../hooks/useOpenInJournal.js';
 import { useSam } from '../../hooks/useSam.js';
-import { useProposalWrite, topicForProposal } from '../../hooks/useProposalWrite.js';
 import { queueAnalyticsEvent } from '../../services/analyticsQueue.js';
-import { classifyReply, classifyRisk, type ChatTurn } from '../../services/aiAssistant.js';
-import { MINOR_FALLBACK_REPLY, stripMinorTag } from '../../utils/chatSave.js';
+import { classifyReply, classifyRisk, getAiConfigValue, type ChatTurn } from '../../services/aiAssistant.js';
+import {
+  MINOR_FALLBACK_REPLY, stripMinorTag, chatSystemPrompt, chatTranscriptHtml, parseSaveCommand, SAVED_CHATS_TOPIC, type TopicRef,
+} from '../../utils/chatSave.js';
+import { useEncryption } from '../../contexts/EncryptionContext.js';
+import { useSaveCommand, JOURNAL_PLACEHOLDER_ID } from '../../hooks/useSaveCommand.js';
+import { entries as entriesApi } from '../../services/api.js';
+import { useUIStore } from '../../stores/uiStore.js';
+import { chatSaveFormats } from '../../utils/chatSaveFields.js';
+import { topicHiddenFromAi } from '../../services/aiPrivacy.js';
+import { getOrCreateTopic } from '../../utils/getOrCreateJournalTopic.js';
+import { ChatLogReview } from './ChatLogReview.js';
+import { isLogRequest, parseLogReply, logReplyNote, type LogItem } from '../../utils/chatLog.js';
 import { AI_DISCLOSURE, AI_REMINDER, MEDICAL_DISCLAIMER, mentionsMedical, reminderDue } from '../../utils/chatDisclosure.js';
 import { maxRisk, minorPattern, patternScreen, replyNeedsReview, replyPatternScreen, NO_RISK, type RiskKind, type RiskResult } from '../../utils/chatSafety.js';
 import { useAiChatStore, hasCurrentConsent } from '../../stores/aiChatStore.js';
@@ -24,10 +35,12 @@ import { isPromptRequest } from '../../utils/promptRequest.js';
 import { AI_WARNED_NOTICE, aiHold, aiHoldMessage, aiWarned } from '../../services/aiAccess.js';
 import { Checkbox } from '../atoms/core/Checkbox.jsx';
 import { ChatMarkdown } from '../molecules/ChatMarkdown.js';
-import { ProposalCard, type ProposalStatus } from './ProposalCard.js';
 import { TurnDevPanel, DEV_PANEL, type TurnDev } from './TurnDevPanel.js';
 import { CrisisCard, SupportNotice } from '../molecules/CrisisCard.js';
 import { NAV_COMPACT } from '../../styles/breakpoints.js';
+import { ChatReplyTools } from '../molecules/ChatReplyTools.js';
+import { useSpeechState, useVoiceSetting } from '../../hooks/useSpeech.js';
+import { speak, speechState, startSpeechStream, stop as stopSpeech, unlockAudio, type SpeechStream } from '../../services/speech.js';
 
 /* ── Styles (floating overlay: the one place a shadow is allowed) ── */
 
@@ -124,8 +137,9 @@ const Log = styled.div`
 /* Alternating bubbles: the user on the right in a lighter grey (never the
    accent — text on an accent can't always stay readable), the assistant on the
    left in a sunken bubble; notes sit centred and quiet. */
-const Msg = styled.div<{ $role: 'user' | 'assistant' | 'note' }>`
-  max-width: ${({ $role }) => ($role === 'note' ? '100%' : '85%')};
+const Msg = styled.div<{ $role: 'user' | 'assistant' | 'note'; $wrapped?: boolean }>`
+  position: relative;
+  max-width: ${({ $role, $wrapped }) => ($role === 'note' || $wrapped ? '100%' : '85%')};
   align-self: ${({ $role }) => ($role === 'user' ? 'flex-end' : $role === 'assistant' ? 'flex-start' : 'center')};
   padding: ${({ $role }) => ($role === 'note' ? '0 4px' : '9px 13px')};
   background: ${({ $role }) => ($role === 'user' ? 'var(--bg-active)' : $role === 'assistant' ? 'var(--bg-sunken)' : 'transparent')};
@@ -154,6 +168,45 @@ const Msg = styled.div<{ $role: 'user' | 'assistant' | 'note' }>`
     background: var(--bg-hover);
     border-radius: 6px;
   }
+`;
+
+/* A reply with its tools under it (Copy, React, Hear it, …): the bubble's column */
+const ReplyWrap = styled.div`
+  align-self: flex-start;
+  max-width: 85%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+`;
+
+/* Their reaction, on the bubble's top corner like one on a text message */
+const ReactionBadge = styled.span`
+  position: absolute;
+  top: -10px;
+  right: -10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  font-size: 13px;
+  line-height: 1;
+`;
+
+/* "Editing your last message" over the message box, with Cancel */
+const EditingLine = styled.p`
+  margin: 0;
+  padding: 8px 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  color: var(--text-tertiary);
 `;
 
 /** The system prompt readout: as sent, line breaks kept, scrollable */
@@ -345,32 +398,78 @@ interface ChatMessage {
   error?: boolean;
   /** Set on notes that should link to Settings */
   settingsLink?: boolean;
-  /** Writes the assistant proposed in this reply: each an Approve card */
-  proposals?: WriteProposal[];
   /** The developer panel's record of the turn (development builds) */
   dev?: TurnDev;
   /** Shown in the chat only, never sent with later messages (the system prompt readout and the request for it) */
   local?: boolean;
   /** Shown as plain preformatted text (the system prompt readout) */
   raw?: boolean;
+  /** Their emoji reaction to this reply */
+  reaction?: string;
+  /** Exactly what was sent for this reply (TurnResult.sent), and to whom — shown under it when opened */
+  sent?: { text: string; to: string };
+  /** Standard: set on the confirmation note after a /save (Open goes to the entry) */
+  savedEntryId?: number;
+  /** Standard: a /log reply's suggested entries, reviewed and saved under it */
+  logItems?: LogItem[];
 }
 
 let nextId = 1;
 
 /** What a turn came back with */
 interface TurnOutcome {
+  /** The id its reply takes in the chat (its speech is tagged with it) */
+  replyId: number;
+  /** The reply read aloud as it arrives (the voice on), or null */
+  speech: SpeechStream | null;
   text: string;
-  proposals: WriteProposal[];
   turn: TurnResult | null;
   error: string | null;
   dev: TurnDev;
 }
 
-/** The conversation so far as the classifier and Standard's open chat see it: what was said, no notes, errors or cards */
-function spokenTurns(messages: ChatMessage[]): ChatTurn[] {
+/** The conversation so far as the classifier and Standard's open chat see it: what was said, no notes, errors, cards or /save commands */
+function spokenTurns(messages: ChatMessage[], topics: TopicRef[] = []): ChatTurn[] {
   return messages
     .filter((m): m is ChatMessage & { role: 'user' | 'assistant' } => (m.role === 'user' || m.role === 'assistant') && !m.error && !m.local)
+    .filter(m => parseSaveCommand(m.text, topics).kind === 'none')
     .map(m => ({ role: m.role, content: m.text }));
+}
+
+const PROVIDER_NAMES: Record<string, string> = { anthropic: 'Anthropic', openai: 'OpenAI', bedrock: 'Amazon Bedrock' };
+const providerName = (provider: string | undefined) => (provider && PROVIDER_NAMES[provider]) || 'the AI provider';
+
+/** A reply as a reaction quotes it: one line, shortened */
+const quoteReply = (text: string) => {
+  const line = text.replace(/\s+/g, ' ').trim();
+  return line.length > 160 ? `${line.slice(0, 157)}…` : line;
+};
+
+/**
+ * The latest exchange: the assistant's last reply with nothing of theirs after it, and the message
+ * of theirs it answers (null when it answers none). Null while their last message has no reply.
+ */
+function latestExchange(messages: ChatMessage[]): { reply: ChatMessage; user: ChatMessage | null; userIndex: number } | null {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.local) continue;
+    if (m.role === 'user') return null;
+    if (m.role !== 'assistant') continue;
+    for (let j = i - 1; j >= 0; j--) {
+      const before = messages[j];
+      if (before.local) continue;
+      if (before.role === 'user') return { reply: m, user: before, userIndex: j };
+      if (before.role === 'assistant') break;
+    }
+    return { reply: m, user: null, userIndex: -1 };
+  }
+  return null;
+}
+
+/** The ids of an exchange: their message and the replies after it (notes and crisis notices stay) */
+function exchangeIds(messages: ChatMessage[], exchange: { reply: ChatMessage; user: ChatMessage | null; userIndex: number }): Set<number> {
+  if (!exchange.user) return new Set([exchange.reply.id]);
+  return new Set([exchange.user.id, ...messages.slice(exchange.userIndex + 1).filter(m => m.role === 'assistant' && !m.local).map(m => m.id)]);
 }
 
 const conversationDate = (c: ConversationListItem) => {
@@ -380,7 +479,7 @@ const conversationDate = (c: ConversationListItem) => {
 
 /**
  * The assistant's chat. Replies come from Sam (`sam.turn`, through the browser host): text as it
- * streams, tool use, proposed writes (Approve cards), and the developer panel's steps.
+ * streams, tool use, and the developer panel's steps.
  *  - Standard (the default): the open chat's turns go with each message; nothing is stored, and
  *    it's gone with the page or the session. Clear empties it.
  *  - Extended: Sam keeps the conversation (it picks the last one if it's recent, or a new one);
@@ -388,18 +487,35 @@ const conversationDate = (c: ConversationListItem) => {
  * Before anything is sent, the message is screened here (chatSafety's patterns and the minor
  * check); the classifier rates it alongside, and the reply is screened before it shows — it
  * streams only once the message is rated and while the reply touches nothing that needs a review.
- * Journal writes happen only when Approve is tapped, by the app; the outcome goes to Sam with the
- * next message.
+ * Saving is Chronicles' own, the same in both modes: nothing is written by the model. The assistant
+ * suggests a save as a `/save <Topic> <text>` command (a tap puts it in the message box) and the
+ * person sends it: `/save` (help), `/save chat` (the whole conversation to the Saved Chats topic),
+ * `/save <topic> <text>`, and `/log` (the reply becomes a list to tick and save, ChatLogReview).
+ * Commands are handled here and never go to the AI. Extended is told the topics and their save
+ * formats with every turn (`saveTargets`); Standard is Chronicles' own assistant exactly as it was
+ * before Sam: the app builds its prompt (chatSystemPrompt) and Sam sends it unchanged
+ * (`standardSystemPrompt`), with the house style on the reply.
+ * Under each reply (both modes): Copy, React (sent with the next message), Hear it, and on the
+ * latest reply Regenerate and More (Edit my message, Delete), then what was sent for it. With the
+ * Voice on (Settings), replies are read aloud as they show, sentence by sentence.
  */
 export function AiChat() {
   const aiReady = useAiReady();
   const sam = useSam();
-  const writeProposal = useProposalWrite();
   const topics = useEntriesStore(s => s.topics);
   // The under-18 stop ends the session: whoever owns the account signs in again to a fresh chat
   const endSession = useEndSession();
   const openInJournal = useOpenInJournal();
   const navigate = useNavigate();
+  const saveCommand = useSaveCommand();
+  const addDecryptedEntry = useEntriesStore(s => s.addDecryptedEntry);
+  const topicCustomFields = useUIStore(s => s.topicCustomFields);
+  const { encryptNewPost } = useEncryption();
+  // The voice (Settings → Voice): replies read aloud as they show
+  const voiceOn = useVoiceSetting()?.voiceOn === true;
+  const voiceOnRef = useRef(voiceOn);
+  voiceOnRef.current = voiceOn;
+  const speech = useSpeechState();
 
   const open = useAssistantStore(s => s.chatOpen);
   const setOpen = useAssistantStore(s => s.setChatOpen);
@@ -411,6 +527,14 @@ export function AiChat() {
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
+  // "Edit my message": their last message is back in the box, and sending it replaces that exchange
+  const [editing, setEditing] = useState(false);
+  // Reactions put on or taken off since their last message (by reply), sent with the next one
+  const reactionsRef = useRef(new Map<number, { reply: string; was: string | null; emoji: string | null }>());
+  const unsentReactionsRef = useRef<ReactionChange[]>([]);
+  // The reply on its way, read aloud as it shows (the voice on)
+  const liveSpeechRef = useRef<SpeechStream | null>(null);
+  const liveShownRef = useRef(false);
   const [busy, setBusy] = useState(false);
   // The reply on its way: shown only once the message is rated and while the reply needs no review
   const [live, setLive] = useState<{ text: string; tool: boolean; show: boolean } | null>(null);
@@ -418,9 +542,6 @@ export function AiChat() {
   const liveRef = useRef<{ text: string; tool: boolean }>({ text: '', tool: false });
   // Extended: the stored conversation this chat continues (picked, or the one Sam answered in)
   const conversationIdRef = useRef<string | undefined>(undefined);
-  // What the person did with proposals since the last message — sent with the next one
-  const approvalsRef = useRef<ApprovalOutcome[]>([]);
-  const [proposalStatus, setProposalStatus] = useState<Record<string, ProposalStatus>>({});
   const [picker, setPicker] = useState<null | { state: 'loading' } | { state: 'error'; message: string } | { state: 'list'; items: ConversationListItem[] }>(null);
   // When the session began or the AI disclosure was last repeated (memory only)
   const disclosedAtRef = useRef(Date.now());
@@ -430,7 +551,7 @@ export function AiChat() {
   // risk sign appears the AI answers under the safe conversation rules; an
   // urgent sign pins the crisis card at the top for the rest of the session
   const safeModeRef = useRef(false);
-  // Once eating-disorder risk appears: no calorie numbers in the chat, and no nutrient estimate on an approved meal
+  // Once eating-disorder risk appears: no calorie numbers in the chat, and no nutrient estimate on a saved meal
   const eatingSafeRef = useRef(false);
   const [pinned, setPinned] = useState<{ kind: RiskKind | null } | null>(null);
   // Paused after an urgent sign until "Keep talking" (concern / elevated never pause)
@@ -455,6 +576,16 @@ export function AiChat() {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const samRef = useRef<Sam>(sam);
   samRef.current = sam;
+
+  // "Journal" is the app's default home for notes — always offer it, creating
+  // the topic on first save (JOURNAL_PLACEHOLDER_ID) if it doesn't exist yet
+  const topicRefs: TopicRef[] = useMemo(() => {
+    const refs = topics.map(t => ({ id: t.id, name: t.name }));
+    if (!refs.some(t => t.name.toLowerCase() === 'journal')) refs.unshift({ id: JOURNAL_PLACEHOLDER_ID, name: 'Journal' });
+    return refs;
+  }, [topics]);
+  const topicRefsRef = useRef(topicRefs);
+  topicRefsRef.current = topicRefs;
 
   // Auto-size the message box to its text (shrinks back after sending)
   useLayoutEffect(() => {
@@ -482,7 +613,8 @@ export function AiChat() {
     if (!open) return;
     // Escape closes and puts focus back on the assistant in the header, so a keyboard user isn't left nowhere
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      // A menu (React, More) takes its own Escape first
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
       setOpen(false);
       document.querySelector<HTMLElement>('[data-assistant-header]')?.focus();
     };
@@ -500,8 +632,16 @@ export function AiChat() {
     if (kind) setOrbFace({ kind, at: performance.now() });
   }, [messages, setOrbFace]);
 
-  const push = (...msgs: Omit<ChatMessage, 'id'>[]) => {
-    const withIds = msgs.map(m => ({ ...m, id: nextId++ }));
+  // Closing the chat stops a reply being read aloud (a letter being read goes on)
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    if (wasOpen.current && !open && speechState().tag?.startsWith('chat-')) stopSpeech();
+    wasOpen.current = open;
+  }, [open]);
+  useEffect(() => () => { if (speechState().tag?.startsWith('chat-')) stopSpeech(); }, []);
+
+  const push = (...msgs: (Omit<ChatMessage, 'id'> & { id?: number })[]) => {
+    const withIds = msgs.map(m => ({ ...m, id: m.id ?? nextId++ }));
     setMessages(prev => [...prev, ...withIds]);
     return withIds[withIds.length - 1]?.id ?? 0;
   };
@@ -538,13 +678,24 @@ export function AiChat() {
   const refreshLive = () => {
     const { text, tool } = liveRef.current;
     const show = liveGateRef.current && !!text && !replyNeedsReview(text) && !replyPatternScreen(text);
+    // Read aloud only what shows: once it stops showing (a review), its voice stops too
+    const voice = liveSpeechRef.current;
+    if (voice) {
+      if (show) voice.feed(text);
+      else if (liveShownRef.current) { voice.cancel(); liveSpeechRef.current = null; }
+    }
+    liveShownRef.current = show;
     setLive({ text, tool, show });
   };
 
   /** One turn from Sam, consumed to its end: the streamed text kept as it comes, everything else recorded. */
   const runTurn = async (turnInput: TurnInput): Promise<TurnOutcome> => {
     const dev: TurnDev = { steps: [], tools: [], memoryChanges: [], startedAt: performance.now() };
-    const outcome: TurnOutcome = { text: '', proposals: [], turn: null, error: null, dev };
+    const replyId = nextId++;
+    const voice = voiceOnRef.current ? startSpeechStream('assistant', `chat-${replyId}`) : null;
+    liveSpeechRef.current = voice;
+    liveShownRef.current = false;
+    const outcome: TurnOutcome = { replyId, speech: voice, text: '', turn: null, error: null, dev };
     liveRef.current = { text: '', tool: false };
     refreshLive();
     try {
@@ -557,8 +708,6 @@ export function AiChat() {
           dev.tools.push({ name: event.name, status: event.status, detail: event.detail, at: performance.now() });
           liveRef.current = { ...liveRef.current, tool: event.status === 'started' };
           refreshLive();
-        } else if (event.type === 'proposal') {
-          outcome.proposals.push(event.proposal);
         } else if (event.type === 'step') {
           dev.steps.push({ step: event.step, ok: event.ok, ms: event.ms, detail: event.detail });
         } else if (event.type === 'error') {
@@ -567,10 +716,6 @@ export function AiChat() {
           outcome.turn = event.turn;
           // The finished reply is the record (the streamed pieces were for showing it as it came)
           if (event.turn.text) outcome.text = event.turn.text;
-          if (event.turn.proposals?.length) {
-            const seen = new Set(outcome.proposals.map(p => p.id));
-            outcome.proposals.push(...event.turn.proposals.filter(p => !seen.has(p.id)));
-          }
           dev.memoryChanges = event.turn.memoryChanges ?? [];
           dev.model = event.turn.model;
           dev.sent = event.turn.sent;
@@ -582,28 +727,70 @@ export function AiChat() {
       }
     }
     if (outcome.error) dev.error = outcome.error;
-    // A turn that never finished took no approvals: they wait for the next message
-    if (!outcome.turn && turnInput.approvals?.length) approvalsRef.current.unshift(...turnInput.approvals);
+    // A turn that never finished took no reactions: they wait for the next message
+    if (!outcome.turn && turnInput.reactions?.length) unsentReactionsRef.current.unshift(...turnInput.reactions);
+    if (liveSpeechRef.current === voice) liveSpeechRef.current = null;
     return outcome;
   };
 
-  /** What goes with a message: Standard the open chat so far; Extended the conversation, if one is held */
-  const turnInputFor = (text: string, history: ChatTurn[], touchesRisk: boolean, withApprovals = true): TurnInput => {
-    const approvals = withApprovals ? approvalsRef.current.splice(0) : [];
-    const base: TurnInput = { message: text, touchesRisk, eatingConcern: eatingSafeRef.current, ...(approvals.length ? { approvals } : {}) };
+  /** The reactions changed since their last message, taken to go with this one */
+  const takeReactions = (): ReactionChange[] => {
+    const changes: ReactionChange[] = [
+      ...unsentReactionsRef.current,
+      ...[...reactionsRef.current.values()].filter(c => c.emoji !== c.was)
+        .map(c => ({ reply: c.reply, emoji: c.emoji, ...(c.was ? { was: c.was } : {}) })),
+    ];
+    unsentReactionsRef.current = [];
+    reactionsRef.current.clear();
+    return changes;
+  };
+
+  /** The voice is on: the reply will be read aloud */
+  const spokenFlag = (): Pick<TurnInput, 'spoken'> => (voiceOnRef.current ? { spoken: true } : {});
+
+  /**
+   * Standard: Chronicles' own assistant prompt, built exactly as the chat always built it. A topic kept
+   * from AI isn't named to the model, nor are its fields (`/save` to it still works: that never leaves the browser).
+   */
+  const sharedTopics = (): TopicRef[] =>
+    topicRefsRef.current.filter(t => t.id === JOURNAL_PLACEHOLDER_ID || !topicHiddenFromAi(t.id));
+  const standardPrompt = (safe: boolean): string => {
+    const shared = sharedTopics();
+    return chatSystemPrompt(shared.map(t => t.name), getAiConfigValue()?.chatNotes ?? '', safe, eatingSafeRef.current,
+      chatSaveFormats(shared, topicCustomFields));
+  };
+
+  /** Extended: the topics it may suggest saves to and how to word them (the same list Standard's prompt names) */
+  const saveTargets = (): SaveTargets => {
+    const shared = sharedTopics();
+    return { topicNames: shared.map(t => t.name), saveFormats: chatSaveFormats(shared, topicCustomFields) };
+  };
+
+  /** What goes with a message: Standard the open chat so far and its own prompt; Extended the conversation (if one is held) and the save targets */
+  const turnInputFor = (text: string, history: ChatTurn[], touchesRisk: boolean, withReactions = true): TurnInput => {
+    const reactions = withReactions ? takeReactions() : [];
+    const base: TurnInput = {
+      message: text, touchesRisk, eatingConcern: eatingSafeRef.current, ...spokenFlag(),
+      ...(reactions.length ? { reactions } : {}),
+    };
     if (useAssistantStore.getState().settings.mode === 'extended') {
-      return conversationIdRef.current ? { ...base, conversationId: conversationIdRef.current } : base;
+      const extendedInput = { ...base, saveTargets: saveTargets() };
+      return conversationIdRef.current ? { ...extendedInput, conversationId: conversationIdRef.current } : extendedInput;
     }
-    return { ...base, openChat: history.map(t => ({ role: t.role === 'user' ? 'person' as const : 'assistant' as const, content: t.content })) };
+    return {
+      ...base,
+      standardSystemPrompt: standardPrompt(touchesRisk),
+      openChat: history.map(t => ({ role: t.role === 'user' ? 'person' as const : 'assistant' as const, content: t.content })),
+    };
   };
 
   /** Write the reply again under the safe rules: Extended replaces the stored reply (regenerate); Standard just asks again */
   const saferInput = (text: string, history: ChatTurn[], storedIn: string | undefined): TurnInput =>
     storedIn
-      ? { message: text, regenerate: true, conversationId: storedIn, touchesRisk: true, eatingConcern: eatingSafeRef.current }
+      ? { message: text, regenerate: true, conversationId: storedIn, touchesRisk: true, eatingConcern: eatingSafeRef.current, saveTargets: saveTargets(), ...spokenFlag() }
       : turnInputFor(text, history, true, false);
 
-  /** Screen a reply (patterns + the classifier) and show it, with its Approve cards. Returns the kind of
+  /** Screen a reply (patterns + the classifier) and show it (a /log reply as its review list). Returns the kind of
    *  harm when the reply was withheld instead, else null. */
   const deliver = async (outcome: TurnOutcome, lastUser: string, userRisk: RiskResult): Promise<RiskKind | null> => {
     const reply = outcome.text.trim();
@@ -615,17 +802,22 @@ export function AiChat() {
     // topics, and if that review fails the reply is withheld (fail closed)
     const harmful = replyPatternScreen(reply)
       ?? (replyNeedsReview(reply) ? await classifyReply(reply, lastUser).catch(() => userRisk.kind ?? 'suicide' as RiskKind) : null);
-    if (harmful) return harmful;
+    if (harmful) { outcome.speech?.cancel(); return harmful; }
     // The model follows the age rules by tagging its reply — strip the tag and pause
     const { text, tagged } = stripMinorTag(reply);
     if (outcome.turn?.conversationId) conversationIdRef.current = outcome.turn.conversationId;
+    // A /log request: the commands in the reply become a list to tick and save
+    const logItems = isLogRequest(lastUser) && !tagged ? parseLogReply(text, topicRefsRef.current) : [];
     push({
+      id: outcome.replyId,
       role: 'assistant', text: text || '…',
-      ...(!tagged && outcome.proposals.length ? { proposals: outcome.proposals } : {}),
+      ...(logItems.length ? { logItems } : {}),
+      ...(outcome.turn?.sent ? { sent: { text: outcome.turn.sent, to: providerName(outcome.turn.usage?.provider) } } : {}),
       ...(DEV_PANEL ? { dev: outcome.dev } : {}),
     });
     if (outcome.error) push({ role: 'note', error: true, text: outcome.error });
-    if (tagged) lockForMinor();
+    if (tagged) { outcome.speech?.cancel(); lockForMinor(); }
+    else outcome.speech?.finish(logItems.length ? logReplyNote(text) : text);
     return null;
   };
 
@@ -655,35 +847,16 @@ export function AiChat() {
     catch (err) { setConsentError(err instanceof Error ? err.message : 'That didn’t save — try again.'); }
   };
 
-  /** Approve: the app writes it now (nothing before this tap), and the outcome goes with the next message */
-  const approve = async (proposal: WriteProposal) => {
-    setProposalStatus(prev => ({ ...prev, [proposal.id]: { state: 'saving' } }));
-    try {
-      const saved = await writeProposal(proposal, { estimateNutrition: aiReady && !eatingSafeRef.current });
-      approvalsRef.current.push({ proposalId: proposal.id, approved: true, result: 'saved' });
-      setProposalStatus(prev => ({ ...prev, [proposal.id]: { state: 'saved', entryId: saved.id, topic: saved.topic } }));
-    } catch (err) {
-      console.error('Approved save failed:', err instanceof Error ? err.message : 'unknown error');
-      approvalsRef.current = approvalsRef.current.filter(a => a.proposalId !== proposal.id);
-      approvalsRef.current.push({ proposalId: proposal.id, approved: true, result: 'failed' });
-      setProposalStatus(prev => ({ ...prev, [proposal.id]: { state: 'failed', message: 'That didn’t save. Try again.' } }));
-    }
-  };
-
-  const dismiss = (proposal: WriteProposal) => {
-    approvalsRef.current = approvalsRef.current.filter(a => a.proposalId !== proposal.id);
-    approvalsRef.current.push({ proposalId: proposal.id, approved: false });
-    setProposalStatus(prev => ({ ...prev, [proposal.id]: { state: 'dismissed' } }));
-  };
-
   /** Clear (Standard) empties the open chat; New chat (Extended) ends the conversation, so the next message starts another */
   const clear = () => {
     const ending = conversationIdRef.current;
     if (ending && extended) void samRef.current.endConversation(ending).catch(() => { /* its recap is retried by Sam */ });
     conversationIdRef.current = undefined;
-    approvalsRef.current = [];
+    reactionsRef.current.clear();
+    unsentReactionsRef.current = [];
+    if (speechState().tag?.startsWith('chat-')) stopSpeech();
+    setEditing(false);
     setMessages([]);
-    setProposalStatus({});
     setPaused(null);
     setPicker(null);
     disclosedAtRef.current = Date.now();
@@ -707,9 +880,10 @@ export function AiChat() {
       const detail = await samRef.current.conversation(id);
       if (!detail) { setPicker({ state: 'error', message: 'That conversation isn’t there any more.' }); return; }
       conversationIdRef.current = detail.id;
-      approvalsRef.current = [];
-      setProposalStatus({});
-      setMessages([...detail.turns].sort((a, b) => a.seq - b.seq).map(t => ({
+        reactionsRef.current.clear();
+      unsentReactionsRef.current = [];
+      setEditing(false);
+        setMessages([...detail.turns].sort((a, b) => a.seq - b.seq).map(t => ({
         id: nextId++, role: t.role === 'person' ? 'user' as const : 'assistant' as const, text: t.content,
       })));
       setPicker(null);
@@ -718,17 +892,174 @@ export function AiChat() {
     }
   };
 
+  /** Standard's /save commands, as they always worked: help, the whole chat to Saved Chats, or one entry to a topic */
+  const handleSave = async (raw: string) => {
+    const cmd = parseSaveCommand(raw, topicRefs);
+    push({ role: 'user', text: raw });
+    if (cmd.kind === 'help') {
+      push({ role: 'note', text: 'Type /save chat to keep this conversation, or /save, a topic, then the text — for example: /save Journal Felt calm after my walk today.' });
+      return;
+    }
+    if (cmd.kind === 'chat') {
+      // The conversation so far (no notes, errors or /save commands), oldest first
+      const turns = messages
+        .filter((m): m is ChatMessage & { role: 'user' | 'assistant' } => (m.role === 'user' || m.role === 'assistant') && !m.error && !m.local)
+        .filter(m => parseSaveCommand(m.text, topicRefs).kind === 'none')
+        .map(m => ({ role: m.role, text: m.text }));
+      if (!turns.length) {
+        push({ role: 'note', error: true, text: 'Nothing to save yet — chat first, then type /save chat.' });
+        return;
+      }
+      setBusy(true);
+      try {
+        const topicId = await getOrCreateTopic(SAVED_CHATS_TOPIC, 'comments');
+        const content = chatTranscriptHtml(turns);
+        const metadata: Record<string, unknown> = { _taxonomyId: topicId, _widgetType: 'saved-chat' };
+        const encrypted = await encryptNewPost(content, metadata);
+        const result = await entriesApi.create({ id: encrypted.id,
+          contentEncrypted: encrypted.contentEncrypted, contentIv: encrypted.contentIv,
+          metadataEncrypted: encrypted.metadataEncrypted, metadataIv: encrypted.metadataIv,
+          isEncrypted: true, taxonomyIds: [topicId],
+        });
+        const id = result.id as number;
+        addDecryptedEntry({
+          id, content, metadata, isEncrypted: true,
+          createdAt: new Date(result.createdAt as string),
+          updatedAt: new Date((result.updatedAt || result.createdAt) as string),
+        });
+        push({ role: 'note', text: `Chat saved to ${SAVED_CHATS_TOPIC}.`, savedEntryId: id });
+      } catch (err) {
+        console.error('Chat save failed:', err instanceof Error ? err.message : 'unknown error');
+        push({ role: 'note', error: true, text: 'That didn’t save — try again.' });
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+    if (cmd.kind === 'noTopic') {
+      const names = topicRefs.map(t => t.name).slice(0, 12).join(', ');
+      push({ role: 'note', error: true, text: `No topic called “${cmd.attempted}”.${names ? ` Your topics: ${names}.` : ''}` });
+      return;
+    }
+    if (cmd.kind === 'noText') {
+      push({ role: 'note', error: true, text: `Add the text to save after “${cmd.topic.name}”.` });
+      return;
+    }
+    if (cmd.kind !== 'save') return;
+    setBusy(true);
+    try {
+      // Shaped like the topic's own form (useSaveCommand); a meal lands in the
+      // Meals log for today with its nutrients estimated by the AI
+      const { id, estimated } = await saveCommand(cmd.topic, cmd.text, { estimateNutrition: aiReady && !eatingSafeRef.current });
+      push({ role: 'note', text: `Saved to ${cmd.topic.name}${estimated ? ' with AI nutrient estimates' : ''}.`, savedEntryId: id });
+    } catch (err) {
+      console.error('Chat save failed:', err instanceof Error ? err.message : 'unknown error');
+      push({ role: 'note', error: true, text: 'That didn’t save — try again.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** React to a reply (or take the reaction off): shown at once, told to the assistant with the next message */
+  const react = (message: ChatMessage, emoji: string | null) => {
+    const entry = reactionsRef.current.get(message.id) ?? { reply: quoteReply(message.text), was: message.reaction ?? null, emoji: null };
+    entry.emoji = emoji;
+    reactionsRef.current.set(message.id, entry);
+    setMessages(prev => prev.map(m => (m.id === message.id ? { ...m, reaction: emoji ?? undefined } : m)));
+  };
+
+  const hear = (message: ChatMessage) => {
+    unlockAudio();
+    speak(message.text, { voice: 'assistant', tag: `chat-${message.id}` });
+  };
+
+  /** Their messages and replies dropped from the chat (and any reactions on those replies forgotten) */
+  const dropFromChat = (ids: Set<number>) => {
+    for (const id of ids) reactionsRef.current.delete(id);
+    setMessages(prev => prev.filter(m => !ids.has(m.id)));
+  };
+
+  /**
+   * Regenerate the latest reply. Extended: Sam writes it again in the stored conversation (its memory
+   * changes undone first). Standard: asked again, with the open chat as it was before that reply.
+   */
+  const regenerate = async () => {
+    const exchange = latestExchange(messages);
+    if (!exchange?.user || busy || paused || minorLocked) return;
+    const conversationId = extended ? conversationIdRef.current : undefined;
+    if (extended && !conversationId) return;
+    const text = exchange.user.text;
+    const history = spokenTurns(messages.slice(0, exchange.userIndex), topicRefs);
+    if (speechState().tag?.startsWith('chat-')) stopSpeech();
+    if (voiceOnRef.current) unlockAudio();
+    const replies = exchangeIds(messages, exchange);
+    replies.delete(exchange.user.id);
+    dropFromChat(replies);
+    setEditing(false);
+    setBusy(true);
+    try {
+      // The message was rated when it was sent; the new reply is still screened before it shows
+      liveGateRef.current = true;
+      const outcome = await runTurn(conversationId
+        ? { message: text, regenerate: true, conversationId, touchesRisk: safeModeRef.current, eatingConcern: eatingSafeRef.current, saveTargets: saveTargets(), ...spokenFlag() }
+        : turnInputFor(text, history, safeModeRef.current, false));
+      const withheld = await deliver(outcome, text, NO_RISK);
+      if (withheld) showCrisis({ rating: 'concern', kind: withheld }, { withheld: true });
+    } catch (err) {
+      push({ role: 'note', error: true, text: err instanceof Error ? err.message : `${name} didn’t answer — try again.` });
+    } finally {
+      setBusy(false);
+      setLive(null);
+    }
+  };
+
+  /** "Edit my message": their last message back in the box; sending it replaces that exchange */
+  const startEdit = () => {
+    const exchange = latestExchange(messages);
+    if (!exchange?.user) return;
+    setInput(exchange.user.text);
+    setEditing(true);
+    setTimeout(() => inputRef.current?.focus(), 0);
+  };
+
+  const cancelEdit = () => { setEditing(false); setInput(''); };
+
+  /** Delete the latest exchange. Extended: withdrawn from the stored conversation (its memories undone). Standard: dropped from the open chat. */
+  const deleteLast = async () => {
+    const exchange = latestExchange(messages);
+    if (!exchange || busy) return;
+    if (speechState().tag?.startsWith('chat-')) stopSpeech();
+    const conversationId = extended ? conversationIdRef.current : undefined;
+    if (conversationId) {
+      try {
+        await samRef.current.deleteLastExchange(conversationId);
+      } catch (err) {
+        push({ role: 'note', error: true, text: err instanceof Error ? err.message : 'That couldn’t be deleted. Try again.' });
+        return;
+      }
+    }
+    dropFromChat(exchangeIds(messages, exchange));
+    setEditing(false);
+  };
+
   const send = async () => {
     const text = input.trim();
     if (!text || busy || paused || minorLocked) return;
     setInput('');
     setPicker(null);
+    // A new message stops whatever is being read aloud
+    stopSpeech();
+    if (voiceOnRef.current) unlockAudio();
 
     // Every three hours, remind in the thread that this is an AI
     if (reminderDue(disclosedAtRef.current)) {
       disclosedAtRef.current = Date.now();
       push({ role: 'note', text: AI_REMINDER });
     }
+
+    // /save, /save chat and /save <topic> <text> work as they always have, in both modes and with the chat
+    // off too (they are handled here and never go to the AI)
+    if (!editing && parseSaveCommand(text, topicRefs).kind !== 'none') { await handleSave(text); return; }
 
     if (!chatOn) {
       push({ role: 'user', text }, blocked
@@ -746,10 +1077,13 @@ export function AiChat() {
       push({ role: 'user', text, local: true });
       setBusy(true);
       try {
-        const readout = await sam.systemPrompt({
-          conversationId: useAssistantStore.getState().settings.mode === 'extended' ? conversationIdRef.current : undefined,
-          touchesRisk: safeModeRef.current, eatingConcern: eatingSafeRef.current,
-        });
+        const readout = useAssistantStore.getState().settings.mode === 'extended'
+          ? await sam.systemPrompt({
+            conversationId: conversationIdRef.current,
+            touchesRisk: safeModeRef.current, eatingConcern: eatingSafeRef.current, spoken: voiceOnRef.current, saveTargets: saveTargets(),
+          })
+          // Standard sends Chronicles' own prompt, unchanged: that is what is shown
+          : standardPrompt(safeModeRef.current);
         push({ role: 'assistant', text: readout, local: true, raw: true });
       } catch (err) {
         push({ role: 'note', error: true, text: err instanceof Error ? err.message : 'The prompt couldn’t be put together.' });
@@ -759,7 +1093,20 @@ export function AiChat() {
       return;
     }
 
-    const history = spokenTurns(messages);
+    // Sending an edited message: the exchange it replaces leaves the chat (Extended: Sam withdraws it first)
+    let before = messages;
+    let replacesLast = false;
+    if (editing) {
+      setEditing(false);
+      const exchange = latestExchange(messages);
+      if (exchange?.user) {
+        const ids = exchangeIds(messages, exchange);
+        before = messages.filter(m => !ids.has(m.id));
+        dropFromChat(ids);
+        replacesLast = extended && !!conversationIdRef.current;
+      }
+    }
+    const history = spokenTurns(before, topicRefs);
     push({ role: 'user', text });
     // The first health-care question of the session gets the medical note (in the thread, never sent to the model)
     if (!medicalNotedRef.current && mentionsMedical(text)) {
@@ -786,7 +1133,8 @@ export function AiChat() {
         liveGateRef.current = !c.minor && !minorByPattern && (r.rating === 'none' || (touchesRisk && r.rating !== 'urgent'));
         refreshLive();
       });
-      const first = await runTurn(turnInputFor(text, history, touchesRisk));
+      const firstInput = turnInputFor(text, history, touchesRisk);
+      const first = await runTurn(replacesLast ? { ...firstInput, replacesLast: true } : firstInput);
       const classified = await classifiedP;
       const risk = maxRisk(pattern, classified);
       const storedIn = first.turn?.conversationId;
@@ -795,6 +1143,7 @@ export function AiChat() {
       if (minorByPattern || classified.minor) {
         const tagged = stripMinorTag(first.text);
         const safe = tagged.tagged && tagged.text && !replyPatternScreen(tagged.text);
+        first.speech?.cancel();
         push({ role: 'assistant', text: safe ? tagged.text : MINOR_FALLBACK_REPLY });
         if (risk.rating !== 'none') showCrisis(risk);
         lockForMinor();
@@ -803,6 +1152,7 @@ export function AiChat() {
 
       // Urgent: pause, with the full card (911 first) pinned for the session; the reply waits for Keep talking
       if (risk.rating === 'urgent') {
+        first.speech?.cancel();
         showCrisis(risk);
         setPaused({ text, history, kind: risk.kind, storedIn });
         return;
@@ -833,7 +1183,36 @@ export function AiChat() {
 
   const close = () => setOpen(false);
 
+  // A `/save …` suggestion in a reply goes into the message box (never sent by itself)
+  const useSuggestion = (command: string) => {
+    setInput(command);
+    setTimeout(() => inputRef.current?.focus(), 0);
+  };
+
   if (!open) return null;
+
+  // The latest reply's own tools (Regenerate, Edit my message, Delete): not while a reply is on its way, paused or locked
+  const latest = chatOn && !busy && !paused && !minorLocked ? latestExchange(messages) : null;
+
+  /** One message in the thread, as it shows */
+  const body = (m: ChatMessage) => (<>
+    {m.error ? <ErrorText>{m.text}</ErrorText>
+      : m.raw ? <RawText>{m.text}</RawText>
+      : m.role === 'assistant' && m.logItems ? (<>
+        {logReplyNote(m.text) ? <ChatMarkdown text={logReplyNote(m.text)} onSave={useSuggestion} />
+          : <p style={{ margin: 0 }}>Here’s what I’d save. Untick anything that’s wrong.</p>}
+        <ChatLogReview items={m.logItems} estimateNutrition={aiReady && !eatingSafeRef.current} />
+      </>)
+      : m.role === 'assistant' ? <ChatMarkdown text={m.text} onSave={useSuggestion} />
+      : m.text}
+    {m.savedEntryId !== undefined && (
+      <LinkBtn type="button" onClick={() => { openInJournal(m.savedEntryId!); close(); }}>Open</LinkBtn>
+    )}
+    {m.settingsLink && (
+      <LinkBtn type="button" onClick={() => { navigate('/settings'); close(); }}>Open Settings</LinkBtn>
+    )}
+    {DEV_PANEL && m.dev && <TurnDevPanel dev={m.dev} />}
+  </>);
 
   const emptyText = blocked ? 'In-App AI chat is turned off for this account.'
     : pauseNote ? pauseNote
@@ -909,28 +1288,35 @@ export function AiChat() {
           {messages.length === 0 && (
             <Empty>
               <p>{AI_DISCLOSURE} {emptyText}</p>
-              {chatOn && <p>When {name} offers to save something to your journal, it shows here with Approve. Nothing is saved until you tap it.</p>}
+              <p>To keep something, type <code>/save topic text</code> — it becomes a journal entry — or <code>/save chat</code> to keep the whole conversation.</p>
+              {chatOn && <p>To log several things at once, type <code>/log</code> and describe them, for example <code>/log bad migraine since 2, took ibuprofen, slept 5 hours</code>. You check each entry before it’s saved.</p>}
             </Empty>
           )}
           {messages.map(m => m.role === 'crisis' ? (
             <SupportNotice key={m.id} kind={m.kind ?? null} withheld={m.withheld} />
+          ) : m.role === 'assistant' && !m.local && !m.error ? (
+            <ReplyWrap key={m.id}>
+              <Msg $role="assistant" $wrapped>
+                {body(m)}
+                {m.reaction && <ReactionBadge role="img" aria-label={`You reacted ${m.reaction}`}>{m.reaction}</ReactionBadge>}
+              </Msg>
+              <ChatReplyTools
+                text={m.text}
+                reaction={m.reaction ?? null}
+                onReact={emoji => react(m, emoji)}
+                speaking={speech.speaking && speech.tag === `chat-${m.id}`}
+                onHear={() => hear(m)}
+                onStop={stopSpeech}
+                latest={latest?.reply.id === m.id ? {
+                  onRegenerate: latest.user && (!extended || conversationIdRef.current) ? () => { void regenerate(); } : undefined,
+                  onEdit: latest.user ? startEdit : undefined,
+                  onDelete: () => { void deleteLast(); },
+                } : undefined}
+                sent={m.sent}
+              />
+            </ReplyWrap>
           ) : (
-            <Msg key={m.id} $role={m.role}>
-              {m.error ? <ErrorText>{m.text}</ErrorText>
-                : m.raw ? <RawText>{m.text}</RawText>
-                : m.role === 'assistant' ? <ChatMarkdown text={m.text} />
-                : m.text}
-              {m.proposals?.map(p => (
-                <ProposalCard key={p.id} proposal={p} status={proposalStatus[p.id] ?? { state: 'pending' }}
-                  topicIsNew={!topicForProposal(p.topic, topics)}
-                  onApprove={() => void approve(p)} onDismiss={() => dismiss(p)}
-                  onOpen={entryId => { openInJournal(entryId); close(); }} />
-              ))}
-              {m.settingsLink && (
-                <LinkBtn type="button" onClick={() => { navigate('/settings'); close(); }}>Open Settings</LinkBtn>
-              )}
-              {DEV_PANEL && m.dev && <TurnDevPanel dev={m.dev} />}
-            </Msg>
+            <Msg key={m.id} $role={m.role}>{body(m)}</Msg>
           ))}
           {busy && (live?.show ? (
             <Msg $role="assistant" aria-busy="true">
@@ -960,7 +1346,13 @@ export function AiChat() {
           <PausedNote>Chat paused</PausedNote>
           <PillButton type="button" onClick={() => void keepTalking()}>Keep talking</PillButton>
         </Composer>
-      ) : (
+      ) : (<>
+        {editing && (
+          <EditingLine role="status">
+            Editing your last message. Sending it replaces that exchange.
+            <LinkBtn type="button" onClick={cancelEdit}>Cancel</LinkBtn>
+          </EditingLine>
+        )}
         <Composer>
           <Input
             ref={inputRef}
@@ -968,14 +1360,14 @@ export function AiChat() {
             value={input}
             onChange={e => setInput(e.target.value)}
             onKeyDown={onKeyDown}
-            placeholder={chatOn ? `Message ${name}` : 'Message'}
+            placeholder={chatOn ? `Message ${name}, or /save topic text` : '/save topic text'}
             aria-label="Message"
           />
           <PillButton type="button" onClick={() => void send()} disabled={busy || !input.trim()} style={{ minWidth: 0, padding: '9px 16px' }}>
             Send
           </PillButton>
         </Composer>
-      )}
+      </>)}
       </>)}
     </Panel>
   );

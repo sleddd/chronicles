@@ -12,6 +12,9 @@ import { AiAppSettings } from '../AiAppSettings.js';
 import { HideFromAiSettings } from '../HideFromAiSettings.js';
 import { Card, CardLabel, Note } from './parts.js';
 import { LegacyMoveCard } from './LegacyMoveCard.js';
+import { AboutYouCard } from './AboutYouCard.js';
+import { VoiceStyleCard } from './VoiceStyleCard.js';
+import { VoiceCard } from './VoiceCard.js';
 import { useEncryption } from '../../../contexts/EncryptionContext.js';
 import { useOptionalAuth } from '../../../contexts/AuthContext.js';
 import { useAssistantStore } from '../../../stores/assistantStore.js';
@@ -27,6 +30,10 @@ import { MAX_CHAT_NOTES } from '../../../utils/chatSave.js';
  *  - Chat: the AI chat switch (`chatEnabled` in the sealed aiConfig), the name, and while the chat
  *    is on, how it looks and "Notes for the AI" (`chatNotes`, sent with every message in Standard
  *    and Extended alike — the host's `chatNotes()`).
+ *  - What {name} knows about you: Smith's questions (interests, rather-not subjects, likes, dislikes),
+ *    sealed `aiAboutYou` (AboutYouCard).
+ *  - How {name} speaks: the voice style (`voiceStyle` in the assistant's settings, VoiceStyleCard).
+ *  - Voice: replies read aloud, ElevenLabs with the person's key or the browser's voices (VoiceCard).
  *  - Standard or Extended (in Standard, what Extended adds is said first).
  *  - The Chronicles AI app (Mac and iPad), for accounts it's offered to: it comes with Extended.
  *  - Moving Smith's AI Memory here (LegacyMoveCard): while anything is left to move or remove; moving needs Extended.
@@ -71,6 +78,10 @@ export function AssistantSettingsArea({ extended }: { extended: boolean }) {
       <SettingsGroup label="Chat">
         <ChatRows name={name} onHere={onHere} notHere={notHere} />
       </SettingsGroup>
+
+      <AboutYouCard name={name} />
+      <VoiceStyleCard name={name} />
+      <VoiceCard name={name} />
 
       {!extended && (
         <Card aria-label={`What Extended ${name} adds`}>

@@ -44,6 +44,7 @@ cleaning_services
 close
 cloud
 code
+content_copy
 contrast
 countertops
 credit_card
@@ -123,6 +124,7 @@ monitor_heart
 monitor_weight
 monitoring
 mood
+more_horiz
 movie
 music_note
 notifications
@@ -155,6 +157,7 @@ push_pin
 rainy
 ramen_dining
 receipt_long
+refresh
 remove
 repeat
 restaurant

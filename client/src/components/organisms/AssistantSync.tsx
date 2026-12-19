@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useAssistantSettingsSync } from '../../hooks/useAssistantSettings.js';
+import { useVoiceSettingSync } from '../../hooks/useSpeech.js';
 import { useAiReady, useAiChatEnabled } from '../../hooks/useAiReady.js';
 import { useSam } from '../../hooks/useSam.js';
 import { useAssistantStore } from '../../stores/assistantStore.js';
@@ -7,12 +8,13 @@ import { useAiChatStore, hasCurrentConsent } from '../../stores/aiChatStore.js';
 
 /*
  * Mounted once while the journal is unlocked (App.tsx): keeps the app-wide copy of the assistant's
- * settings current, and — in Extended, with the chat on and set up — asks Sam for the daily summary
+ * settings current (and the speech service's copy of its spoken voice, `aiVoice`), and — in Extended, with the chat on and set up — asks Sam for the daily summary
  * once this session, after the app has loaded. Sam decides whether one is due (once a day); a
  * failure is kept for the assistant's page to show quietly, never in the way.
  */
 export function AssistantSync() {
   useAssistantSettingsSync();
+  useVoiceSettingSync();
   return <DailySummaryOnce />;
 }
 

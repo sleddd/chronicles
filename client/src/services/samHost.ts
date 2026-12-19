@@ -265,6 +265,7 @@ function guardedReader(inner: ChroniclesReader, extended: () => boolean): Chroni
     today: guard(inner.today),
     goals: guard(inner.goals),
     health: guard(inner.health),
+    ...(inner.vision ? { vision: guard(inner.vision) } : {}),
   };
 }
 
@@ -292,7 +293,7 @@ function browserShield(): PrivacyShield {
 export function createBrowserHost(deps: BrowserHostDeps): SamHost {
   const send = deps.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
   const origin = deps.origin ?? (typeof window !== 'undefined' ? window.location.origin : 'http://localhost');
-  const reader = guardedReader(createChroniclesReader(), extendedNow);
+  const reader = guardedReader(createChroniclesReader({ readSetting: key => readSealedSetting(key, deps.decryptBytes) }), extendedNow);
 
   const chroniclesRequest = async (request: HostRequest): Promise<HostResponse> => {
     let url: URL;

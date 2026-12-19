@@ -5,13 +5,17 @@
  * own switch (`visibleToAi`, `topicHiddenFromAi`). Until the choices have been read everything
  * counts as hidden (services/aiPrivacy.ts), so nothing goes.
  *
- * Plain text only, and only what a read asks for. Nothing here touches the network: the reader is
- * built over the stores, so a read can't reach anything the app hasn't opened itself.
+ * Plain text only, and only what a read asks for. Nothing here touches the network itself: the
+ * reader is built over the stores, so a read can't reach anything the app hasn't opened itself. The
+ * one exception is the vision (Planning's Vision: their overall vision and each area's), a sealed
+ * setting (`goalCategories`) the host reads through the app's own settings (`readSetting`); it is
+ * kept back whole when "Your vision and goal categories" is hidden from AI.
  */
 import type { ChroniclesEntry, ChroniclesReader } from '@chronicles/sam';
 import type { DecryptedPost } from '@shared/crypto/types';
 import { useEntriesStore } from '../stores/entriesStore.js';
-import { topicHiddenFromAi, visibleToAi } from './aiPrivacy.js';
+import { featureHiddenFromAi, topicHiddenFromAi, visibleToAi } from './aiPrivacy.js';
+import { areaInfo, goalCategoryList, orderAreas, parseGoalCategories } from '../utils/goalCategories.js';
 import { stripHtml, builtinEntryName } from '../utils/stripHtml.js';
 import { toDateStr } from '../utils/dateUtils.js';
 
@@ -79,7 +83,26 @@ const named = (topic: string, ...names: string[]) => names.includes(topic.trim()
 const lines = (items: { entry: DecryptedPost; topic: string }[], none: string): string =>
   items.length ? items.map(i => `- ${i.topic ? `${i.topic}: ` : ''}${entryText(i.entry)}`).join('\n') : none;
 
-export function createChroniclesReader(): ChroniclesReader {
+export interface ChroniclesReaderDeps {
+  /** A sealed setting, opened (the host's: this tab's copy, else read from the server); undefined when none. */
+  readSetting?: (key: string) => Promise<unknown>;
+}
+
+/** Their vision as plain text: the overall vision, then each area's, in the order of the Planning dashboard; "" when none. */
+export function visionText(raw: unknown): string {
+  const config = parseGoalCategories(raw);
+  const overall = config.vision?.replace(/\s+/g, ' ').trim() ?? '';
+  const areas = orderAreas(goalCategoryList(config), config.areaOrder)
+    .map(name => [name, areaInfo(config, name).vision?.replace(/\s+/g, ' ').trim() ?? ''] as const)
+    .filter(([, vision]) => vision);
+  if (!overall && !areas.length) return '';
+  return [
+    ...(overall ? [`Their vision: ${overall}`] : []),
+    ...(areas.length ? [`Areas of life:\n${areas.map(([name, vision]) => `- ${name}: ${vision}`).join('\n')}`] : []),
+  ].join('\n\n');
+}
+
+export function createChroniclesReader(deps: ChroniclesReaderDeps = {}): ChroniclesReader {
   return {
     async topics() {
       return useEntriesStore.getState().topics.filter(t => !topicHiddenFromAi(t.id)).map(t => ({ id: t.id, name: t.name }));
@@ -155,6 +178,15 @@ export function createChroniclesReader(): ChroniclesReader {
         `Meals, last 7 days:\n${lines(meals.slice(0, 40), '- none')}`,
         `Exercise, last 7 days:\n${lines(exercise, '- none')}`,
       ].join('\n\n');
+    },
+
+    // Planning's Vision: never while "Your vision and goal categories" is hidden from AI (or the choices aren't read yet)
+    async vision() {
+      if (featureHiddenFromAi('vision') || !deps.readSetting) return '';
+      const raw = await deps.readSetting('goalCategories').catch(() => undefined);
+      // Checked again: the choice may have changed while the setting was read
+      if (featureHiddenFromAi('vision')) return '';
+      return visionText(raw);
     },
   };
 }
