@@ -17,7 +17,7 @@
  *  5. remember — a regenerated reply's memory changes undone; the memory note applied.
  *  6. save — both turns sealed and chained; every RECAP_EVERY_TURNS turns, the recap.
  */
-import type { AiTurnRow } from '@chronicles/shared';
+import { aboutThemFrom, isAboutThemEmpty, type AboutThem, type AiTurnRow, type AssistantSettings } from '@chronicles/shared';
 import type { ApprovalOutcome, ProviderInfo, SamHost, TurnEvent, TurnInput, TurnResult, TurnStep, WriteProposal } from '../contract.js';
 import { applyMemoryOperations, revertMemoryChanges } from '../memory/applyMemory.js';
 import { parseMemoryNote } from '../memory/memoryNote.js';
@@ -131,7 +131,7 @@ async function* inferStep(host: SamHost, options: Parameters<typeof inferWithToo
 // Standard
 // ---------------------------------------------------------------------------------------------
 
-async function* standardTurn(host: SamHost, input: TurnInput, info: ProviderInfo, names: Names): AsyncGenerator<TurnEvent> {
+async function* standardTurn(host: SamHost, input: TurnInput, info: ProviderInfo, names: Names, settings: AssistantSettings): AsyncGenerator<TurnEvent> {
   const buildStarted = Date.now();
   const chat = [...(input.openChat ?? [])];
   if (input.regenerate) {
@@ -147,7 +147,10 @@ async function* standardTurn(host: SamHost, input: TurnInput, info: ProviderInfo
   const messages = alternating(chat.map(entry => textMessage(entry.role === 'person' ? 'user' : 'assistant', entry.content)));
   const now = host.now();
   const system = {
-    stable: stableSystemPrompt({ names, mode: 'standard', chatNotes: await host.chatNotes(), chroniclesTools: false, summary: null }),
+    stable: stableSystemPrompt({
+      names, mode: 'standard', chatNotes: await host.chatNotes(), chroniclesTools: false, summary: null,
+      voice: { voiceStyle: settings.voiceStyle, spoken: input.spoken },
+    }),
     turn: turnSystemPrompt({ names, now, touchesRisk: input.touchesRisk, eatingConcern: input.eatingConcern }),
   };
   if (shieldChangesAny(host, [system.stable, system.turn, ...chat.map(entry => entry.content)])) system.turn += `\n\n${PII_PLACEHOLDER_NOTE}`;
@@ -170,7 +173,7 @@ async function* standardTurn(host: SamHost, input: TurnInput, info: ProviderInfo
 // Extended
 // ---------------------------------------------------------------------------------------------
 
-async function* extendedTurn(host: SamHost, input: TurnInput, info: ProviderInfo, names: Names): AsyncGenerator<TurnEvent> {
+async function* extendedTurn(host: SamHost, input: TurnInput, info: ProviderInfo, names: Names, settings: AssistantSettings): AsyncGenerator<TurnEvent> {
   const store = new AiStore(host);
   const now = host.now();
 
@@ -318,10 +321,14 @@ async function* extendedTurn(host: SamHost, input: TurnInput, info: ProviderInfo
   ]);
   const earlierProposals = [...opened].reverse().find(turn => turn.turn.proposals?.length)?.turn.proposals ?? [];
   const chroniclesTools = host.chronicles !== null;
+  const aboutYou = await readAboutThem(host);
   const system = {
-    stable: stableSystemPrompt({ names, mode: 'extended', chatNotes: await host.chatNotes(), chroniclesTools, summary: summary?.value ?? null }),
+    stable: stableSystemPrompt({
+      names, mode: 'extended', chatNotes: await host.chatNotes(), chroniclesTools, summary: summary?.value ?? null,
+      voice: { voiceStyle: settings.voiceStyle, spoken: input.spoken }, aboutYou: aboutYou.about,
+    }),
     turn: turnSystemPrompt({
-      names, now,
+      names, now, voiceStyle: settings.voiceStyle,
       lastConversation,
       conversationRecap: conversation?.value.summary,
       approvals: approvalLines(input.approvals, earlierProposals),
@@ -332,7 +339,8 @@ async function* extendedTurn(host: SamHost, input: TurnInput, info: ProviderInfo
   };
   if (shieldChangesAny(host, [system.stable, system.turn, input.message, ...standing.map(turn => turn.content)])) system.turn += `\n\n${PII_PLACEHOLDER_NOTE}`;
   const tools = toolsFor({ mode: 'extended', chronicles: chroniclesTools });
-  yield stepEvent('build', stepStarted, true, `${messages.length} messages; ${tools.length} tools${chroniclesTools ? '' : ' (no Chronicles access)'}`);
+  yield stepEvent('build', stepStarted, aboutYou.problem === undefined,
+    `${messages.length} messages; ${tools.length} tools${chroniclesTools ? '' : ' (no Chronicles access)'}${aboutYou.problem ? `; ${aboutYou.problem}` : ''}`);
 
   // 4. Infer
   let memoriesCache: ReturnType<AiStore['memories']> | null = null;
@@ -477,10 +485,21 @@ export async function* runTurn(host: SamHost, input: TurnInput): AsyncGenerator<
     const settings = await host.assistant();
     const info = await host.provider();
     const names = namesFor(settings.name, (await host.personName()) ?? undefined);
-    if (settings.mode === 'extended') yield* extendedTurn(host, input, info, names);
-    else yield* standardTurn(host, input, info, names);
+    if (settings.mode === 'extended') yield* extendedTurn(host, input, info, names, settings);
+    else yield* standardTurn(host, input, info, names, settings);
   } catch (error) {
     yield errorEvent(error);
+  }
+}
+
+/** "What {companion} knows about you" (the questionnaire), for the Extended prompt; one that can't be read is left out and reported. */
+export async function readAboutThem(host: SamHost): Promise<{ about: AboutThem | null; problem?: string }> {
+  try {
+    const answers = await host.aboutYou();
+    const about = answers ? aboutThemFrom(answers) : null;
+    return { about: about && !isAboutThemEmpty(about) ? about : null };
+  } catch (error) {
+    return { about: null, problem: `what they told the assistant about themselves couldn't be read: ${errorMessage(error)}` };
   }
 }
 

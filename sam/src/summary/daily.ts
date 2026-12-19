@@ -7,21 +7,29 @@
  *  1. Tidies memories with the light model (Smith's MemoryDreaming / MemoryMaintenance: merge
  *     duplicates, retire what is outdated, correct what changed). The model proposes; every
  *     proposal is checked here, and a memory the person wrote or edited is never changed.
- *  2. Writes the user summary's sections from the memories, the last 3 conversation recaps and,
- *     only when the host gives Chronicles access, recent entries (3 days, at most 15), today,
- *     goals and health. Sections the person edited are kept exactly as they are.
+ *  2. Writes the user summary's sections (Smith's MemorySummary: all of Chronicles is the
+ *     assistant's memory, the saved memories only what it wrote down) from what they told the
+ *     assistant in Settings (the questionnaire), every current memory, the last 10 conversation
+ *     recaps and, only when the host gives Chronicles access, their entries from the last 14 days
+ *     (spread across topics, capped), today, goals and vision, health and the list of their topics.
+ *     interestsAndBackground is a lasting profile of who they are; their interests, likes and
+ *     dislikes from Settings are then added to it by the code, as they gave them (never left to the
+ *     model). Sections the person edited are kept exactly as they are.
  * If writing the summary fails, the last good one stays and the problem is returned. A part that
  * failed while the summary was still written (a recap or title, tidying, a Chronicles read) is
  * returned as the problem too, with ok false; what the other parts did stands.
  */
 import {
-  AI_STORE_NOT_ENABLED, AI_VERSION_CONFLICT, USER_SUMMARY_SECTIONS, type AiMemory, type AiUserSummary, type UserSummarySection,
+  AI_STORE_NOT_ENABLED, AI_VERSION_CONFLICT, aboutThemFrom, isAboutThemEmpty, USER_SUMMARY_SECTIONS, type AboutThem, type AiMemory,
+  type AiUserSummary, type UserSummarySection,
 } from '@chronicles/shared';
-import type { DailySummaryResult, ProviderInfo, SamHost, Stored } from '../contract.js';
+import type { ChroniclesEntry, DailySummaryResult, ProviderInfo, SamHost, Stored } from '../contract.js';
 import { completeText } from '../providers/index.js';
 import {
-  SUMMARY_CONVERSATIONS_HEADING, SUMMARY_ENTRIES_HEADING, SUMMARY_FORMAT, SUMMARY_GOALS_HEADING, SUMMARY_HEALTH_HEADING,
-  SUMMARY_INSTRUCTIONS, SUMMARY_KEPT_HEADING, SUMMARY_MEMORIES_HEADING, SUMMARY_TODAY_HEADING, TIDY_CONVERSATIONS_HEADING,
+  SUMMARY_ABOUT_YOU_HEADING, SUMMARY_BACKGROUND_INSTRUCTION, SUMMARY_CHOSEN_LABELS, SUMMARY_CONVERSATIONS_HEADING, SUMMARY_ENTRIES_HEADING,
+  SUMMARY_FORMAT, SUMMARY_GOALS_HEADING, SUMMARY_HEALTH_HEADING, SUMMARY_INSTRUCTIONS, SUMMARY_KEPT_HEADING, SUMMARY_MEMORIES_HEADING,
+  SUMMARY_SETTINGS_APPENDED, SUMMARY_TODAY_HEADING, SUMMARY_TOPICS_HEADING, SUMMARY_VISION_HEADING, TIDY_CONVERSATIONS_HEADING,
+  ABOUT_YOU_LABELS,
   TIDY_FORMAT, TIDY_INSTRUCTIONS, TIDY_LIKELY_SAME_HEADING, TIDY_WRITTEN_BY_PERSON, USER_SUMMARY_SECTION_TITLES,
 } from '../prompts/pipelineTexts.js';
 import { namesFor, type Names } from '../prompts/systemPrompt.js';
@@ -38,10 +46,21 @@ const TIDY_MAX_OPERATIONS = 20;
 const LIKELY_SAME_OVERLAP = 0.5;
 const LIKELY_SAME_MAX_PAIRS = 40;
 const TIDY_CONVERSATIONS_READ = 10;
-const SUMMARY_CONVERSATIONS_READ = 3;
-const SUMMARY_ENTRY_DAYS = 3;
-const SUMMARY_ENTRY_LIMIT = 15;
-const SUMMARY_MAX_TOKENS = 8_000;
+/** Recaps of the most recent conversations given to the summary writer (MemorySummary.recentConversationLimit). */
+const SUMMARY_CONVERSATIONS_READ = 10;
+/** Their entries from this many days are read, at most SUMMARY_ENTRY_READ of them, newest first ... */
+export const SUMMARY_ENTRY_DAYS = 14;
+const SUMMARY_ENTRY_READ = 300;
+/** ... and at most this many go to the writer, no topic taking more than its share (MemorySummary.spread), each cut at a sentence end. */
+export const SUMMARY_ENTRY_LIMIT = 40;
+export const SUMMARY_ENTRIES_PER_TOPIC = 5;
+const SUMMARY_ENTRY_EXCERPT = 600;
+/** The most current memories given to the writer, newest first. */
+const SUMMARY_MEMORY_LIMIT = 300;
+const SUMMARY_TOPIC_LIMIT = 80;
+/** A section's longest text (the store's limit). */
+const SECTION_MAX_LENGTH = 8_000;
+const SUMMARY_MAX_TOKENS = 12_000;
 const TIDY_MAX_TOKENS = 4_000;
 
 export function isSummaryDue(compiledAt: string | null | undefined, now: Date): boolean {
@@ -191,13 +210,73 @@ async function tidyMemories(options: {
 // The user summary
 // ---------------------------------------------------------------------------------------------
 
+/** The most recent entries, newest first, with no topic taking more than its share (Smith's MemorySummary.spread). */
+export function spreadEntries(entries: ChroniclesEntry[], limit = SUMMARY_ENTRY_LIMIT, perTopic = SUMMARY_ENTRIES_PER_TOPIC): ChroniclesEntry[] {
+  const taken = new Map<string, number>();
+  const chosen: ChroniclesEntry[] = [];
+  for (const entry of [...entries].sort((first, second) => second.date.localeCompare(first.date))) {
+    if (chosen.length >= limit) break;
+    const count = taken.get(entry.topic) ?? 0;
+    if (count >= perTopic) continue;
+    taken.set(entry.topic, count + 1);
+    chosen.push(entry);
+  }
+  return chosen;
+}
+
+/** Text cut to at most `limit` characters, at the end of a sentence where there is one (MemoryDigest.endedAtSentence). */
+function excerpt(text: string, limit: number): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  if (flat.length <= limit) return flat;
+  const cut = flat.slice(0, limit);
+  const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '));
+  return end > limit / 2 ? cut.slice(0, end + 1) : `${cut.trimEnd()}…`;
+}
+
+const escapeForPattern = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Whether the text already names this item as a whole word or phrase (any case). */
+function alreadyNamed(text: string, item: string): boolean {
+  return new RegExp(`(^|[^\\p{L}\\p{N}])${escapeForPattern(item)}($|[^\\p{L}\\p{N}])`, 'iu').test(text);
+}
+
+/**
+ * interestsAndBackground with what they chose in Settings added after the model's text, as they
+ * gave it (Smith's MemorySummary.Chosen.lines): an "Interests, from Settings" line, then "Likes"
+ * and "Dislikes". An item the model's text already names is not repeated; a list with nothing left
+ * is left out. Never paraphrased: the items are aboutThemFrom's, word for word.
+ */
+export function withChosenInSettings(text: string | undefined, about: AboutThem | null): string | undefined {
+  if (!about) return text;
+  const written = (text ?? '').trim();
+  const lines = (Object.keys(SUMMARY_CHOSEN_LABELS) as (keyof typeof SUMMARY_CHOSEN_LABELS)[]).flatMap(part => {
+    const fresh = about[part].filter(item => !alreadyNamed(written, item));
+    return fresh.length ? [`${SUMMARY_CHOSEN_LABELS[part]}: ${fresh.join(', ')}.`] : [];
+  });
+  if (!lines.length) return text;
+  const chosen = lines.join('\n').slice(0, SECTION_MAX_LENGTH);
+  const room = SECTION_MAX_LENGTH - chosen.length - 2;
+  const head = written.length > room ? written.slice(0, Math.max(0, room)).trimEnd() : written;
+  return head ? `${head}\n\n${chosen}` : chosen;
+}
+
+/** The questionnaire's answers as the writer reads them, a line each (MemorySummary.Chosen.forWriter, with what they'd rather not talk about). */
+function aboutYouForWriter(about: AboutThem): string[] {
+  return (Object.keys(ABOUT_YOU_LABELS) as (keyof typeof ABOUT_YOU_LABELS)[])
+    .filter(part => about[part].length)
+    .map(part => `- ${ABOUT_YOU_LABELS[part]}: ${about[part].map(neutralizeNoteTags).join(', ')}`);
+}
+
 async function writeSections(options: {
   host: SamHost; info: ProviderInfo; names: Names; now: Date; toWrite: UserSummarySection[];
   kept: Partial<Record<UserSummarySection, string>>; material: string[];
+  /** Their interests, likes or dislikes from Settings will be added to interestsAndBackground after the model's text. */
+  chosenAppended: boolean;
 }): Promise<Partial<Record<UserSummarySection, string>>> {
   const { host, info, names } = options;
+  const fill = (text: string) => fillNames(text, names.companion, names.person);
   const system = [
-    fillNames(SUMMARY_INSTRUCTIONS, names.companion, names.person).replace('{today}', longDate(options.now)),
+    fill(SUMMARY_INSTRUCTIONS.replace('{background}', SUMMARY_BACKGROUND_INSTRUCTION)).replace('{today}', longDate(options.now)),
+    ...(options.chosenAppended ? [fill(SUMMARY_SETTINGS_APPENDED)] : []),
     SUMMARY_FORMAT.replace('{keys}', options.toWrite.join(', ')),
   ].join('\n\n');
   const keptLines = Object.entries(options.kept).map(([section, text]) =>
@@ -220,7 +299,7 @@ async function writeSections(options: {
   const sections: Partial<Record<UserSummarySection, string>> = {};
   for (const section of options.toWrite) {
     const value = parsed[section];
-    if (typeof value === 'string' && value.trim()) sections[section] = value.trim().slice(0, 8_000);
+    if (typeof value === 'string' && value.trim()) sections[section] = value.trim().slice(0, SECTION_MAX_LENGTH);
   }
   return sections;
 }
@@ -283,15 +362,25 @@ export async function runDailySummary(host: SamHost, options: { force?: boolean 
     const { memories } = await store.memories();
     const current = memories.filter(memory => memory.value.state === 'current');
 
-    // 2. The material
+    // 2. The material: what they told Sam in Settings, every current memory, the recent conversations, and their Chronicles
     const material: string[] = [];
+    let about: AboutThem | null = null;
+    try {
+      const answers = await host.aboutYou();
+      about = answers ? aboutThemFrom(answers) : null;
+      if (about && isAboutThemEmpty(about)) about = null;
+    } catch (error) {
+      problems.push(`Written without what they told ${names.companion} about themselves (couldn't read it: ${errorMessage(error)})`);
+    }
+    if (about) material.push(`${fillNames(SUMMARY_ABOUT_YOU_HEADING, names.companion, names.person)}\n${aboutYouForWriter(about).join('\n')}`);
     if (current.length) {
-      material.push(`${fillNames(SUMMARY_MEMORIES_HEADING, names.companion, names.person)}\n${current.map(memory =>
+      const newestFirst = [...current].sort((first, second) => second.updatedAt.localeCompare(first.updatedAt)).slice(0, SUMMARY_MEMORY_LIMIT);
+      material.push(`${fillNames(SUMMARY_MEMORIES_HEADING, names.companion, names.person)}\n${newestFirst.map(memory =>
         `- (${memory.value.kind}${memory.value.subject ? `; ${memory.value.subject}` : ''}${memory.value.occurredAt ? `; ${memory.value.occurredAt.slice(0, 10)}` : ''}) ${neutralizeNoteTags(memory.value.text)}`).join('\n')}`);
     }
     const recentRecaps = recaps.slice(0, SUMMARY_CONVERSATIONS_READ);
     if (recentRecaps.length) {
-      material.push(`${SUMMARY_CONVERSATIONS_HEADING}\n${recentRecaps.map(recap => `- ${recap.day}: ${neutralizeNoteTags(recap.text)}`).join('\n')}`);
+      material.push(`${fillNames(SUMMARY_CONVERSATIONS_HEADING, names.companion, names.person)}\n${recentRecaps.map(recap => `- ${recap.day}: ${neutralizeNoteTags(recap.text)}`).join('\n')}`);
     }
     let usedChronicles = false;
     const chronicles = host.chronicles;
@@ -304,11 +393,15 @@ export async function runDailySummary(host: SamHost, options: { force?: boolean 
           problems.push(`Written without ${label} (couldn't read it: ${errorMessage(error)})`);
         }
       };
-      await read('recent entries', SUMMARY_ENTRIES_HEADING, async () => (await chronicles.recentEntries({ days: SUMMARY_ENTRY_DAYS, limit: SUMMARY_ENTRY_LIMIT }))
-        .slice(0, SUMMARY_ENTRY_LIMIT).map(entry => `- ${entry.date} · ${entry.topic}: ${entry.text.slice(0, 1_500)}`).join('\n'));
+      await read('recent entries', SUMMARY_ENTRIES_HEADING, async () =>
+        spreadEntries(await chronicles.recentEntries({ days: SUMMARY_ENTRY_DAYS, limit: SUMMARY_ENTRY_READ }))
+          .map(entry => `- ${entry.date}${entry.topic ? ` · ${entry.topic}` : ''}: ${excerpt(entry.text, SUMMARY_ENTRY_EXCERPT)}`).join('\n'));
       await read('today', SUMMARY_TODAY_HEADING, () => chronicles.today());
       await read('goals', SUMMARY_GOALS_HEADING, () => chronicles.goals());
+      if (chronicles.vision) await read('their vision', SUMMARY_VISION_HEADING, () => chronicles.vision!());
       await read('health', SUMMARY_HEALTH_HEADING, () => chronicles.health());
+      await read('their topics', SUMMARY_TOPICS_HEADING, async () =>
+        (await chronicles.topics()).slice(0, SUMMARY_TOPIC_LIMIT).map(topic => topic.name).filter(Boolean).join(', '));
     }
 
     // 3. Write, keeping the person's sections as they are
@@ -322,10 +415,17 @@ export async function runDailySummary(host: SamHost, options: { force?: boolean 
     let written: Partial<Record<UserSummarySection, string>> = {};
     if (material.length > 0 && toWrite.length > 0) {
       try {
-        written = await writeSections({ host, info, names, now, toWrite, kept, material });
+        const chosenAppended = !!about && (about.interests.length + about.likes.length + about.dislikes.length) > 0
+          && toWrite.includes('interestsAndBackground');
+        written = await writeSections({ host, info, names, now, toWrite, kept, material, chosenAppended });
       } catch (error) {
         return { ok: false, problem: `The summary couldn't be written: ${errorMessage(error)}${problems.length ? ` ${problems.join(' ')}` : ''}`, tidied: tidy.tidied, recapped, titled };
       }
+    }
+    // What they chose in Settings, after the model's text, as they gave it (not when they wrote the section themselves)
+    if (toWrite.includes('interestsAndBackground')) {
+      const background = withChosenInSettings(written.interestsAndBackground, about);
+      if (background) written.interestsAndBackground = background;
     }
     const compiledAt = now.toISOString();
     const save = async (base: typeof existing) => {

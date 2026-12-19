@@ -11,13 +11,15 @@ import { AiStore } from '../store/aiStore.js';
 import { toolsFor } from '../tools/tools.js';
 import { errorMessage } from '../util/text.js';
 import { conversationTime, describeWhen, localDayKey, longDate } from '../util/time.js';
-import { CONTINUE_WITHIN_MS } from './turn.js';
+import { CONTINUE_WITHIN_MS, readAboutThem } from './turn.js';
 
 export interface PromptReadoutOptions {
   /** The conversation open in the chat (Extended). */
   conversationId?: string;
   touchesRisk?: boolean;
   eatingConcern?: boolean;
+  /** As for a reply read aloud (the voice is on). */
+  spoken?: boolean;
 }
 
 export async function systemPromptReadout(host: SamHost, options: PromptReadoutOptions = {}): Promise<string> {
@@ -26,12 +28,13 @@ export async function systemPromptReadout(host: SamHost, options: PromptReadoutO
   const names = namesFor(settings.name, (await host.personName()) ?? undefined);
   const now = host.now();
   const notes: string[] = [];
+  const voice = { voiceStyle: settings.voiceStyle, spoken: options.spoken };
 
   let stable: string;
   let turn: string;
   let tools;
   if (settings.mode !== 'extended') {
-    stable = stableSystemPrompt({ names, mode: 'standard', chatNotes: await host.chatNotes(), chroniclesTools: false, summary: null });
+    stable = stableSystemPrompt({ names, mode: 'standard', chatNotes: await host.chatNotes(), chroniclesTools: false, summary: null, voice });
     turn = turnSystemPrompt({ names, now, touchesRisk: options.touchesRisk, eatingConcern: options.eatingConcern });
     tools = toolsFor({ mode: 'standard', chronicles: false });
   } else {
@@ -59,9 +62,11 @@ export async function systemPromptReadout(host: SamHost, options: PromptReadoutO
       notes.push(`Conversations couldn't be read: ${errorMessage(error)}`);
     }
     const chroniclesTools = host.chronicles !== null;
-    stable = stableSystemPrompt({ names, mode: 'extended', chatNotes: await host.chatNotes(), chroniclesTools, summary });
+    const aboutYou = await readAboutThem(host);
+    if (aboutYou.problem) notes.push(`Left out: ${aboutYou.problem}.`);
+    stable = stableSystemPrompt({ names, mode: 'extended', chatNotes: await host.chatNotes(), chroniclesTools, summary, voice, aboutYou: aboutYou.about });
     turn = turnSystemPrompt({
-      names, now, lastConversation, conversationRecap,
+      names, now, lastConversation, conversationRecap, voiceStyle: settings.voiceStyle,
       touchesRisk: options.touchesRisk, eatingConcern: options.eatingConcern,
       // As for a next message that says more than a few words (a short one gets the lead line instead)
       respond: { today: longDate(now), talkedToday, lastWord: 'keepGoing' },

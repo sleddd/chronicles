@@ -7,13 +7,13 @@
  *    what happened to the last proposals, the safety rules when the app asks for them, and the
  *    local time.
  */
-import { USER_SUMMARY_SECTIONS, type AiUserSummary } from '@chronicles/shared';
+import { USER_SUMMARY_SECTIONS, type AboutThem, type AiUserSummary } from '@chronicles/shared';
 import {
   EXPRESSIVE_DELIVERY_SECTION, IDENTITY_SECTION, OPENING_PARAGRAPHS, OWNER_RULES, OWNER_RULES_HEADING,
   PERSON_FALLBACK, VOICE_PROFILE_NAME, VOICE_SECTION, WHO_IS_WHO,
 } from './coreTexts.js';
 import {
-  APPROVALS_HEADING, CONTEXT_HEADING, CONVERSATION_RECAP_HEADING, EXTENDED_NO_CHRONICLES_NOTE, LAST_CONVERSATION_LINE,
+  ABOUT_YOU_HEADING, ABOUT_YOU_LABELS, ABOUT_YOU_RATHER_NOT_RULE, APPROVALS_HEADING, CONTEXT_HEADING, CONVERSATION_RECAP_HEADING, EXTENDED_NO_CHRONICLES_NOTE, LAST_CONVERSATION_LINE,
   LOCAL_TIME_HEADING, MEMORY_NOTE_INSTRUCTIONS, STANDARD_MODE_NOTE, TOOLS_DATA_NOTE, TOOLS_NOTE_CHRONICLES,
   TOOLS_NOTE_STORE, USER_SUMMARY_EMPTY, USER_SUMMARY_HEADING, USER_SUMMARY_SECTION_TITLES, chatNotesBlock,
 } from './pipelineTexts.js';
@@ -23,6 +23,7 @@ import {
   BACKSTORY, CHARACTER_PROFILE, conversationRules, EXAMPLES, LOOKUP_WITH_CHRONICLES, LOOKUP_WITHOUT_CHRONICLES, memorySection, NEVER_SAY_RULE,
   safetyAndGuardrails, TEXTUAL_STYLE, VOICE_AND_AUDIO,
 } from './extendedPrompt.js';
+import { chosenVoice, VOICE_CUES, voiceStyleReminder, voiceStyleTags, voiceStyleText } from './voiceStyles.js';
 import { fillNames } from '../util/text.js';
 import { longDateTime } from '../util/time.js';
 
@@ -36,13 +37,73 @@ export function namesFor(companionName: string, personName?: string): Names {
   return { companion: companionName.trim() || 'Sam', person: person ? person : PERSON_FALLBACK };
 }
 
+/** How the reply is put into words: the voice style chosen in the assistant's settings, and whether the reply is read aloud. */
+export interface VoiceOptions {
+  /** The assistant's `voiceStyle` (unset: Familiar Expressive, the owner's own text). */
+  voiceStyle?: string;
+  /** The reply will be read aloud: Smith's voice cues go with the voice. */
+  spoken?: boolean;
+}
+
+/**
+ * Standard's voice, straight under Identity as Smith placed it (SmithContext.stableBlocks): the
+ * chosen voice (the owner's VOICE_SECTION when unset or Familiar Expressive; none for "No set
+ * voice"; otherwise the library's voice), then the voice cues when the reply is read aloud.
+ */
+export function standardVoiceSection(voice: VoiceOptions = {}): string | null {
+  const chosen = chosenVoice(voice.voiceStyle);
+  const parts: string[] = [];
+  if (chosen.kind === 'owner') parts.push(VOICE_SECTION);
+  else if (chosen.kind === 'profile') parts.push(voiceStyleText(chosen.profile, voice.spoken === true));
+  if (voice.spoken) parts.push(VOICE_CUES);
+  return parts.length ? parts.join('\n\n') : null;
+}
+
+/** Extended's <textual_style> and <examples>: the owner's own (unset or Familiar Expressive), none ("No set voice"), or the chosen voice's in the owner's tags. */
+export function extendedVoiceSections(voice: VoiceOptions = {}): string[] {
+  const chosen = chosenVoice(voice.voiceStyle);
+  if (chosen.kind === 'owner') return [TEXTUAL_STYLE, EXAMPLES];
+  if (chosen.kind === 'none') return [];
+  const { textualStyle, examples } = voiceStyleTags(chosen.profile, voice.spoken === true);
+  return examples ? [textualStyle, examples] : [textualStyle];
+}
+
+/** The owner's <voice_and_audio>, with the voice cues after their text when the reply is read aloud. */
+export function voiceAndAudio(spoken: boolean | undefined): string {
+  return spoken ? VOICE_AND_AUDIO.replace(/\n<\/voice_and_audio>$/, `\n\n${VOICE_CUES}\n</voice_and_audio>`) : VOICE_AND_AUDIO;
+}
+
+/** The last word of the turn about the voice (LinguisticPrompt.reminder): the owner's, the chosen voice's, or none for "No set voice". */
+export function voiceReminder(voiceStyle: string | undefined): string | null {
+  const chosen = chosenVoice(voiceStyle);
+  if (chosen.kind === 'owner') return VOICE_REMINDER;
+  if (chosen.kind === 'none') return null;
+  return voiceStyleReminder(chosen.profile);
+}
+
+/**
+ * "What {person} told you about themselves": the questionnaire's answers (aboutThemFrom), in the
+ * Extended memory section as they gave them, never waiting for the daily summary. Only the parts
+ * they answered; with the rather-not rule when they named any. Null when nothing was answered.
+ */
+export function aboutYouBlock(about: AboutThem | null | undefined): string | null {
+  if (!about) return null;
+  const lines = (Object.keys(ABOUT_YOU_LABELS) as (keyof typeof ABOUT_YOU_LABELS)[])
+    .filter(part => about[part].length)
+    .map(part => `${ABOUT_YOU_LABELS[part]}: ${about[part].join(', ')}`);
+  if (!lines.length) return null;
+  if (about.ratherNotTalkAbout.length) lines.push(ABOUT_YOU_RATHER_NOT_RULE);
+  return [ABOUT_YOU_HEADING, ...lines].join('\n');
+}
+
 /** Who is who, Identity, the voice, the opening paragraphs, the rules, Expressive delivery (Smith's CompanionSystemPrompt.text). */
-export function coreIdentity(names: Names): string {
+export function coreIdentity(names: Names, voice: VoiceOptions = {}): string {
   const rules = [OWNER_RULES_HEADING, ...OWNER_RULES].join('\n');
+  const voiceSection = standardVoiceSection(voice);
   const sections = [
     WHO_IS_WHO,
     `## ${IDENTITY_SECTION.heading}\n${IDENTITY_SECTION.text}`,
-    VOICE_SECTION,
+    ...(voiceSection ? [voiceSection] : []),
     ...OPENING_PARAGRAPHS,
     rules,
     `## ${EXPRESSIVE_DELIVERY_SECTION.heading}\n${EXPRESSIVE_DELIVERY_SECTION.text}`,
@@ -76,6 +137,10 @@ export interface StablePromptOptions {
   summary: AiUserSummary | null;
   /** "Notes for the AI" (both modes), after the core identity and before the medical and age rules, as the chat placed them. */
   chatNotes?: string;
+  /** The voice style and whether the reply is read aloud (both modes). */
+  voice?: VoiceOptions;
+  /** Extended: what they answered in "What {companion} knows about you" (aboutThemFrom). */
+  aboutYou?: AboutThem | null;
 }
 
 /** The part of the system prompt that stays the same from turn to turn (cached). */
@@ -85,15 +150,15 @@ export function stableSystemPrompt(options: StablePromptOptions): string {
   const notes = chatNotesBlock(options.chatNotes ?? '');
   if (options.mode === 'standard') {
     // Chronicles' medical and age rules, in every chat as they always were (shared/src/ai/safety.ts)
-    return [coreIdentity(names), NEVER_SAY_RULE, ...(notes ? [notes] : []), MEDICAL_RULES, AGE_RULES, fill(STANDARD_MODE_NOTE)].join('\n\n');
+    return [coreIdentity(names, options.voice), NEVER_SAY_RULE, ...(notes ? [notes] : []), MEDICAL_RULES, AGE_RULES, fill(STANDARD_MODE_NOTE)].join('\n\n');
   }
   // Extended: the owner's character card (extendedPrompt.ts), in their order
   return [
-    CHARACTER_PROFILE, BACKSTORY, TEXTUAL_STYLE, EXAMPLES, VOICE_AND_AUDIO,
+    CHARACTER_PROFILE, BACKSTORY, ...extendedVoiceSections(options.voice), voiceAndAudio(options.voice?.spoken),
     conversationRules(options.chroniclesTools ? LOOKUP_WITH_CHRONICLES : LOOKUP_WITHOUT_CHRONICLES),
     ...(notes ? [notes] : []),
     safetyAndGuardrails(MEDICAL_RULES, AGE_RULES),
-    memorySection(summarySections(options.summary)),
+    memorySection(summarySections(options.summary), aboutYouBlock(options.aboutYou)),
   ].map(fill).join('\n\n');
 }
 
@@ -109,6 +174,8 @@ export interface TurnPromptOptions {
   touchesRisk?: boolean;
   /** An eating concern was flagged in this conversation: the eating rules go on top of the safe rules. */
   eatingConcern?: boolean;
+  /** The assistant's voice style, for the voice reminder (Extended's last word). */
+  voiceStyle?: string;
   /** Extended: the date line, the earlier-today line, and the last word of the turn with the voice reminder. */
   respond?: {
     /** The local date, said in full ("Saturday, December 19, 2026"). */
@@ -138,7 +205,8 @@ export function turnSystemPrompt(options: TurnPromptOptions): string {
   // Last, nearest the reply: who leads this reply, then how to say it
   if (options.respond) {
     parts.push(fill(options.respond.lastWord === 'lead' ? LEAD_LINE : KEEP_GOING_LINE));
-    parts.push(VOICE_REMINDER);
+    const reminder = voiceReminder(options.voiceStyle);
+    if (reminder) parts.push(reminder);
   }
   return parts.join('\n\n');
 }

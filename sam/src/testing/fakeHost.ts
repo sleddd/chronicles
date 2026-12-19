@@ -402,7 +402,9 @@ export class FakeChronicles implements ChroniclesReader {
     if (this.failing.has(name)) throw new Error(`${name} failed on purpose`);
   }
   async topics() { this.check('topics'); return [{ id: 1, name: 'Journal' }, { id: 2, name: 'Meals' }]; }
-  async recentEntries(_options: { days: number; limit: number }) { this.check('recentEntries'); return this.entries; }
+  /** What each recentEntries call asked for. */
+  entryRequests: { days: number; limit: number }[] = [];
+  async recentEntries(options: { days: number; limit: number }) { this.check('recentEntries'); this.entryRequests.push(options); return this.entries; }
   async searchEntries(query: string, options?: { topic?: string }) {
     this.check('searchEntries');
     return this.entries.filter(entry => (!query || entry.text.toLowerCase().includes(query.toLowerCase())) && (!options?.topic || entry.topic === options.topic));
@@ -410,6 +412,7 @@ export class FakeChronicles implements ChroniclesReader {
   async today() { this.check('today'); return 'Dentist at 3 PM.'; }
   async goals() { this.check('goals'); return 'Run a half marathon in May.'; }
   async health() { this.check('health'); return 'Slept 7 hours.'; }
+  async vision() { this.check('vision'); return 'Career: build tools people love.'; }
 }
 
 export class FakeHost implements SamHost {

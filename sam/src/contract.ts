@@ -78,6 +78,8 @@ export interface ChroniclesReader {
   goals(): Promise<string>;
   /** Health: conditions, medications, allergies, recent days (sleep, steps, water, mood), as plain text. */
   health(): Promise<string>;
+  /** Their vision (the areas of life and what they want in each, the "Vision" page), as plain text; "" when none or hidden from AI ("Your vision and goal categories"). Optional: the daily summary reads it when the host gives it. */
+  vision?(): Promise<string>;
 }
 
 export interface ChroniclesEntry {
@@ -331,7 +333,7 @@ export interface Sam {
   /** Delete the last exchange of a stored conversation (Extended): withdrawn by a marker turn, its memories undone. */
   deleteLastExchange(conversationId: string): Promise<void>;
   /** "Output the full system prompt": what the next message would send (system prompt in its two parts, and the tools), built as a turn builds it. No model call, nothing saved. */
-  systemPrompt(options?: { conversationId?: string; touchesRisk?: boolean; eatingConcern?: boolean }): Promise<string>;
+  systemPrompt(options?: { conversationId?: string; touchesRisk?: boolean; eatingConcern?: boolean; spoken?: boolean }): Promise<string>;
 }
 
 // Re-exported for hosts and apps

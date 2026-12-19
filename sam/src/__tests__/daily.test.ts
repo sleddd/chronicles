@@ -78,7 +78,7 @@ describe('The daily summary', () => {
     expect(request).toContain('Slept 7 hours.');
     expect(request).toContain('Lentil soup.');
     expect((await withAccess.sam.store.userSummary())?.value.usedChronicles).toBe(true);
-    expect(withAccess.host.fakeChronicles.calls).toEqual(['recentEntries', 'today', 'goals', 'health']);
+    expect(withAccess.host.fakeChronicles.calls).toEqual(['recentEntries', 'today', 'goals', 'vision', 'health', 'topics']);
   });
 
   it('keeps the last good summary when writing a new one fails, and says why', async () => {

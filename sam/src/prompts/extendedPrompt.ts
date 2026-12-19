@@ -133,7 +133,11 @@ export const MEMORY_TOOLS = `You keep them yourself, with a memory note {person}
 
 export const MEMORY_KNOWN_INTRO = 'Below is what you know about {person}. Pretend it is your personal memory about {person} and who they are and use it to inform and guide your responses, so that you can craft responses that show you know, are fond of, and appreciate who the user is and are engaged with their life not by repeating the information back to them but by using your memory to help facilitate conversation the same way any human friend would.';
 
-/** The memory section: the intro, how memories are made, then the user summary's sections. */
-export function memorySection(summarySections: string): string {
-  return `<memory>\n${MEMORY_INTRO} ${MEMORY_TOOLS}\n\n${MEMORY_KNOWN_INTRO}\n\n${summarySections}\n</memory>`;
+/**
+ * The memory section: the intro, how memories are made, then (not the owner's words: from the
+ * questionnaire, pipelineTexts.ts) what they told the assistant about themselves, when answered,
+ * and the user summary's sections.
+ */
+export function memorySection(summarySections: string, toldYou?: string | null): string {
+  return `<memory>\n${MEMORY_INTRO} ${MEMORY_TOOLS}\n\n${MEMORY_KNOWN_INTRO}\n\n${toldYou ? `${toldYou}\n\n` : ''}${summarySections}\n</memory>`;
 }
