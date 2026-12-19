@@ -11,7 +11,7 @@
  * Plan: docs/SAM_HARNESS_PLAN.md.
  */
 import type {
-  AiApp, AiMemory, AiMemoryChange, AiTable, AssistantSettings, UserSummarySection,
+  AiApp, AiLetter, AiMemory, AiMemoryChange, AiTable, AiUserSummary, AssistantSettings, UserSummarySection,
 } from '@chronicles/shared';
 
 // ---------------------------------------------------------------------------------------------
@@ -196,8 +196,50 @@ export interface DailySummaryResult {
   tidied: string[];
 }
 
+/** A record from the AI store, opened: its id, version and timestamps beside what it holds. */
+export interface Stored<Value> {
+  id: string;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+  value: Value;
+}
+
+/**
+ * The AI store, for the assistant's view (and Sam itself). Extended only: every method rejects
+ * with AI_STORE_NOT_ENABLED when the account has no AI tables. Saving bumps the version and
+ * seals with the associated data; an edit made here is marked editedByPerson.
+ */
+export interface AiStoreApi {
+  status(): Promise<{ enabled: boolean }>;
+  /** Turning Extended on: creates the account's AI tables (the server's POST /api/ai/enable). */
+  enable(): Promise<void>;
+  /** Turning Extended off: keep the data for later, or delete every AI table now. */
+  disable(options: { keep: boolean }): Promise<void>;
+
+  memories(): Promise<Stored<AiMemory>[]>;
+  saveMemory(memory: AiMemory, existing?: { id: string; version: number }): Promise<Stored<AiMemory>>;
+  deleteMemory(id: string): Promise<void>;
+
+  letters(): Promise<Stored<AiLetter>[]>;
+  saveLetter(letter: AiLetter, existing?: { id: string; version: number }): Promise<Stored<AiLetter>>;
+  deleteLetter(id: string): Promise<void>;
+
+  userSummary(): Promise<(Stored<AiUserSummary> & { compiledAt: string }) | null>;
+  /** The person's edit of one section: kept as written until they clear it (text null). */
+  editUserSummarySection(section: UserSummarySection, text: string | null): Promise<void>;
+
+  /** Title or recap edited by the person. */
+  editConversation(id: string, change: { title?: string; summary?: string }): Promise<void>;
+  /** Deletes the conversation and its turns; with `withMemories`, the memories it produced too. */
+  deleteConversation(id: string, options: { withMemories: boolean }): Promise<void>;
+}
+
 /** The assistant: one instance per host. Holds no session; every call reads what it needs. */
 export interface Sam {
+  store: AiStoreApi;
+  /** Ask for a letter (Extended): written in the assistant's voice, saved to the letters table. */
+  writeLetter(request: { prompt: string; title?: string; character?: string; wallpaper?: string }): Promise<Stored<AiLetter>>;
   turn(input: TurnInput): AsyncIterable<TurnEvent>;
   /** Extended only (empty in Standard). */
   conversations(): Promise<ConversationListItem[]>;
@@ -209,4 +251,4 @@ export interface Sam {
 }
 
 // Re-exported for hosts and apps
-export type { AiMemory, AiMemoryChange, AiTable, AssistantSettings };
+export type { AiLetter, AiMemory, AiMemoryChange, AiTable, AiUserSummary, AssistantSettings };
