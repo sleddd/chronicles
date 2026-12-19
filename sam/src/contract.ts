@@ -164,6 +164,8 @@ export interface TurnInput {
   approvals?: ApprovalOutcome[];
   /** The app's safety screening found risk in this message (stricter rules; see chatSafety). */
   touchesRisk?: boolean;
+  /** The app's screening flagged an eating concern in this conversation: Chronicles' eating rules go on top of the safe rules. */
+  eatingConcern?: boolean;
   /** Standard mode: the open chat so far (nothing is stored in Standard). */
   openChat?: { role: 'person' | 'assistant'; content: string }[];
   signal?: AbortSignal;

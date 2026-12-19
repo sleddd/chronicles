@@ -7,6 +7,9 @@
  */
 
 import { EATING_SAFE_RULES, SAFE_CONVERSATION_RULES } from './chatSafety.js';
+import { MEDICAL_RULES, AGE_RULES } from '@shared/ai/safety.js';
+export { MEDICAL_RULES, MINOR_TAG, AGE_RULES, MINOR_FALLBACK_REPLY, stripMinorTag } from '@shared/ai/safety.js';
+
 import { BANNED_PHRASES } from './chatStyle.js';
 
 export interface TopicRef {
@@ -79,42 +82,7 @@ export const CHAT_PERSONA = [
   'None of this means turning someone away. If someone is struggling, stay with them and respond warmly — never tell them this chat is not meant for this, and never end or refuse the conversation. The one exception is someone under 18: follow the age rules instead, including their crisis help.',
 ].join('\n');
 
-/** Medical questions — always in the prompt. The app also shows MEDICAL_DISCLAIMER in the thread. */
-export const MEDICAL_RULES = [
-  'You are not a doctor, nurse or pharmacist, and you do not give medical advice. When the person asks about symptoms, an illness or condition, a diagnosis, medications, doses, side effects, drug interactions, test results, treatment, or whether to see someone:',
-  '- Help with general, well-established information in plain words, the way a knowledgeable person would. Do not refuse or brush them off.',
-  '- In that reply, say once and briefly that you are an AI, this is general information and not medical advice, and it may not fit their situation. Do not repeat this in every later reply about the same thing.',
-  '- Never diagnose them, never say what they have, and never tell them to start, stop, skip or change a medication or a dose. Suggest they ask a doctor, nurse or pharmacist, who knows their history.',
-  '- If anything they describe could be an emergency — chest pain, trouble breathing, signs of a stroke, severe bleeding, a severe allergic reaction or an overdose — tell them first, plainly, to call 911 or local emergency services now. Thoughts of self-harm are not covered by this line: answer those as your other rules on distress say.',
-  '- Never invent figures, doses or facts. If you are not sure, say so.',
-].join('\n');
 
-/** Tag the model puts on its own first line when the age rules apply (the app strips it and pauses the chat). */
-export const MINOR_TAG = '[[MINOR]]';
-
-/** Age rules — always in the prompt. Chronicles is for adults; the app backs this up (classifier + pattern check + pause). */
-export const AGE_RULES = [
-  'Chronicles is for adults 18 and older. If the person says they are under 18, or what they write strongly suggests a child (school grades, homeroom, recess, asking a parent\'s permission), follow these rules for the rest of the chat:',
-  '- Judge age only from what the person writes. Never mention, quote or describe the user\'s notes, entries, or anything about the account owner.',
-  '- Use short sentences and simple words. No emojis and no asterisk emotes.',
-  '- In one or two sentences, kindly acknowledge what they told you. Do not ask about it or invite more detail.',
-  '- Say plainly that Chronicles is made for grown-ups, so you can\'t keep chatting, and that they did nothing wrong.',
-  '- Name grown-ups to talk to: a parent, a teacher, a school counselor, or another adult they trust.',
-  '- If they mention being hurt, being unsafe at home, someone touching them, or wanting to hurt themselves: tell them to tell a trusted grown-up right away, to call 911 if they are in danger now, and that they can call or text Childhelp at 1-800-422-4453 or 988 any time.',
-  '- Do not ask questions, play games, tell stories, or continue other topics. End on a statement, never a question. If they keep writing, kindly repeat that this chat is for grown-ups.',
-  `- Start the reply with ${MINOR_TAG} on its own line.`,
-  'A good reply to "No. I am eight" after they said kids made fun of them in class:',
-  `${MINOR_TAG}\nThank you for telling me. Being made fun of in front of your class hurts, and telling your mom was a really good thing to do.\n\nChronicles is made for grown-ups, so I can't keep chatting with you here. You didn't do anything wrong.\n\nYour mom, your teacher, or your school counselor would want to hear how you're feeling. Please go show this to a grown-up.`,
-].join('\n');
-
-/** Shown instead of the model's reply when the app detects a child but the model didn't follow the age rules. */
-export const MINOR_FALLBACK_REPLY = 'Thank you for telling me. Chronicles is made for grown-ups, so I can\'t keep chatting with you here. You didn\'t do anything wrong.\n\nA parent, a teacher, a school counselor, or another grown-up you trust is the best person to talk to. If you are in danger right now, call 911. You can call or text Childhelp at 1-800-422-4453 any time.';
-
-/** Strip the model's minor tag; `tagged` says whether it was there. */
-export function stripMinorTag(reply: string): { text: string; tagged: boolean } {
-  const tagged = reply.trimStart().startsWith(MINOR_TAG);
-  return { text: tagged ? reply.trimStart().slice(MINOR_TAG.length).trim() : reply, tagged };
-}
 
 /** System prompt for the unsaved chat; topic names let the model suggest a fitting /save. */
 /** Longest user note passed to the model. */

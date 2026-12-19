@@ -146,7 +146,7 @@ async function* standardTurn(host: SamHost, input: TurnInput, info: ProviderInfo
   const now = host.now();
   const system = {
     stable: stableSystemPrompt({ names, mode: 'standard', chroniclesTools: false, summary: null }),
-    turn: turnSystemPrompt({ names, now, touchesRisk: input.touchesRisk }),
+    turn: turnSystemPrompt({ names, now, touchesRisk: input.touchesRisk, eatingConcern: input.eatingConcern }),
   };
   if (shieldChangesAny(host, [system.stable, system.turn, ...chat.map(entry => entry.content)])) system.turn += `\n\n${PII_PLACEHOLDER_NOTE}`;
   const tools = toolsFor({ mode: 'standard', chronicles: false });
@@ -306,7 +306,7 @@ async function* extendedTurn(host: SamHost, input: TurnInput, info: ProviderInfo
       lastConversation,
       conversationRecap: conversation?.value.summary,
       approvals: approvalLines(input.approvals, earlierProposals),
-      touchesRisk: input.touchesRisk,
+      touchesRisk: input.touchesRisk, eatingConcern: input.eatingConcern,
     }),
   };
   if (shieldChangesAny(host, [system.stable, system.turn, input.message, ...standing.map(turn => turn.content)])) system.turn += `\n\n${PII_PLACEHOLDER_NOTE}`;

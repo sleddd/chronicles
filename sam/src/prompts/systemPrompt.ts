@@ -17,7 +17,7 @@ import {
   LOCAL_TIME_HEADING, MEMORY_NOTE_INSTRUCTIONS, PROPOSALS_NOTE, STANDARD_MODE_NOTE, TOOLS_DATA_NOTE, TOOLS_NOTE_CHRONICLES,
   TOOLS_NOTE_STORE, USER_SUMMARY_EMPTY, USER_SUMMARY_HEADING, USER_SUMMARY_SECTION_TITLES,
 } from './pipelineTexts.js';
-import { SAFE_CONVERSATION_RULES } from './safetyTexts.js';
+import { AGE_RULES, EATING_SAFE_RULES, MEDICAL_RULES, SAFE_CONVERSATION_RULES } from '@chronicles/shared';
 import { fillNames } from '../util/text.js';
 import { longDateTime } from '../util/time.js';
 
@@ -67,7 +67,8 @@ export interface StablePromptOptions {
 export function stableSystemPrompt(options: StablePromptOptions): string {
   const { names } = options;
   const fill = (text: string) => fillNames(text, names.companion, names.person);
-  const parts = [coreIdentity(names)];
+  // Chronicles' medical and age rules, in every chat as they always were (shared/src/ai/safety.ts)
+  const parts = [coreIdentity(names), MEDICAL_RULES, AGE_RULES];
   if (options.mode === 'standard') {
     parts.push(fill(STANDARD_MODE_NOTE));
     return parts.join('\n\n');
@@ -91,6 +92,8 @@ export interface TurnPromptOptions {
   /** What the person did with the last reply's proposals, one line each. */
   approvals?: string[];
   touchesRisk?: boolean;
+  /** An eating concern was flagged in this conversation: the eating rules go on top of the safe rules. */
+  eatingConcern?: boolean;
 }
 
 /** The part of the system prompt for this turn (after the cache breakpoint). */
@@ -104,6 +107,7 @@ export function turnSystemPrompt(options: TurnPromptOptions): string {
   if (options.conversationRecap?.trim()) parts.push(`${CONVERSATION_RECAP_HEADING}\n${options.conversationRecap.trim()}`);
   if (options.approvals?.length) parts.push([fill(APPROVALS_HEADING), ...options.approvals.map(line => `- ${line}`)].join('\n'));
   if (options.touchesRisk) parts.push(SAFE_CONVERSATION_RULES);
+  if (options.touchesRisk && options.eatingConcern) parts.push(EATING_SAFE_RULES);
   parts.push(`${fill(CONTEXT_HEADING)}\n\n${LOCAL_TIME_HEADING}\n${longDateTime(options.now)}`);
   return parts.join('\n\n');
 }

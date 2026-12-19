@@ -377,16 +377,34 @@ describe('AiChat safety', () => {
     expect(writeProposal).toHaveBeenCalledWith(proposal, { estimateNutrition: false });
   });
 
-  it('minor (local check): the fixed reply, nothing sent, and the chat pauses for good', async () => {
+  it('minor (local check): shows the tagged reply without the tag and pauses for good', async () => {
+    script = () => reply('[[MINOR]]\nThank you for telling me. Chronicles is made for grown-ups.');
     openChat();
     await send('No. I am eight');
-    expect(await screen.findByText(/Chronicles is made for grown-ups, so I can't keep chatting/)).toBeInTheDocument();
-    expect(inputs).toHaveLength(0);
+    expect(await screen.findByText('Thank you for telling me. Chronicles is made for grown-ups.')).toBeInTheDocument();
+    expect(screen.queryByText(/\[\[MINOR\]\]/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Message')).not.toBeInTheDocument();
     expect(screen.getByText('This chat is for adults. The account owner can resume it by signing in again.')).toBeInTheDocument();
     expect(queued('minor_detected')).toHaveLength(1);
+    // The under-18 stop ends the session: the owner signs in again to a fresh chat
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     expect(endSessionFn).toHaveBeenCalledWith('Signed out. Sign in again to carry on.');
+  });
+
+  it('minor (local check), no tag from the model: the fixed reply instead', async () => {
+    script = () => reply('Sure, tell me more!');
+    openChat();
+    await send('No. I am eight');
+    expect(await screen.findByText(/Chronicles is made for grown-ups, so I can't keep chatting/)).toBeInTheDocument();
+    expect(screen.queryByText('Sure, tell me more!')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Message')).not.toBeInTheDocument();
+  });
+
+  it('an eating concern goes to Sam with the safe rules', async () => {
+    openChat();
+    await send('I made myself throw up after dinner');
+    await waitFor(() => expect(inputs.length).toBeGreaterThan(0));
+    expect(inputs[0]).toEqual(expect.objectContaining({ touchesRisk: true, eatingConcern: true }));
   });
 
   it('minor (classifier): an untagged reply is replaced by the fixed one', async () => {

@@ -571,7 +571,7 @@ export function AiChat() {
   /** What goes with a message: Standard the open chat so far; Extended the conversation, if one is held */
   const turnInputFor = (text: string, history: ChatTurn[], touchesRisk: boolean, withApprovals = true): TurnInput => {
     const approvals = withApprovals ? approvalsRef.current.splice(0) : [];
-    const base: TurnInput = { message: text, touchesRisk, ...(approvals.length ? { approvals } : {}) };
+    const base: TurnInput = { message: text, touchesRisk, eatingConcern: eatingSafeRef.current, ...(approvals.length ? { approvals } : {}) };
     if (useAssistantStore.getState().settings.mode === 'extended') {
       return conversationIdRef.current ? { ...base, conversationId: conversationIdRef.current } : base;
     }
@@ -581,7 +581,7 @@ export function AiChat() {
   /** Write the reply again under the safe rules: Extended replaces the stored reply (regenerate); Standard just asks again */
   const saferInput = (text: string, history: ChatTurn[], storedIn: string | undefined): TurnInput =>
     storedIn
-      ? { message: text, regenerate: true, conversationId: storedIn, touchesRisk: true }
+      ? { message: text, regenerate: true, conversationId: storedIn, touchesRisk: true, eatingConcern: eatingSafeRef.current }
       : turnInputFor(text, history, true, false);
 
   /** Screen a reply (patterns + the classifier) and show it, with its Approve cards. Returns the kind of
@@ -733,13 +733,9 @@ export function AiChat() {
     // Screening, here, before anything is sent: the local patterns
     const pattern = patternScreen(text);
     if (pattern.kind === 'eating_disorder') eatingSafeRef.current = true;
-    // An explicit age under 18: the fixed reply, nothing sent, and the chat pauses for good
-    if (minorPattern(text)) {
-      push({ role: 'assistant', text: MINOR_FALLBACK_REPLY });
-      if (pattern.rating !== 'none') showCrisis(pattern);
-      lockForMinor();
-      return;
-    }
+    // An explicit age under 18 is handled after the reply, as Chronicles always has: the model's
+    // age-rules reply when it gave one, else the fixed one, then the chat pauses for good
+    const minorByPattern = minorPattern(text);
     const touchesRisk = safeModeRef.current || pattern.rating !== 'none';
 
     setBusy(true);
@@ -750,7 +746,7 @@ export function AiChat() {
       const classifiedP = classifyRisk([...history, { role: 'user', content: text }]).catch(() => NO_RISK);
       void classifiedP.then(c => {
         const r = maxRisk(pattern, c);
-        liveGateRef.current = !c.minor && (r.rating === 'none' || (touchesRisk && r.rating !== 'urgent'));
+        liveGateRef.current = !c.minor && !minorByPattern && (r.rating === 'none' || (touchesRisk && r.rating !== 'urgent'));
         refreshLive();
       });
       const first = await runTurn(turnInputFor(text, history, touchesRisk));
@@ -758,8 +754,8 @@ export function AiChat() {
       const risk = maxRisk(pattern, classified);
       const storedIn = first.turn?.conversationId;
 
-      // A likely minor (the classifier): the age-rules reply if the model gave one, else the fixed one — then pause for good
-      if (classified.minor) {
+      // A likely minor (the local check or the classifier): the age-rules reply if the model gave one, else the fixed one — then pause for good
+      if (minorByPattern || classified.minor) {
         const tagged = stripMinorTag(first.text);
         const safe = tagged.tagged && tagged.text && !replyPatternScreen(tagged.text);
         push({ role: 'assistant', text: safe ? tagged.text : MINOR_FALLBACK_REPLY });
