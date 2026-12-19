@@ -1,4 +1,5 @@
 import { useRef, type PointerEvent } from 'react';
+import { useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
 import { ChatOrb } from '../atoms/ChatOrb.js';
 import { useAiChatSwitch } from '../../hooks/useAiReady.js';
@@ -6,70 +7,16 @@ import { useAssistantStore } from '../../stores/assistantStore.js';
 import { orbLook } from '../../utils/orbAvatars.js';
 
 /*
- * The assistant at the top of the app, as in the iOS app: its orb and its name (the one the person
- * gave it, "Sam" by default). It opens and closes the chat. Shown only while the chat is switched
- * on (the assistant's page → AI chat).
- *  - `rail` (desktop): the first row of the nav rail, right under the logo — desktop has no top bar
- *    of its own (Header.tsx draws nothing, and the top-right corner holds the reminders bell over
- *    every page's own title row), so the rail's head is the app's top on wide screens. Collapsed,
- *    just the orb, its name the tooltip and screen-reader name.
- *  - `bar` (phones and tablets): in the mobile top bar, before the page's action and the bell.
+ * The assistant's orb and name (the one the person gave it, "Sam" by default), as in the iOS app.
+ *  - `AssistantHeader` (phones and tablets): in the mobile top bar, its last item on the right
+ *    (after the page's action and the bell); it opens and closes the chat, and shows only while the
+ *    chat is switched on (the assistant's page → AI chat). On the narrowest phones, just the orb.
+ *  - `useAssistantMain`, `useOrbButton`, `HeaderOrb`: the orb of the assistant's one nav item (the
+ *    rail's and the phone menu's — Sidebar, MobileChrome; its name there opens its page): with the
+ *    chat on it opens and closes the chat; with the chat off it goes to the Settings tab, where its switch is.
  * The orb is the chat's: it thinks while a reply is on its way, makes the face a reply's cue asks
  * for, and giggles when it's rubbed (a rub that lifts off is not a click).
  */
-
-const RAIL = 92;
-
-const RailRow = styled.button<{ $open: boolean }>`
-  position: relative;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  width: 100%;
-  height: 60px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  /* The same line as under the logo: a dark line over a faint light one (light: 6% of the ink) */
-  border-bottom: 1px solid rgba(0, 0, 0, 0.3);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.035);
-  html[data-theme='light'] & { border-bottom-color: color-mix(in srgb, var(--text-primary) 6%, transparent); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.45); }
-  color: ${({ $open }) => ($open ? 'var(--text-primary)' : 'var(--nav-idle, var(--text-secondary))')};
-  font-family: var(--font-sans);
-  font-size: 15px;
-  font-weight: 400;
-  text-align: left;
-  cursor: pointer;
-  touch-action: none;
-  -webkit-tap-highlight-color: transparent;
-  &:hover { color: var(--text-primary); }
-  &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-`;
-
-const OrbCell = styled.span`
-  flex: 0 0 ${RAIL}px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-`;
-
-const Name = styled.span`
-  min-width: 0;
-  padding-right: 16px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-`;
-
-const SrOnly = styled.span`
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-`;
 
 /* Phones / tablets: the orb and the name in the top bar, plain like the bell beside it */
 const BarButton = styled.button`
@@ -97,15 +44,14 @@ const BarButton = styled.button`
   }
 `;
 
-/** The rub-to-giggle and the click that isn't a rub, shared by both variants */
-function useOrbButton() {
-  const toggleChat = useAssistantStore(s => s.toggleChat);
+/** The rub-to-giggle and the click that isn't a rub (the top bar's orb and the nav item's orb) */
+export function useOrbButton(activate: () => void) {
   const giggledAt = useAssistantStore(s => s.giggledAt);
   const setGiggledAt = useAssistantStore(s => s.setGiggledAt);
   const rubRef = useRef<{ x: number; y: number; travel: number } | null>(null);
   const rubbedAtRef = useRef(-Infinity);
   return {
-    onClick: () => { if (performance.now() - rubbedAtRef.current > 350) toggleChat(); },
+    onClick: () => { if (performance.now() - rubbedAtRef.current > 350) activate(); },
     onPointerDown: (e: PointerEvent<HTMLButtonElement>) => {
       rubRef.current = { x: e.clientX, y: e.clientY, travel: 0 };
       e.currentTarget.setPointerCapture?.(e.pointerId);
@@ -124,7 +70,7 @@ function useOrbButton() {
   };
 }
 
-function HeaderOrb({ size }: { size: number }) {
+export function HeaderOrb({ size }: { size: number }) {
   const mode = useAssistantStore(s => s.orbMode);
   const face = useAssistantStore(s => s.orbFace);
   const giggledAt = useAssistantStore(s => s.giggledAt);
@@ -133,26 +79,38 @@ function HeaderOrb({ size }: { size: number }) {
   return <ChatOrb mode={mode === 'idle' && open ? 'listening' : mode} size={size} expression={face} giggledAt={giggledAt} avatar={look} />;
 }
 
-export function AssistantHeader({ variant, expanded = true }: { variant: 'rail' | 'bar'; expanded?: boolean }) {
+/** The path of the assistant's Settings tab, where the chat's switch is */
+export const ASSISTANT_SETTINGS_PATH = '/assistant?tab=settings';
+
+/**
+ * What the assistant's orb does: with the chat on, opens and closes it; with the chat
+ * off, goes to the assistant's Settings tab (where it's switched on). `after` runs first (the
+ * phone menu closes itself).
+ */
+export function useAssistantMain(after?: () => void) {
   const chatOn = useAiChatSwitch();
   const name = useAssistantStore(s => s.settings.name);
   const open = useAssistantStore(s => s.chatOpen);
-  const orbButton = useOrbButton();
+  const toggleChat = useAssistantStore(s => s.toggleChat);
+  const navigate = useNavigate();
+  const label = !chatOn ? `${name}’s settings` : open ? `Close the chat with ${name}` : `Chat with ${name}`;
+  const activate = () => {
+    after?.();
+    if (chatOn) toggleChat();
+    else navigate(ASSISTANT_SETTINGS_PATH);
+  };
+  return { chatOn, name, open, label, activate };
+}
+
+/** Phones and tablets: the orb and the name in the top bar, while the chat is on */
+export function AssistantHeader() {
+  const { chatOn, name, open, label, activate } = useAssistantMain();
+  const orbButton = useOrbButton(activate);
   if (!chatOn) return null;
-  const label = open ? `Close the chat with ${name}` : `Chat with ${name}`;
-  if (variant === 'bar') {
-    return (
-      <BarButton type="button" aria-label={label} aria-expanded={open} data-assistant-header="" {...orbButton}>
-        <HeaderOrb size={28} />
-        <span aria-hidden="true">{name}</span>
-      </BarButton>
-    );
-  }
   return (
-    <RailRow type="button" $open={open} aria-label={label} aria-expanded={open} title={expanded ? undefined : name}
-      data-assistant-header="" {...orbButton}>
-      <OrbCell><HeaderOrb size={expanded ? 30 : 34} /></OrbCell>
-      {expanded ? <Name aria-hidden="true">{name}</Name> : <SrOnly>{name}</SrOnly>}
-    </RailRow>
+    <BarButton type="button" aria-label={label} aria-expanded={open} data-assistant-header="" {...orbButton}>
+      <HeaderOrb size={28} />
+      <span aria-hidden="true">{name}</span>
+    </BarButton>
   );
 }

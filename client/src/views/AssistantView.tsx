@@ -22,7 +22,8 @@ import { useAiChatEnabled } from '../hooks/useAiReady.js';
  * The settings (organisms/assistant/SettingsTab.tsx): the chat's switch, name, look and "Notes for
  * the AI"; Standard or Extended, with what Extended adds; the Chronicles AI app, which comes with
  * Extended; Hide from AI; usage. A tab rather than a block under the tabs, so a long list of
- * memories never pushes them out of reach. `?tab=settings` opens it (Settings → In-App AI's link).
+ * memories never pushes them out of reach. The tab showing is the address's `?tab=` (the nav's
+ * drop-down under the assistant links to each, and Settings → In-App AI's link to `?tab=settings`).
  * Plan: docs/SAM_HARNESS_PLAN.md.
  */
 
@@ -32,9 +33,10 @@ const Page = styled.div`
   flex-direction: column;
 `;
 
+/* The width and side padding of the app's other pages (Health, Kitchen, Shopping lists…) */
 const Inner = styled.div`
   width: 100%;
-  max-width: 900px;
+  max-width: 1150px;
   margin: 0 auto;
   padding: 0 24px 64px;
   @media (max-width: 768px) { padding: 0 16px 48px; }
@@ -83,9 +85,16 @@ export function AssistantView() {
   const loaded = useAssistantStore(s => s.loaded);
   const setChatOpen = useAssistantStore(s => s.setChatOpen);
   const chatOn = useAiChatEnabled();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const asked = params.get('tab');
   const [tab, setTab] = useState<Tab>(isTab(asked) ? asked : 'summary');
+  // The address leads (a link from the nav's drop-down to another tab while the page is open); in
+  // Extended the tab showing is written back to it (below), so the nav marks the one showing
+  const [lastAsked, setLastAsked] = useState(asked);
+  if (asked !== lastAsked) {
+    setLastAsked(asked);
+    if (isTab(asked)) setTab(asked);
+  }
   const extended = loaded && mode === 'extended';
   // Extended switched on here (from Standard, not the first load): stay on the settings, where the
   // switch is — set while rendering, so the settings never leave the page for a moment
@@ -95,6 +104,11 @@ export function AssistantView() {
     setLastShown(shown);
     if (lastShown === 'standard' && shown === 'extended') setTab('settings');
   }
+  useEffect(() => {
+    if (extended && params.get('tab') !== tab) {
+      setParams(prev => { const out = new URLSearchParams(prev); out.set('tab', tab); return out; }, { replace: true });
+    }
+  }, [extended, tab, params, setParams]);
 
   // The browser tab names the page by the assistant's name too
   useEffect(() => { document.title = `${name} · Chronicles`; }, [name]);

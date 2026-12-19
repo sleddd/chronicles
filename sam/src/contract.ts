@@ -12,7 +12,7 @@
  */
 import type {
   AiApp, AiConversation, AiLetter, AiMemory, AiMemoryChange, AiTable, AiUserSummary, AssistantSettings, ModelCallUsage, ModelPrice,
-  LetterWriter, TokenCounts, UserSummarySection,
+  AboutYouAnswers, LetterWriter, TokenCounts, UserSummarySection,
 } from '@chronicles/shared';
 
 // ---------------------------------------------------------------------------------------------
@@ -94,6 +94,8 @@ export interface SamHost {
   now(): Date;
   /** The account's user id (uuid), for binding sealed records to the account. */
   accountUserId(): string;
+  /** "What {assistant} knows about you": the questionnaire answers (interests, rather-not subjects, likes, dislikes); null when never answered. */
+  aboutYou(): Promise<AboutYouAnswers | null>;
   /** "Notes for the AI": what the person wrote for the assistant about themselves and how they like to be spoken to ("" when none). */
   chatNotes(): Promise<string>;
   /** The person's display name from their Chronicles settings, or null (prompts then say "the person"). */

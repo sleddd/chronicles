@@ -127,7 +127,9 @@ export function Shortcuts({ links, onChange }: { links: string[] | undefined; on
   const navigate = useNavigate();
   const nav = useNavItems();
   const topics = useEntriesStore(s => s.allTopics);
-  const catalog = useMemo(() => shortcutCatalog(nav, topics, icon => (icon && ICON_MAP[icon]) || 'book_2'), [nav, topics]);
+  // The assistant is offered as its page, as before (its nav drop-down lists the page's tabs)
+  const catalog = useMemo(() => shortcutCatalog(nav.map(item => (item.assistant ? { ...item, views: undefined } : item)), topics,
+    icon => (icon && ICON_MAP[icon]) || 'book_2'), [nav, topics]);
   const saved = useMemo(() => cleanShortcuts(links), [links]);
   const shown = useMemo(() => shownShortcuts(saved, catalog), [saved, catalog]);
   const names = useMemo(() => chipLabels(shown), [shown]);

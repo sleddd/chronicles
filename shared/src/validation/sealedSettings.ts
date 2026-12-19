@@ -32,6 +32,10 @@ export const SEALED_SETTING_KEYS: readonly string[] = [
   'aiAssistant',
   // The assistant's token usage and estimated cost by month (shared/src/ai/usage.ts)
   'aiUsage',
+  // The letter writers (characters) the person made (shared/src/ai/letters.ts)
+  'aiLetterWriters',
+  // "What the assistant knows about you": the questionnaire answers (shared/src/ai/aboutYou.ts)
+  'aiAboutYou',
   'aiConfig', 'imageStorageConfig',
   // What AI may not see, as the browser believes it (the readable `aiPrivacy` is the server's copy)
   'aiPrivacySealed',

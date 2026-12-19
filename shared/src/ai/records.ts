@@ -91,6 +91,8 @@ export const aiLetterSchema = z.object({
   body: z.string().max(100_000),
   /** Who it is written as. */
   character: z.string().max(120).optional(),
+  /** The writer (shared/src/ai/letters.ts LetterWriter id) who wrote it; none for the assistant itself. */
+  writerId: z.string().uuid().optional(),
   wallpaper: z.string().max(500).optional(),
   conversationId: UUID.optional(),
   editedByPerson: z.boolean().default(false),

@@ -1,83 +1,80 @@
 import { useCallback, useEffect, useState } from 'react';
 import styled from 'styled-components';
-import type { AiLetter, Stored } from '@chronicles/sam';
+import type { AiLetter, LetterWriter } from '@chronicles/shared';
 import { useSam } from '../../../hooks/useSam.js';
+import { useLetterWriters } from '../../../hooks/useLetterWriters.js';
 import { useAssistantStore } from '../../../stores/assistantStore.js';
-import { PillButton } from '../../atoms/PillButton.js';
-import { TextInput } from '../../atoms/TextInput.js';
-import { Textarea } from '../../atoms/Textarea.js';
-import { FormField } from '../../molecules/FormField.js';
-import { QuietLink } from '../../molecules/SettingsGroup.js';
-import { ChatMarkdown } from '../../molecules/ChatMarkdown.js';
-import { WALLPAPERS, wallpaperById, wallpaperThumb } from '../../../utils/wallpapers.js';
-import { Actions, Card, CardLabel, DeleteLink, Loading, Note, Prose, Row, RowButton, RowMeta, RowTitle, problemText } from './parts.js';
+import { FilterTabs } from '../../molecules/FilterTabs.js';
+import { CrisisCard, SupportNotice } from '../../molecules/CrisisCard.js';
+import { showFlash } from '../../../services/flashNotice.js';
+import { classifyRisk } from '../../../services/aiAssistant.js';
+import { queueAnalyticsEvent } from '../../../services/analyticsQueue.js';
+import { maxRisk, minorPattern, patternScreen, NO_RISK, type RiskResult } from '../../../utils/chatSafety.js';
+import { Loading, Note, problemText } from './parts.js';
+import { newestFirst, type StoredLetter } from './letters/letterParts.js';
+import { ALL_LETTERS, LetterInbox, type InboxFilter } from './letters/LetterInbox.js';
+import { LetterWriting } from './letters/LetterWriting.js';
+import { LetterCharacters } from './letters/LetterCharacters.js';
 
-/* Letters from the assistant, kept apart from memories and the journal: read them, ask for a new
-   one (what it's about, and optionally a title, who it's written as and a picture to go with it),
-   edit one, delete one. A letter's picture is only ever one of the app's own backgrounds, looked
-   up by id — never an address stored in the letter, so nothing loads from elsewhere. */
+/*
+ * Letters from the assistant — Smith's separate letters feature, carried into Chronicles (Extended),
+ * kept apart from memories and the journal. Three panes, switched like the app's other sub-tabs:
+ *  - Inbox: the app's filter row (Show All / Favourites, From everyone / one writer, search), the
+ *    letters newest first, and the one open.
+ *  - Write: who it's from (the assistant itself or one of the characters) and a note to them
+ *    (optional), then `sam.writeLetter({ writer, prompt })`; the new letter opens in the inbox.
+ *  - Characters: who writes them, each with their own name, kind (Romantic, Friend or Mentor),
+ *    voice, tone, length, samples, rules and picture — the sealed setting `aiLetterWriters`.
+ * Who writes the next letter is also whose settings Characters shows (as in Smith).
+ * A letter's picture is only ever one of the app's own wallpapers, looked up by id.
+ *
+ * Safety, as Smith did and as the chat does (utils/chatSafety.ts): what they write is screened
+ * before anything is sent — the local patterns and the classifier. A likely minor (either says
+ * so) gets no letter: "Letters are for adults 18 and older.", and the chat and letters lock for
+ * the rest of the session (the assistant store's minor lock, the one the chat uses). A sign of
+ * risk sends the request with `touchesRisk` (Smith's letter safe rules) and shows the chat's
+ * support for it — the quiet notice, or the full card for an urgent sign. An empty request is just written.
+ */
 
-const Letter = styled.article`
-  margin-top: 14px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--r-lg, 6px);
-  overflow: hidden;
+/** Said when a letter is refused for a likely minor */
+export const LETTERS_FOR_ADULTS = 'Letters are for adults 18 and older.';
+
+type Pane = 'inbox' | 'write' | 'characters';
+const PANES: { value: Pane; label: string }[] = [
+  { value: 'inbox', label: 'Inbox' },
+  { value: 'write', label: 'Write' },
+  { value: 'characters', label: 'Characters' },
+];
+
+const Switch = styled.div`
+  margin-bottom: 24px;
 `;
-
-const LetterPicture = styled.div<{ $src: string }>`
-  height: 120px;
-  background: center / cover no-repeat url(${({ $src }) => $src});
-`;
-
-const LetterBody = styled.div`
-  padding: 20px 22px;
-  h4.title { margin: 0 0 4px; font-family: var(--font-display); font-size: 26px; font-weight: 300; color: var(--text-primary); }
-`;
-
-const Pictures = styled.div`
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
-  gap: 8px;
-`;
-
-const PictureTile = styled.button<{ $src?: string }>`
-  height: 60px;
-  border: 1px solid var(--border-card);
-  border-radius: var(--r-lg, 6px);
-  background: ${({ $src }) => ($src ? `center / cover no-repeat url(${$src})` : 'transparent')};
-  color: var(--text-muted);
-  font: 400 13px var(--font-sans);
-  cursor: pointer;
-  &[aria-pressed='true'] { outline: 2px solid var(--color-accent-line); outline-offset: 1px; }
-  &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-`;
-
-const day = (iso: string) => {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-};
-
-/** The app's own picture for a letter, or none (an unknown value — a link, say — is never loaded) */
-const pictureFor = (wallpaper: string | undefined) => {
-  const known = wallpaperById(wallpaper);
-  return known ? wallpaperThumb(known.id) : null;
-};
 
 export function LettersTab() {
   const sam = useSam();
   const name = useAssistantStore(s => s.settings.name);
-  const [letters, setLetters] = useState<Stored<AiLetter>[] | null>(null);
+  const minorLocked = useAssistantStore(s => s.minorLocked);
+  const lockForMinor = useAssistantStore(s => s.lockForMinor);
+  const writersApi = useLetterWriters();
+  const { writers } = writersApi;
+  const [pane, setPane] = useState<Pane>('inbox');
+  const [letters, setLetters] = useState<StoredLetter[] | null>(null);
   const [problem, setProblem] = useState('');
+  const [writeProblem, setWriteProblem] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
-  const [editing, setEditing] = useState<{ id: string; title: string; body: string } | null>(null);
-  const [asking, setAsking] = useState<{ prompt: string; title: string; character: string; wallpaper: string } | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [filter, setFilter] = useState<InboxFilter>(ALL_LETTERS);
+  /** Who writes the next letter, and whose settings Characters shows: null = the assistant itself */
+  const [writerId, setWriterId] = useState<string | null>(null);
+  const [note, setNote] = useState('');
+  const [writing, setWriting] = useState(false);
+  const [saving, setSaving] = useState(false);
+  /** The sign of risk the last request showed, for its support */
+  const [support, setSupport] = useState<RiskResult | null>(null);
+  const chosen = writers.find(w => w.id === writerId);
 
   const load = useCallback(async () => {
     try {
-      const all = await sam.store.letters();
-      // A letter moved in keeps the day it was written (writtenAt); the row's createdAt is when it moved
-      setLetters([...all].sort((a, b) => (b.value.writtenAt ?? b.createdAt).localeCompare(a.value.writtenAt ?? a.createdAt)));
+      setLetters(newestFirst(await sam.store.letters()));
     } catch (err) {
       setLetters([]);
       setProblem(problemText(err, 'The letters couldn’t be loaded.'));
@@ -86,42 +83,60 @@ export function LettersTab() {
   useEffect(() => { void load(); }, [load]);
 
   const write = async () => {
-    if (!asking || !asking.prompt.trim()) return;
-    setBusy(true);
-    setProblem('');
+    if (minorLocked) return;
+    setWriting(true);
+    setWriteProblem('');
+    setSupport(null);
+    const asked = note;
+    const prompt = asked.trim();
     try {
-      const letter = await sam.writeLetter({
-        prompt: asking.prompt.trim(),
-        ...(asking.title.trim() ? { title: asking.title.trim() } : {}),
-        ...(asking.character.trim() ? { character: asking.character.trim() } : {}),
-        ...(asking.wallpaper ? { wallpaper: asking.wallpaper } : {}),
-      });
-      setLetters(prev => [letter, ...(prev ?? [])]);
-      setAsking(null);
+      // Screened before anything is sent, as a chat message is
+      let risk: RiskResult = NO_RISK;
+      if (prompt) {
+        const pattern = patternScreen(prompt);
+        const classified = await classifyRisk([{ role: 'user', content: prompt }]).catch(() => NO_RISK);
+        if (minorPattern(prompt) || classified.minor) {
+          lockForMinor();
+          queueAnalyticsEvent({ event: 'minor_detected' }); // sent later, at a random moment
+          return;
+        }
+        risk = maxRisk(pattern, classified);
+      }
+      const rating = risk.rating;
+      const touchesRisk = rating !== 'none';
+      if (rating !== 'none') {
+        setSupport(risk);
+        queueAnalyticsEvent({ event: 'crisis_card_shown', rating, kind: risk.kind }); // as the chat counts it
+      }
+      const letter = await sam.writeLetter({ prompt, ...(chosen ? { writer: chosen } : {}), ...(touchesRisk ? { touchesRisk: true } : {}) });
+      setLetters(prev => newestFirst([letter, ...(prev ?? []).filter(l => l.id !== letter.id)]));
+      setNote(current => (current === asked ? '' : current));
+      // The new letter, open in the inbox
+      setFilter(ALL_LETTERS);
       setOpenId(letter.id);
+      setPane('inbox');
     } catch (err) {
-      setProblem(problemText(err, 'The letter couldn’t be written. Try again.'));
+      setWriteProblem(problemText(err, 'The letter couldn’t be written. Try again.'));
     } finally {
-      setBusy(false);
+      setWriting(false);
     }
   };
 
-  const saveEdit = async (letter: Stored<AiLetter>) => {
-    if (!editing) return;
-    setBusy(true);
+  const save = async (letter: StoredLetter, change: Partial<AiLetter>, failure: string): Promise<boolean> => {
     setProblem('');
     try {
-      const saved = await sam.store.saveLetter(
-        { ...letter.value, title: editing.title.trim(), body: editing.body, editedByPerson: true },
-        { id: letter.id, version: letter.version },
-      );
+      const saved = await sam.store.saveLetter({ ...letter.value, ...change }, { id: letter.id, version: letter.version });
       setLetters(prev => prev?.map(l => (l.id === saved.id ? saved : l)) ?? prev);
-      setEditing(null);
+      return true;
     } catch (err) {
-      setProblem(problemText(err, 'That didn’t save. Try again.'));
-    } finally {
-      setBusy(false);
+      setProblem(problemText(err, failure));
+      return false;
     }
+  };
+
+  const edit = async (letter: StoredLetter, change: Pick<AiLetter, 'title' | 'body'>) => {
+    setSaving(true);
+    try { return await save(letter, { ...change, editedByPerson: true }, 'That didn’t save. Try again.'); } finally { setSaving(false); }
   };
 
   const remove = async (id: string) => {
@@ -135,93 +150,61 @@ export function LettersTab() {
     }
   };
 
+  const copy = async (letter: StoredLetter) => {
+    try {
+      await navigator.clipboard.writeText(letter.value.body);
+      showFlash('Copied');
+    } catch {
+      showFlash('That couldn’t be copied');
+    }
+  };
+
+  const writerProblem = (err: unknown) => setProblem(problemText(err, 'That change didn’t save. Try again.'));
+  const addWriter = async () => {
+    try {
+      const added = await writersApi.add();
+      if (added) setWriterId(added.id);
+    } catch (err) { writerProblem(err); }
+  };
+  const updateWriter = (id: string, change: (writer: LetterWriter) => LetterWriter) => {
+    writersApi.update(id, change).catch(writerProblem);
+  };
+  const removeWriter = (id: string) => {
+    writersApi.remove(id).catch(writerProblem);
+    if (writerId === id) setWriterId(null);
+    if (filter.from === id) setFilter(f => ({ ...f, from: 'all' }));
+  };
+
   if (!letters) return <Loading />;
 
   return (
     <>
-      <Card aria-label="Ask for a letter">
-        <CardLabel><span>Ask for a letter</span></CardLabel>
-        {asking ? (
-          <>
-            <FormField label="What it’s about" htmlFor="letter-prompt">
-              <Textarea id="letter-prompt" value={asking.prompt} onChange={e => setAsking(a => a && { ...a, prompt: e.target.value.slice(0, 4000) })}
-                style={{ minHeight: 110 }} />
-            </FormField>
-            <FormField label="Title (optional)" htmlFor="letter-title">
-              <TextInput id="letter-title" value={asking.title} maxLength={200} onChange={e => setAsking(a => a && { ...a, title: e.target.value })} />
-            </FormField>
-            <FormField label="Written as (optional)" htmlFor="letter-character">
-              <TextInput id="letter-character" value={asking.character} maxLength={120} placeholder={name}
-                onChange={e => setAsking(a => a && { ...a, character: e.target.value })} />
-            </FormField>
-            <FormField label="Picture (optional)">
-              <Pictures role="group" aria-label="Picture">
-                <PictureTile type="button" aria-pressed={!asking.wallpaper} onClick={() => setAsking(a => a && { ...a, wallpaper: '' })}>None</PictureTile>
-                {WALLPAPERS.slice(0, 11).map((w, i) => (
-                  <PictureTile key={w.id} type="button" $src={wallpaperThumb(w.id)} aria-pressed={asking.wallpaper === w.id}
-                    aria-label={`Picture ${i + 1}`} onClick={() => setAsking(a => a && { ...a, wallpaper: w.id })} />
-                ))}
-              </Pictures>
-            </FormField>
-            <Actions>
-              <PillButton type="button" disabled={busy || !asking.prompt.trim()} onClick={() => void write()}>{busy ? 'Writing…' : 'Write it'}</PillButton>
-              <PillButton type="button" $variant="neutral" disabled={busy} onClick={() => setAsking(null)}>Cancel</PillButton>
-            </Actions>
-          </>
-        ) : (
-          <>
-            <Note>{name} writes you a letter about whatever you ask, in its own voice.</Note>
-            <Actions>
-              <PillButton type="button" onClick={() => setAsking({ prompt: '', title: '', character: '', wallpaper: '' })}>Write a letter</PillButton>
-            </Actions>
-          </>
-        )}
-      </Card>
-
-      <Card aria-label="Letters">
-        <CardLabel><span>Letters</span></CardLabel>
-        {problem && <Note $error role="alert" style={{ marginBottom: 12 }}>{problem}</Note>}
-        {letters.length === 0 && !problem && <Note>No letters yet.</Note>}
-        {letters.map(letter => {
-          const picture = pictureFor(letter.value.wallpaper);
-          const isOpen = openId === letter.id;
-          return (
-            <Row key={letter.id}>
-              <RowButton type="button" aria-expanded={isOpen} onClick={() => { setOpenId(isOpen ? null : letter.id); setEditing(null); }}>
-                <RowTitle>{letter.value.title || 'A letter'}</RowTitle>
-                <RowMeta>{[letter.value.character ? `From ${letter.value.character}` : '', day(letter.value.writtenAt ?? letter.createdAt), letter.value.editedByPerson ? 'Edited by you' : ''].filter(Boolean).join(' · ')}</RowMeta>
-              </RowButton>
-              {isOpen && (editing?.id === letter.id ? (
-                <div style={{ marginTop: 14 }}>
-                  <FormField label="Title" htmlFor={`letter-edit-title-${letter.id}`}>
-                    <TextInput id={`letter-edit-title-${letter.id}`} value={editing.title} maxLength={200} onChange={e => setEditing(ed => ed && { ...ed, title: e.target.value })} />
-                  </FormField>
-                  <FormField label="Letter" htmlFor={`letter-edit-body-${letter.id}`}>
-                    <Textarea id={`letter-edit-body-${letter.id}`} value={editing.body} onChange={e => setEditing(ed => ed && { ...ed, body: e.target.value.slice(0, 100_000) })} style={{ minHeight: 240 }} />
-                  </FormField>
-                  <Actions>
-                    <PillButton type="button" disabled={busy} onClick={() => void saveEdit(letter)}>{busy ? 'Saving…' : 'Save'}</PillButton>
-                    <PillButton type="button" $variant="neutral" disabled={busy} onClick={() => setEditing(null)}>Cancel</PillButton>
-                  </Actions>
-                </div>
-              ) : (
-                <Letter aria-label={letter.value.title || 'A letter'}>
-                  {picture && <LetterPicture $src={picture} aria-hidden="true" />}
-                  <LetterBody>
-                    <h4 className="title">{letter.value.title || 'A letter'}</h4>
-                    {letter.value.character && <Note style={{ marginBottom: 12 }}>From {letter.value.character}</Note>}
-                    <Prose><ChatMarkdown text={letter.value.body} /></Prose>
-                    <Actions>
-                      <QuietLink type="button" onClick={() => setEditing({ id: letter.id, title: letter.value.title, body: letter.value.body })}>Edit</QuietLink>
-                      <DeleteLink onDelete={() => void remove(letter.id)} />
-                    </Actions>
-                  </LetterBody>
-                </Letter>
-              ))}
-            </Row>
-          );
-        })}
-      </Card>
+      <Switch>
+        <FilterTabs options={PANES} active={pane} onChange={setPane} />
+      </Switch>
+      {problem && <Note $error role="alert" style={{ marginBottom: 16 }}>{problem}</Note>}
+      {support && (support.rating === 'urgent'
+        ? <CrisisCard urgent kind={support.kind} style={{ marginBottom: 20 }} />
+        : <div style={{ marginBottom: 20 }}><SupportNotice kind={support.kind} /></div>)}
+      {pane === 'write' && minorLocked && (
+        <Note role="alert">{LETTERS_FOR_ADULTS} The account owner can resume them by signing in again.</Note>
+      )}
+      {pane === 'write' && !minorLocked && (
+        <LetterWriting assistantName={name} writers={writers} fromId={chosen?.id ?? null} onFrom={setWriterId}
+          note={note} onNote={setNote} busy={writing} problem={writeProblem} onWrite={() => void write()}
+          onCharacters={() => setPane('characters')} />
+      )}
+      {pane === 'inbox' && (
+        <LetterInbox letters={letters} writers={writers} assistantName={name} openId={openId} onOpen={setOpenId}
+          filter={filter} onFilter={setFilter} busy={saving}
+          onFavorite={letter => { void save(letter, { favorite: !letter.value.favorite }, 'That didn’t save. Try again.'); }}
+          onSave={edit} onDelete={id => { void remove(id); }} onCopy={letter => { void copy(letter); }}
+          onWrite={() => setPane('write')} />
+      )}
+      {pane === 'characters' && (
+        <LetterCharacters assistantName={name} writers={writers} loaded={writersApi.loaded} selectedId={chosen?.id ?? null}
+          onSelect={setWriterId} onAdd={() => void addWriter()} onUpdate={updateWriter} onRemove={removeWriter} />
+      )}
     </>
   );
 }

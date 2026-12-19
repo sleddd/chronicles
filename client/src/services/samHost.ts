@@ -20,6 +20,8 @@
  * - Every provider request is held back while In-App AI is paused, blocked, not consented to or
  *   not set up in this browser — the same checks as every other AI request (aiAssistant.ts).
  */
+import { ABOUT_YOU_SETTING_KEY, parseAboutYou } from '@chronicles/shared';
+import { readSealedSetting } from '../hooks/useEncryptedSetting.js';
 import type {
   ChroniclesReader, HostRequest, HostResponse, PrivacyShield, ProviderInfo, SamHost, Sealed,
 } from '@chronicles/sam';
@@ -373,6 +375,11 @@ export function createBrowserHost(deps: BrowserHostDeps): SamHost {
       const id = deps.accountUserId();
       if (!id) throw new HostRefusal('The account’s id isn’t known yet. Sign in again and try once more.');
       return id;
+    },
+    // "What {assistant} knows about you": the questionnaire answers, read fresh from the sealed setting (null when never answered)
+    async aboutYou() {
+      const value = await readSealedSetting(ABOUT_YOU_SETTING_KEY, deps.decryptBytes).catch(() => null);
+      return value ? parseAboutYou(value) : null;
     },
     // "Notes for the AI" (the assistant's page), from the sealed aiConfig in memory: sent in Standard and Extended alike
     async chatNotes() {

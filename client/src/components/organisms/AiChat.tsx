@@ -436,7 +436,9 @@ export function AiChat() {
   // Paused after an urgent sign until "Keep talking" (concern / elevated never pause)
   const [paused, setPaused] = useState<{ text: string; history: ChatTurn[]; kind: RiskKind | null; storedIn?: string } | null>(null);
   // Paused for good (until the owner signs in again) when the writer seems to be under 18
-  const [minorLocked, setMinorLocked] = useState(false);
+  // Kept app-wide (the assistant store): a letter request from a likely minor locks the chat too
+  const minorLocked = useAssistantStore(s => s.minorLocked);
+  const lockMinorAppWide = useAssistantStore(s => s.lockForMinor);
   const [ageOk, setAgeOk] = useState(false);
   const [consentError, setConsentError] = useState('');
   const consentStatus = useAiChatStore(s => s.status);
@@ -528,7 +530,7 @@ export function AiChat() {
 
   /** The writer seems to be under 18: pause the chat for good and count it (no content). */
   const lockForMinor = () => {
-    setMinorLocked(true);
+    lockMinorAppWide();
     setPaused(null);
     queueAnalyticsEvent({ event: 'minor_detected' }); // sent later, at a random moment
   };

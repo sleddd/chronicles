@@ -1,4 +1,5 @@
-import { memo, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
 import { NAV_COMPACT } from '../../styles/breakpoints.js';
@@ -7,7 +8,8 @@ import { useNavSections } from '../../hooks/useNavSections.js';
 import { useSignOut } from '../../hooks/useSignOut.js';
 import { BrandMark } from '../atoms/BrandMark.js';
 import { Icon } from '../atoms/core/Icon.jsx';
-import { AssistantHeader } from './AssistantHeader.js';
+import { usePopover } from '../../hooks/usePopover.js';
+import { HeaderOrb, useAssistantMain, useOrbButton } from './AssistantHeader.js';
 
 /* Collapsed: icons only (92px). Expanded: each item's name beside its icon.
    The icons keep a 92px column either way, so they never move. */
@@ -434,6 +436,15 @@ export const Sidebar = memo(function Sidebar() {
     setLastOpened(shown ? (lastOpened === item.key ? null : lastOpened) : item.key);
   };
   const row = (item: NavItem) => {
+    // The assistant: its orb and name open the chat; its drop-down lists its pages
+    if (item.assistant) {
+      const shown = sections.isOpen(item.key);
+      return (
+        <AssistantRailItem key={item.key} item={item} expanded={open} shown={shown} accent={item.key === accentKey} iconSize={iconSize}
+          onToggle={() => toggleSection(item, shown)}
+          onView={path => { sections.close(); setLastOpened(null); navigate(path); }} />
+      );
+    }
     // Collapsed or expanded, a section with views opens them under its row (as icons when collapsed)
     const hasViews = !!item.views?.length;
     const shown = hasViews && sections.isOpen(item.key);
@@ -501,9 +512,6 @@ export const Sidebar = memo(function Sidebar() {
         {open && <Wordmark aria-hidden="true">Chronicles</Wordmark>}
       </LogoBtn>
 
-      {/* The assistant at the top, under the logo: its orb and name open the chat (while the chat is on) */}
-      <AssistantHeader variant="rail" expanded={open} />
-
       <NavScroll ref={scrollRef} style={{ '--row-h': `${rowH}px` } as CSSProperties}>
         <MainItems>{mainItems.map(row)}</MainItems>
         <Foot>
@@ -528,3 +536,193 @@ export const Sidebar = memo(function Sidebar() {
     </SidebarRoot>
   );
 });
+
+/* The assistant's main button: a rail row with the orb in the icon column (rubbing it makes it giggle) */
+const AssistantBtn = styled(NavIconBtn)`
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+`;
+
+/** The assistant's page (its first tab), which its name opens */
+const ASSISTANT_PAGE = '/assistant';
+
+/* Expanded: the orb and the name side by side, filling the row (a div, so the rail's rules for a
+   section's own row button leave the pair alone) */
+const AssistantPair = styled.div`
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  align-self: stretch;
+`;
+
+/* The orb in the icon column: it opens and closes the chat */
+const OrbBtn = styled.button<{ $active?: boolean }>`
+  flex: 0 0 ${RAIL}px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  background: ${({ $active }) => ($active ? 'var(--bg-rail-active)' : 'transparent')};
+  cursor: pointer;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+`;
+
+/* The name: the assistant's page. It carries the row's accent tab at the rail's edge */
+const NameBtn = styled(NavIconBtn)`
+  && { flex: 1; width: auto; height: auto; min-width: 0; }
+  & > span { padding-right: 44px; }
+`;
+
+/* Collapsed: the assistant's pages in a small floating menu beside the rail */
+const RailMenu = styled.nav`
+  position: fixed;
+  z-index: 1000;
+  min-width: 200px;
+  padding: 6px;
+  background: var(--bg-menu, var(--bg-tile));
+  border: 1px solid var(--border-pop);
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+  & > p {
+    margin: 4px 10px 6px;
+    font-family: var(--font-sans);
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+  & ul { list-style: none; margin: 0; padding: 0; }
+`;
+
+const RailMenuItem = styled.button<{ $active: boolean }>`
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 40px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 6px;
+  background: ${({ $active }) => ($active ? 'var(--bg-active)' : 'transparent')};
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: ${({ $active }) => ($active ? 500 : 400)};
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  &:hover { background: var(--bg-hover); }
+  &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+`;
+
+/**
+ * The assistant's one item on the rail (it replaces the row that used to sit under the logo and
+ * the separate item for its page): its orb opens and closes the chat (with the chat off, it goes to
+ * the Settings tab, where the chat's switch is); its name opens its page; the chevron drops its
+ * pages open under it like any section's views (Standard: Settings; Extended: Summary, Memories,
+ * Conversations, Letters, Settings). Collapsed: the orb alone (the chat), and the short line under
+ * it opens a small menu beside the rail — the page itself first, then its tabs.
+ */
+function AssistantRailItem({ item, expanded, shown, accent, iconSize, onToggle, onView }: {
+  item: NavItem;
+  expanded: boolean;
+  shown: boolean;
+  accent: boolean;
+  iconSize: number;
+  onToggle: () => void;
+  onView: (path: string) => void;
+}) {
+  const { chatOn, name, open: chatOpen, label, activate } = useAssistantMain();
+  const orbButton = useOrbButton(activate);
+  const views = item.views ?? [];
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuAt, setMenuAt] = useState<{ left: number; top: number } | null>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const lineRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLElement>(null);
+  usePopover({ open: menuOpen, onClose: () => setMenuOpen(false), triggerRef: lineRef, panelRef: menuRef });
+  // A click anywhere else closes the menu; so does the rail opening out
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (!menuRef.current?.contains(target) && !lineRef.current?.contains(target)) setMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [menuOpen]);
+  useEffect(() => { if (expanded) setMenuOpen(false); }, [expanded]);
+  const toggleMenu = () => {
+    const box = rowRef.current?.getBoundingClientRect();
+    setMenuAt(box ? { left: box.right + 8, top: box.top } : { left: RAIL + 8, top: 80 });
+    setMenuOpen(v => !v);
+  };
+  const listId = 'nav-views-assistant';
+  const pageCount = views.length;
+
+  return (
+    <Section data-open={expanded && shown ? '' : undefined} data-assistant-item="">
+      <RowWrap ref={rowRef}>
+        {expanded ? (
+          // Two buttons on one row: the orb (the chat) and the name (the assistant's page)
+          <AssistantPair>
+            <OrbBtn type="button" $active={item.active} aria-label={label} aria-expanded={chatOn ? chatOpen : undefined} title={label} {...orbButton}>
+              <HeaderOrb size={Math.max(28, iconSize + 6)} />
+            </OrbBtn>
+            <NameBtn type="button" $active={item.active} $tab={accent} data-active={item.active ? '' : undefined}
+              aria-current={item.active ? 'page' : undefined} title={`Open ${name}’s page`} onClick={() => onView(ASSISTANT_PAGE)}>
+              <Label>{name}</Label>
+            </NameBtn>
+          </AssistantPair>
+        ) : (
+          // Collapsed: the orb alone (the chat); the page and its tabs are in the small menu
+          <AssistantBtn type="button" $active={item.active} $tab={accent} data-active={item.active ? '' : undefined}
+            aria-label={label} aria-expanded={chatOn ? chatOpen : undefined} title={name} {...orbButton}>
+            <IconCell><HeaderOrb size={34} /></IconCell>
+            <SrOnly>{name}</SrOnly>
+          </AssistantBtn>
+        )}
+        {pageCount > 0 && (expanded ? (
+          <SectionChevron type="button" $open={shown} $active={item.active} aria-expanded={shown} aria-controls={listId}
+            aria-label={`${shown ? 'Hide' : 'Show'} ${name}’s pages`} title={shown ? 'Hide pages' : 'Show pages'} onClick={onToggle}>
+            <Icon name="chevron-down" size={15} strokeWidth={2} aria-hidden="true" />
+          </SectionChevron>
+        ) : (
+          <SectionChevron ref={lineRef} $compact type="button" $open={menuOpen} $active={item.active} aria-expanded={menuOpen} aria-haspopup="true"
+            aria-label={`${menuOpen ? 'Hide' : 'Show'} ${name}’s pages`} title={`${name}’s pages`} onClick={toggleMenu}>
+            <i aria-hidden="true" />
+          </SectionChevron>
+        ))}
+      </RowWrap>
+      {expanded && (
+        <ViewSlide $open={shown}>
+          <ViewList id={listId} aria-label={`${name}’s pages`}>
+            {views.map(v => (
+              <li key={v.path}>
+                <ViewBtn type="button" $active={v.active} aria-current={v.active ? 'page' : undefined} onClick={() => onView(v.path)}>
+                  <IconCell><MaterialIcon $size={20} aria-hidden="true">{v.icon}</MaterialIcon></IconCell><span>{v.label}</span>
+                </ViewBtn>
+              </li>
+            ))}
+          </ViewList>
+        </ViewSlide>
+      )}
+      {!expanded && menuOpen && menuAt && createPortal(
+        <RailMenu ref={menuRef} aria-label={`${name}’s pages`} style={{ left: menuAt.left, top: menuAt.top }}>
+          <p aria-hidden="true">{name}</p>
+          <ul>
+            {[{ label: `${name}’s page`, path: ASSISTANT_PAGE, icon: 'auto_awesome', active: false }, ...views].map(v => (
+              <li key={v.path}>
+                <RailMenuItem type="button" $active={v.active} aria-current={v.active ? 'page' : undefined}
+                  onClick={() => { setMenuOpen(false); onView(v.path); }}>
+                  <MaterialIcon $size={20} aria-hidden="true">{v.icon}</MaterialIcon><span>{v.label}</span>
+                </RailMenuItem>
+              </li>
+            ))}
+          </ul>
+        </RailMenu>,
+        document.body,
+      )}
+    </Section>
+  );
+}

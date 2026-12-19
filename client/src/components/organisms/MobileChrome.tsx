@@ -11,7 +11,7 @@ import { useNavItems, type NavItem } from '../../hooks/useNavItems.js';
 import { useSignOut } from '../../hooks/useSignOut.js';
 import { useNavSections } from '../../hooks/useNavSections.js';
 import { Icon } from '../atoms/core/Icon.jsx';
-import { AssistantHeader } from './AssistantHeader.js';
+import { AssistantHeader, HeaderOrb, useAssistantMain, useOrbButton } from './AssistantHeader.js';
 import { useEffect } from 'react';
 
 /* Top bar shown only on phones/tablets: the logo and the current page's name
@@ -279,6 +279,10 @@ export function MobileChrome() {
   const sections = useNavSections();
   const go = (path: string) => { setOpen(false); navigate(path); };
   const row = (item: NavItem, quiet = false) => {
+    // The assistant: its orb and name open the chat (closing the menu); its arrow shows its pages
+    if (item.assistant) {
+      return <AssistantMenuItem key={item.key} item={item} shown={sections.isOpen(item.key)} onToggle={() => sections.toggle(item.key)} onClose={() => setOpen(false)} go={go} />;
+    }
     // A section's own row reads as current only when none of its views is the one showing; a section with
     // views never takes the grey fill (like the rail) — open, it's on the rail's parent colour (--bg-rail-logo)
     const viewShowing = !!item.views?.some(v => v.active);
@@ -331,11 +335,12 @@ export function MobileChrome() {
           <BrandMark size={26} gradientId="logo-mobile" />
           <PageName>{current?.label ?? (pathname === '/dashboard' ? 'Today' : 'Chronicles')}</PageName>
         </LogoContainer>
-        {/* The assistant (orb and name, opens the chat), the page's main action (TopBarAction), then the reminders bell */}
+        {/* The page's main action (TopBarAction), the reminders bell, then — last, on the right — the
+            assistant (its orb and name, which open the chat; just the orb on the narrowest phones) */}
         <BarEnd>
-          <AssistantHeader variant="bar" />
           <BarActions id={TOP_BAR_SLOT_ID} ref={registerTopBarSlot} />
           <NotificationBell variant="bar" />
+          <AssistantHeader />
         </BarEnd>
       </MobileNavBar>
       <Overlay $open={open} onClick={() => setOpen(false)} />
@@ -351,5 +356,83 @@ export function MobileChrome() {
         </Panel>
       )}
     </>
+  );
+}
+
+/* The assistant's row: the orb (the chat) where the other rows have their icon, then the name (its
+   page) — two buttons side by side, in a div so the section row rules leave them be */
+const AssistantPair = styled.div`
+  display: flex;
+  align-items: stretch;
+  padding-right: 50px; /* the arrow's room */
+`;
+
+const OrbButton = styled.button`
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 54px;
+  min-height: 48px;
+  padding: 0 0 0 4px;
+  border: none;
+  border-radius: 10px;
+  background: none;
+  cursor: pointer;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+`;
+
+const NameRow = styled(NavRow)`
+  flex: 1;
+  min-width: 0;
+  padding-left: 0;
+`;
+
+/**
+ * The assistant's one item in the phone / tablet menu, as on the rail: the orb opens and closes the
+ * chat (with the chat off, the Settings tab, where its switch is) and the name opens its page, each
+ * closing the menu on the way; the arrow shows its pages under it (Standard: Settings; Extended:
+ * Summary, Memories, Conversations, Letters, Settings).
+ */
+function AssistantMenuItem({ item, shown, onToggle, onClose, go }: {
+  item: NavItem;
+  shown: boolean;
+  onToggle: () => void;
+  onClose: () => void;
+  go: (path: string) => void;
+}) {
+  const { chatOn, name, open, label, activate } = useAssistantMain(onClose);
+  const orbButton = useOrbButton(activate);
+  const listId = 'mobile-views-assistant';
+  return (
+    <SectionBox data-open={shown ? '' : undefined} data-assistant-item="">
+      <SectionWrap>
+        <AssistantPair>
+          <OrbButton type="button" aria-label={label} aria-expanded={chatOn ? open : undefined} {...orbButton}>
+            <HeaderOrb size={26} />
+          </OrbButton>
+          <NameRow type="button" $active={item.active && !item.views?.some(v => v.active)} aria-current={item.active ? 'page' : undefined}
+            onClick={() => go('/assistant')}>
+            <span>{name}</span>
+          </NameRow>
+        </AssistantPair>
+        <SectionChevron type="button" $open={shown} aria-expanded={shown} aria-controls={listId}
+          aria-label={`${shown ? 'Hide' : 'Show'} ${name}’s pages`} onClick={onToggle}>
+          <Icon name="chevron-down" size={20} strokeWidth={1.8} aria-hidden="true" />
+        </SectionChevron>
+      </SectionWrap>
+      <ViewSlide $open={shown}>
+        <ViewList id={listId} aria-label={`${name}’s pages`}>
+          {(item.views ?? []).map(v => (
+            <li key={v.path}>
+              <ViewRow type="button" $active={v.active} aria-current={v.active ? 'page' : undefined} onClick={() => go(v.path)}>
+                <span>{v.label}</span>
+              </ViewRow>
+            </li>
+          ))}
+        </ViewList>
+      </ViewSlide>
+    </SectionBox>
   );
 }

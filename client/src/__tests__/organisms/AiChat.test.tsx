@@ -107,6 +107,8 @@ beforeEach(() => {
   sam = fakeSam();
   state.status = { consentAt: '2026-10-18T12:00:00Z', consentVersion: 2, blocked: false };
   useAiChatStore.setState({ status: null, loadError: false });
+  // The minor lock is app-wide (the assistant store) and lasts the session: each test is a new one
+  useAssistantStore.setState({ minorLocked: false });
   (classifyRisk as any).mockResolvedValue(NONE);
   (classifyReply as any).mockResolvedValue(null);
 });
@@ -471,5 +473,13 @@ describe('AiChat safety', () => {
     const sent = JSON.stringify((queueAnalyticsEvent as any).mock.calls);
     expect(sent).not.toContain('a private sentence');
     expect(sent).not.toContain('Here to help');
+  });
+});
+
+describe('the minor lock is shared with letters', () => {
+  it('a lock set elsewhere (a letter request) pauses the chat too', async () => {
+    useAssistantStore.setState({ minorLocked: true });
+    openChat();
+    expect(await screen.findByText(/This chat is for adults/)).toBeInTheDocument();
   });
 });

@@ -458,6 +458,9 @@ export class FakeHost implements SamHost {
   /** "Notes for the AI". */
   notesForAi = '';
   async chatNotes(): Promise<string> { return this.notesForAi; }
+  /** The questionnaire answers (null: never answered). */
+  aboutYouAnswers: import('@chronicles/shared').AboutYouAnswers | null = null;
+  async aboutYou() { return this.aboutYouAnswers; }
   async assistant(): Promise<AssistantSettings> { return { ...this.settings }; }
   async aiHold(): Promise<string | null> { return this.hold; }
   async provider(): Promise<ProviderInfo> { return { ...this.info }; }

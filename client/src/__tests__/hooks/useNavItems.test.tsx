@@ -11,10 +11,12 @@ import { useNavItems } from '@/hooks/useNavItems';
 import { setAiConfig, DEFAULT_AI_CONFIG, type AiConfig } from '@/services/aiAssistant';
 import { setEgressAccount, recordAiChoice } from '@/services/deviceConsent';
 import { loadAiPrivacy, clearAiPrivacy, DEFAULT_AI_PRIVACY } from '@/services/aiPrivacy';
-import { resetAssistantStore } from '@/stores/assistantStore';
+import { resetAssistantStore, useAssistantStore } from '@/stores/assistantStore';
 
-const wrapper = ({ children }: { children: ReactNode }) => <MemoryRouter>{children}</MemoryRouter>;
-const assistantItem = () => renderHook(() => useNavItems(), { wrapper }).result.current.find(i => i.key === 'assistant');
+let route = '/';
+const wrapper = ({ children }: { children: ReactNode }) => <MemoryRouter initialEntries={[route]}>{children}</MemoryRouter>;
+const navItems = () => renderHook(() => useNavItems(), { wrapper }).result.current;
+const assistantItem = () => navItems().find(i => i.key === 'assistant');
 const cfg = (change: Partial<AiConfig> = {}): AiConfig => ({ ...DEFAULT_AI_CONFIG, enabled: true, provider: 'openai', model: 'gpt-5-mini', apiKey: 'sk-test', ...change });
 
 beforeEach(() => {
@@ -22,6 +24,7 @@ beforeEach(() => {
   setEgressAccount('tag-nav');
   resetAssistantStore();
   auth.assistantAvailable = false;
+  route = '/';
   loadAiPrivacy(undefined, DEFAULT_AI_PRIVACY, false);
 });
 afterEach(() => { setAiConfig(null, null); setEgressAccount(null); clearAiPrivacy(); });
@@ -46,5 +49,32 @@ describe('the assistant’s nav item', () => {
     auth.assistantAvailable = true;
     loadAiPrivacy(undefined, { ...DEFAULT_AI_PRIVACY, appEnabled: true }, false);
     expect(assistantItem()).toBeTruthy();
+  });
+});
+
+describe('the assistant’s one item and its drop-down', () => {
+  const on = () => { recordAiChoice(true); setAiConfig(cfg(), null); };
+  const mode = (value: 'standard' | 'extended') => useAssistantStore.setState({ loaded: true, settings: { name: 'Juniper', mode: value } as never });
+
+  it('is the first item, marked as the assistant’s, and there is no other item for its page', () => {
+    on(); mode('standard');
+    const items = navItems();
+    expect(items[0]).toMatchObject({ key: 'assistant', label: 'Juniper', assistant: true });
+    expect(items.filter(i => i.path.startsWith('/assistant'))).toHaveLength(1);
+  });
+
+  it('Standard: its page is the settings', () => {
+    on(); mode('standard');
+    expect(assistantItem()?.views?.map(v => [v.label, v.path])).toEqual([['Settings', '/assistant?tab=settings']]);
+  });
+
+  it('Extended: Summary, Memories, Conversations, Letters, Settings — the one showing marked', () => {
+    on(); mode('extended');
+    route = '/assistant?tab=letters';
+    const views = assistantItem()?.views ?? [];
+    expect(views.map(v => v.label)).toEqual(['Summary', 'Memories', 'Conversations', 'Letters', 'Settings']);
+    expect(views.filter(v => v.active).map(v => v.label)).toEqual(['Letters']);
+    route = '/assistant';
+    expect(assistantItem()?.views?.find(v => v.active)?.label).toBe('Summary');
   });
 });

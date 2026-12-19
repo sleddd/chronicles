@@ -8,7 +8,9 @@ import type { OrbExpression, OrbMode } from '../components/atoms/ChatOrb.js';
  *    (useAssistantSettings keeps this copy; the browser host reads it — services/samHost.ts);
  *  - whether its chat is open, so the orb in the header (rail, phone bar) and the chat agree;
  *  - the orb's state (thinking, a face from the last reply, a giggle), drawn by the header orb;
- *  - the last daily summary run of this session (Extended), shown quietly in the assistant's view.
+ *  - the last daily summary run of this session (Extended), shown quietly in the assistant's view;
+ *  - the minor lock: the writer seemed to be under 18 (in the chat or a letter request), so the chat
+ *    and letters stay paused until the owner signs in again (it goes with the session).
  * Memory only: dropped with the session (resetAssistantStore).
  */
 
@@ -27,6 +29,7 @@ interface AssistantState {
   orbFace: { kind: OrbExpression; at: number } | null;
   giggledAt: number;
   dailySummary: DailySummaryRun | null;
+  minorLocked: boolean;
   setSettings: (settings: AssistantSettings, loaded: boolean) => void;
   setChatOpen: (open: boolean) => void;
   toggleChat: () => void;
@@ -34,6 +37,7 @@ interface AssistantState {
   setOrbFace: (face: { kind: OrbExpression; at: number } | null) => void;
   setGiggledAt: (at: number) => void;
   setDailySummary: (run: DailySummaryRun | null) => void;
+  lockForMinor: () => void;
 }
 
 const initial = {
@@ -44,6 +48,7 @@ const initial = {
   orbFace: null,
   giggledAt: -Infinity,
   dailySummary: null,
+  minorLocked: false,
 };
 
 export const useAssistantStore = create<AssistantState>(set => ({
@@ -55,6 +60,7 @@ export const useAssistantStore = create<AssistantState>(set => ({
   setOrbFace: orbFace => set({ orbFace }),
   setGiggledAt: giggledAt => set({ giggledAt }),
   setDailySummary: dailySummary => set({ dailySummary }),
+  lockForMinor: () => set({ minorLocked: true }),
 }));
 
 /** Sign-out / lock: nothing about the assistant stays in memory. */
