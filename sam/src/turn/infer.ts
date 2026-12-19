@@ -4,6 +4,7 @@
  * proposals come out as proposal events (nothing is written). Every model call checks the AI hold
  * and is shielded (providers/index.ts).
  */
+import { NeverSayFilter } from '../util/neverSay.js';
 import type { ModelCallUsage } from '@chronicles/shared';
 import type { PrivacyShield, ProviderInfo, SamHost, TurnEvent, WriteProposal } from '../contract.js';
 import { HiddenNoteFilter } from '../memory/memoryNote.js';
@@ -95,6 +96,8 @@ export async function* inferWithTools(options: {
     sent = call.body;
     const filter = new HiddenNoteFilter();
     const restorer = new StreamingRestorer(shield);
+    // Never said, whatever the model writes (the owner's ban)
+    const neverSay = new NeverSayFilter();
     const separateFromEarlier = shown.length > 0;
     let segmentShown = '';
     /** Restored text, with a blank line before the first text of a segment that follows earlier text. */
@@ -108,7 +111,7 @@ export async function* inferWithTools(options: {
     let tokens = { ...NO_TOKENS };
     for await (const event of call.run(signal)) {
       if (event.type === 'text') {
-        const text = withSeparator(restorer.push(filter.push(event.text)));
+        const text = withSeparator(neverSay.push(restorer.push(filter.push(event.text))));
         if (text) yield { type: 'text', text };
       } else {
         content = event.result.content;
@@ -122,8 +125,8 @@ export async function* inferWithTools(options: {
     usage.push(recorded.call);
     yield { type: 'usage', call: recorded.call };
     if (recorded.problem) yield { type: 'step', step: 'infer', ok: false, ms: 0, detail: recorded.problem };
-    const tail = withSeparator(restorer.push(filter.finish()));
-    const flushed = withSeparator(restorer.flush());
+    const tail = withSeparator(neverSay.push(restorer.push(filter.finish())));
+    const flushed = withSeparator(neverSay.push(restorer.flush()) + neverSay.finish());
     if (tail + flushed) yield { type: 'text', text: tail + flushed };
     shown += segmentShown;
     hiddenRaw += filter.hidden;
