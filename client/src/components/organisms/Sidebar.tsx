@@ -7,6 +7,7 @@ import { useNavSections } from '../../hooks/useNavSections.js';
 import { useSignOut } from '../../hooks/useSignOut.js';
 import { BrandMark } from '../atoms/BrandMark.js';
 import { Icon } from '../atoms/core/Icon.jsx';
+import { AssistantHeader } from './AssistantHeader.js';
 
 /* Collapsed: icons only (92px). Expanded: each item's name beside its icon.
    The icons keep a 92px column either way, so they never move. */
@@ -499,6 +500,9 @@ export const Sidebar = memo(function Sidebar() {
         <IconCell><BrandMark size={28} gradientId="logo-rail" /></IconCell>
         {open && <Wordmark aria-hidden="true">Chronicles</Wordmark>}
       </LogoBtn>
+
+      {/* The assistant at the top, under the logo: its orb and name open the chat (while the chat is on) */}
+      <AssistantHeader variant="rail" expanded={open} />
 
       <NavScroll ref={scrollRef} style={{ '--row-h': `${rowH}px` } as CSSProperties}>
         <MainItems>{mainItems.map(row)}</MainItems>

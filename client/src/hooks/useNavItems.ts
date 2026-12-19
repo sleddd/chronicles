@@ -1,6 +1,8 @@
 import { useLocation } from 'react-router-dom';
 import { useEntriesStore } from '../stores/entriesStore.js';
 import { VIEW_ICONS } from '../utils/shortcuts.js';
+import { useAiChatSwitch } from './useAiReady.js';
+import { useAssistantStore } from '../stores/assistantStore.js';
 import { healthViews, journalViews, isViewActive, FINANCE_VIEWS, KITCHEN_VIEWS, PLANNING_VIEWS, type SectionView } from '../utils/sectionViews.js';
 
 export interface NavItem {
@@ -26,6 +28,9 @@ export function useNavItems(): NavItem[] {
   const ff = useEntriesStore(s => s.featureFlags);
   const at = (p: string) => pathname === p;
   const under = (p: string) => pathname.startsWith(p);
+  // The assistant's own page, under the name the person gave it, while its chat is on
+  const assistantOn = useAiChatSwitch();
+  const assistantName = useAssistantStore(s => s.settings.name);
   const hasHealth = ff.medicationEnabled || ff.foodEnabled || ff.exerciseEnabled || ff.allergiesEnabled;
 
   // Each view with its own icon (the collapsed rail shows views as icons), else its section's
@@ -38,6 +43,7 @@ export function useNavItems(): NavItem[] {
     { key: 'calendar', label: 'Calendar', icon: 'event', path: '/calendar', active: at('/calendar') },
     ff.kitchenEnabled !== false && { key: 'kitchen', label: 'Kitchen', icon: 'fork_spoon', path: '/kitchen', active: at('/kitchen') || under('/menu') || at('/shopping'), views: views(KITCHEN_VIEWS, 'fork_spoon') },
     ff.financeEnabled === true && { key: 'finance', label: 'Finance', icon: 'attach_money', path: '/finance', active: under('/finance'), views: views(FINANCE_VIEWS, 'attach_money') },
+    assistantOn && { key: 'assistant', label: assistantName, icon: 'auto_awesome', path: '/assistant', active: under('/assistant') },
     { key: 'settings', label: 'Settings', icon: 'settings', path: '/settings', active: at('/settings') },
   ];
   return items.filter((i): i is NavItem => !!i);

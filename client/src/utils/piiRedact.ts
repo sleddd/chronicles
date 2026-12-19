@@ -151,6 +151,17 @@ export class PiiRedactor {
   private partRe: RegExp | null;
 
   constructor(names: readonly string[] = []) {
+    this.exactRe = null;
+    this.partRe = null;
+    this.useNames(names);
+  }
+
+  /**
+   * Look for these names from now on, keeping every placeholder handed out so far (a redactor
+   * that lives longer than one request — Sam's shield — learns of a new name without forgetting
+   * what [PERSON_1] stands for).
+   */
+  useNames(names: readonly string[]): void {
     const { multi, single } = nameTerms(names);
     const bounded = (list: string[]) => `(?<![\\p{L}\\p{N}_])(?:${list.map(escapeRe).join('|')})(?![\\p{L}\\p{N}_])`;
     this.exactRe = multi.length ? new RegExp(bounded(multi), 'giu') : null;

@@ -33,3 +33,8 @@ export function useAiFeatureEnabled(feature: AiFeature): boolean {
   useAiReady(); // loads the saved AI settings when unlocked
   return useSyncExternalStore(subscribeAi, () => isAiFeatureEnabled(feature), () => false);
 }
+
+/** The chat's switch as it stands, without loading anything (the header and the nav: they read it, the chat loads it). */
+export function useAiChatSwitch(): boolean {
+  return useSyncExternalStore(subscribeAi, isAiChatEnabled, () => false);
+}

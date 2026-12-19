@@ -1,6 +1,9 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { AiPrivacySettings } from './AiPrivacySettings.js';
 import { ChatAvatarPicker } from './ChatAvatarPicker.js';
+import { AssistantModeSwitch } from './AssistantModeSwitch.js';
+import { AssistantNameField } from './AssistantNameField.js';
+import { UsageSection } from './UsageSection.js';
 import styled from 'styled-components';
 import {
   SettingsGroup, SettingsGroupRow, SettingsActionRow, SettingsNotice, SettingsStatusRow,
@@ -316,11 +319,14 @@ export function AiSettings(_props: { themeMode?: 'light' | 'dark' }) {
           <SettingsActionRow
             title="AI chat"
             description={cfg.chatEnabled
-              ? 'A chat bubble will appear in the corner of every page. No part of your journal is shared with AI chat, however you may save to your journal from chat.'
+              ? 'The assistant’s orb and name appear at the top of every page and open the chat. No part of your journal is shared with it unless you turn on Extended below, however you may save to your journal from chat by approving what it suggests.'
               : 'Off. The AI only estimates calories. Click here to enable In-App AI Chat.'}
             action={<Toggle checked={cfg.chatEnabled === true} onChange={v => update({ chatEnabled: v }, true)} aria-label="AI chat" />}
           />
         )}
+        {/* The assistant: its name, Standard or Extended, and its look (the sealed aiAssistant setting) */}
+        {cfg.enabled && cfg.chatEnabled === true && <AssistantNameField />}
+        {cfg.enabled && cfg.chatEnabled === true && <AssistantModeSwitch />}
         {cfg.enabled && cfg.chatEnabled === true && (
           <SettingsActionRow title="How the chat looks" description="The same looks as the Chronicles AI app.">
             <ChatAvatarPicker />
@@ -492,6 +498,9 @@ export function AiSettings(_props: { themeMode?: 'light' | 'dark' }) {
         </>
       )}
 
+      {/* Tokens and estimated cost, month by month (folded to one line until opened) — never shown in the chat */}
+      {cfg.enabled && <UsageWrap><UsageSection id="settings-usage" /></UsageWrap>}
+
       <SafetyWrap>
         <AiSafetyProtocol
           consentAt={chatStatus?.consentAt ?? null}
@@ -505,6 +514,10 @@ export function AiSettings(_props: { themeMode?: 'light' | 'dark' }) {
     </>
   );
 }
+
+const UsageWrap = styled.div`
+  margin: 36px 0 0;
+`;
 
 /* The Safety protocol keeps its own fold, set apart under the groups */
 const SafetyWrap = styled.div`

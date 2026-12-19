@@ -53,23 +53,24 @@ export function bedrockApiKeyProblem(raw: string): string | null {
   return 'Bedrock API keys start with "ABSK" (long-term) or "bedrock-api-key-" (short-term). Create one in the Amazon Bedrock console under API keys, or switch "Sign in with" to IAM access keys.';
 }
 
-/** Sign (IAM) or attach the bearer key to a Bedrock request, then send it. */
-async function bedrockFetch(
+/**
+ * A Bedrock request ready to send: its address and its headers, signed (IAM) or carrying the
+ * bearer key. Used by `bedrockFetch` and by Sam's browser host (services/samHost.ts), which
+ * attaches the credentials here so Sam never sees them.
+ */
+export async function bedrockSignedRequest(
   creds: BedrockCredentials,
   service: 'runtime' | 'control',
   method: 'GET' | 'POST',
   path: string,
   query: Record<string, string> = {},
-  body?: unknown,
-): Promise<unknown> {
+  bodyText?: string,
+): Promise<{ url: string; headers: Record<string, string> }> {
   const region = creds.region.trim();
   // The region goes into the host name: only listed regions (the CSP allows
   // exactly their hosts), so a bad value can't point the signed request elsewhere
   if (!isBedrockRegion(region)) throw new Error(`Amazon Bedrock isn't available in "${region}". Pick a listed region.`);
-  const hostname = service === 'runtime'
-    ? `bedrock-runtime.${region}.amazonaws.com`
-    : `bedrock.${region}.amazonaws.com`;
-  const bodyText = body === undefined ? undefined : JSON.stringify(body);
+  const hostname = bedrockHostname(region, service);
   const headers: Record<string, string> = { host: hostname, accept: 'application/json' };
   if (bodyText !== undefined) headers['content-type'] = 'application/json';
 
@@ -98,11 +99,30 @@ async function bedrockFetch(
   }
   // Browsers set Host themselves and refuse to let scripts send it
   delete finalHeaders.host;
-
   const qs = new URLSearchParams(query).toString();
+  return { url: `https://${hostname}${path}${qs ? `?${qs}` : ''}`, headers: finalHeaders };
+}
+
+/** The Bedrock host for a region (runtime: inference; control: model lists). */
+export function bedrockHostname(region: string, service: 'runtime' | 'control' = 'runtime'): string {
+  return service === 'runtime' ? `bedrock-runtime.${region}.amazonaws.com` : `bedrock.${region}.amazonaws.com`;
+}
+
+/** Sign (IAM) or attach the bearer key to a Bedrock request, then send it. */
+async function bedrockFetch(
+  creds: BedrockCredentials,
+  service: 'runtime' | 'control',
+  method: 'GET' | 'POST',
+  path: string,
+  query: Record<string, string> = {},
+  body?: unknown,
+): Promise<unknown> {
+  const region = creds.region.trim();
+  const bodyText = body === undefined ? undefined : JSON.stringify(body);
+  const { url, headers } = await bedrockSignedRequest(creds, service, method, path, query, bodyText);
   let res: Response;
   try {
-    res = await fetch(`https://${hostname}${path}${qs ? `?${qs}` : ''}`, { method, headers: finalHeaders, body: bodyText });
+    res = await fetch(url, { method, headers, body: bodyText });
   } catch {
     throw new Error(`Could not reach Amazon Bedrock in ${region} — check the region and your connection`);
   }
@@ -112,7 +132,7 @@ async function bedrockFetch(
 }
 
 /** Turn a Bedrock error response into a message the user can act on. */
-function bedrockErrorMessage(status: number, data: Record<string, unknown>): string {
+export function bedrockErrorMessage(status: number, data: Record<string, unknown>): string {
   const msg = String(data.message ?? data.Message ?? '').trim();
   if (/api key format|pre-defined prefix/i.test(msg)) {
     return 'Bedrock did not recognise that API key. Bedrock API keys start with "ABSK" or "bedrock-api-key-" — or switch "Sign in with" to IAM access keys.';

@@ -159,3 +159,57 @@ export function useEncryptedSetting<T>(key: string, fallback: T): [T, (next: T) 
   const value = (stored === undefined ? fallbackRef.current : stored) as T;
   return [value, save, loaded];
 }
+
+type EncryptBytesFn = Parameters<typeof sealSetting>[2];
+
+/** One change at a time per key (updateSealedSetting), so two never write over each other */
+const changeQueues = new Map<string, Promise<unknown>>();
+
+/**
+ * Read a sealed setting outside React: this tab's copy when it has one, else read from the server
+ * (and kept as the copy). Undefined when nothing (openable) is stored.
+ */
+export async function readSealedSetting(key: string, decryptBytes: DecryptBytes): Promise<unknown> {
+  const slot = slotFor(key);
+  if (slot.loaded) return slot.value;
+  return (await readFresh(key, decryptBytes)).value;
+}
+
+/** The server's value of one setting, opened (only ever a sealed one). `stored`: something is there at all. */
+async function readFresh(key: string, decryptBytes: DecryptBytes): Promise<{ value: unknown; stored: boolean }> {
+  const rows = await settingsApi.getSome([key]);
+  const map: Record<string, unknown> = {};
+  for (const row of rows) if (row.key === key) map[key] = row.value;
+  const stored = map[key] !== undefined && map[key] !== null;
+  const wasSealed = isSealed(map[key]);
+  await openSettingsMap(map, decryptBytes);
+  return { value: wasSealed && map[key] !== undefined && map[key] !== null ? map[key] : undefined, stored };
+}
+
+/**
+ * Change a sealed setting outside React (the assistant's usage): read afresh from the server first,
+ * so a change made on another device isn't written over, then `change`, seal and save — one change
+ * at a time per key, in the order asked. Every use of the hook for the key shows the result. A value
+ * that is stored but won't open is never replaced (the change is refused).
+ */
+export function updateSealedSetting<T>(
+  key: string, change: (current: unknown) => T, cipher: { encryptBytes: EncryptBytesFn; decryptBytes: DecryptBytes },
+): Promise<T> {
+  const run = async (): Promise<T> => {
+    const gen = generation;
+    const { value, stored } = await readFresh(key, cipher.decryptBytes);
+    if (stored && value === undefined) throw new Error(`Setting "${key}" can't be opened, so it isn't changed`);
+    if (gen !== generation) throw new Error('The session ended');
+    const next = change(value);
+    const slot = slotFor(key);
+    slot.value = next;
+    slot.loaded = true;
+    slot.version++;
+    notify(slot);
+    await settingsApi.upsert(key, await sealSetting(key, next, cipher.encryptBytes));
+    return next;
+  };
+  const queued = (changeQueues.get(key) ?? Promise.resolve()).catch(() => undefined).then(run);
+  changeQueues.set(key, queued);
+  return queued;
+}

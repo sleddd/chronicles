@@ -1,19 +1,20 @@
 /*
  * How the chat looks (Settings → In-App AI, under the AI chat switch): the twelve looks of the
  * Chronicles AI app's companion, Round and Shaped, each a still preview with its name. The chosen
- * one moves and is outlined in the accent. Saved as the sealed setting `chatAvatar` (the look's
- * id, null for the standard orb). Only the look changes: the chat behaves the same in every one.
+ * one moves and is outlined in the accent. Saved as the assistant's look (`look` in the sealed
+ * `aiAssistant` setting, hooks/useAssistantSettings.ts — the old `chatAvatar` setting is moved
+ * into it once). Only the look changes: the chat behaves the same in every one.
  */
 import styled from 'styled-components';
 import { ChatOrb } from '../atoms/ChatOrb.js';
-import { useEncryptedSetting } from '../../hooks/useEncryptedSetting.js';
+import { useAssistantSettings } from '../../hooks/useAssistantSettings.js';
+import { useAssistantStore } from '../../stores/assistantStore.js';
 import { showFlash } from '../../services/flashNotice.js';
-import { ORB_FORMS, ORB_LOOKS, STANDARD_ORB, orbLook } from '../../utils/orbAvatars.js';
+import { ORB_FORMS, ORB_LOOKS, orbLook } from '../../utils/orbAvatars.js';
 
-/** The chosen look's id (the standard one until something else is chosen) */
+/** The chosen look's id (the standard one until something else is chosen), from the app-wide copy of the assistant's settings */
 export function useChatAvatar(): string {
-  const [saved] = useEncryptedSetting<string | null>('chatAvatar', null);
-  return orbLook(saved).id;
+  return orbLook(useAssistantStore(s => s.settings.look)).id;
 }
 
 const Note = styled.p`
@@ -57,12 +58,13 @@ const Tile = styled.button`
 `;
 
 export function ChatAvatarPicker() {
-  const [saved, save, loaded] = useEncryptedSetting<string | null>('chatAvatar', null);
-  const chosen = orbLook(saved).id;
+  const [settings, save, loaded] = useAssistantSettings();
+  const chosen = orbLook(settings.look).id;
 
   const choose = (id: string) => {
     if (!loaded || id === chosen) return;
-    save(id === STANDARD_ORB ? null : id).catch(() => showFlash('Couldn’t save the chat’s look. Try again.'));
+    // The standard orb is saved by its id too, so an old `chatAvatar` look never shows through again
+    save({ look: id }).catch(() => showFlash('Couldn’t save the chat’s look. Try again.'));
   };
 
   return (

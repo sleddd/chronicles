@@ -1048,7 +1048,7 @@ router.get('/me', authMiddleware, async (req, res) => {
   try {
     const account = await prisma.account.findUnique({
       where: { id: req.auth!.accountId },
-      select: { email: true, username: true, totpEnabled: true },
+      select: { userId: true, email: true, username: true, totpEnabled: true },
     });
 
     if (!account) {
@@ -1085,9 +1085,11 @@ async function changeSignInAndSignOutOthers(
 }
 
 /** The signed-in user as /me and the sign-in answers give it. */
-function signedInUser(account: { id: number; email: string; username: string; totpEnabled: boolean }) {
+function signedInUser(account: { id: number; userId: string; email: string; username: string; totpEnabled: boolean }) {
   return {
     ...previewField(account.id), email: account.email, username: account.username, totpEnabled: account.totpEnabled,
+    // The account's own uuid: the assistant binds each sealed AI-store record to it (aiRecordAad)
+    userId: account.userId,
     // Whether Settings → In-App AI offers the Chronicles AI app switch
     ...(assistantAllowedForEmail(account.email) && { assistantAvailable: true }),
   };
@@ -1777,6 +1779,7 @@ router.post('/login/2fa', authLimiter, async (req, res) => {
       where: { id: pendingAccountId },
       select: {
         id: true,
+        userId: true,
         email: true,
         username: true,
         tenantSchemaName: true,

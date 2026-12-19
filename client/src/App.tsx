@@ -92,6 +92,8 @@ const HealthReportingView = lazy(() => import('./views/HealthReportingView.js').
 const MenuView = lazy(() => import('./views/MenuView.js').then(m => ({ default: m.MenuView })));
 const ShoppingListsView = lazy(() => import('./views/ShoppingListsView.js').then(m => ({ default: m.ShoppingListsView })));
 const AiChat = lazy(() => import('./components/organisms/AiChat.js').then(m => ({ default: m.AiChat })));
+const AssistantView = lazy(() => import('./views/AssistantView.js').then(m => ({ default: m.AssistantView })));
+const AssistantSync = lazy(() => import('./components/organisms/AssistantSync.js').then(m => ({ default: m.AssistantSync })));
 
 function isInstalledApp(): boolean {
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -582,6 +584,14 @@ function ChatGate() {
   return <ChatWhenOn />;
 }
 
+/** The assistant's settings (name, look, mode) and, in Extended, the daily summary once a session — while unlocked */
+function AssistantGate() {
+  const { isAuthenticated } = useAuth();
+  const { isUnlocked } = useEncryption();
+  if (!isAuthenticated || !isUnlocked) return null;
+  return <ErrorBoundary fallback="none"><Suspense fallback={null}><AssistantSync /></Suspense></ErrorBoundary>;
+}
+
 /** The chat shows only once it's switched on in Settings → In-App AI */
 function ChatWhenOn() {
   const chatOn = useAiChatEnabled();
@@ -817,6 +827,8 @@ export function App() {
               <Route path="/journal" element={<R><JournalView /></R>} />
               <Route path="/dashboard" element={<R><DashboardView /></R>} />
               <Route path="/settings" element={<R><SettingsView /></R>} />
+              {/* The assistant's page, titled with its name */}
+              <Route path="/assistant" element={<R><AssistantView /></R>} />
               <Route path="/topics" element={<R><TopicsView /></R>} />
               <Route path="/topics/:topicId" element={<R><TopicDetailView /></R>} />
               <Route path="/calendar" element={<R><CalendarView /></R>} />
@@ -874,6 +886,7 @@ export function App() {
             <SessionEndedGate />
             <IdleGate />
             <ChatGate />
+            <AssistantGate />
             <PublicShelfSync />
             <TimeGate />
             <WallpaperGate />

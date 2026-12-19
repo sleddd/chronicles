@@ -42,6 +42,8 @@ import { newRecoveryProof } from '@shared/crypto/authSecret.js';
 import { useOptionalAuth } from './AuthContext.js';
 import { cancelCalendarSync } from '../services/calendarSync.js';
 import { clearEncryptedSettings } from '../hooks/useEncryptedSetting.js';
+import { resetAssistantStore } from '../stores/assistantStore.js';
+import { clearUsageQueue } from '../services/aiUsage.js';
 export interface EncryptionParams {
   kekSalt: string;
   encryptedMasterKey: string;
@@ -157,6 +159,10 @@ function dropDecryptedState(): void {
   clearAiConfig();
   // …and the account's In-App AI status (its anonymous AI user id goes with the account)
   clearAiStatus();
+  // The assistant's settings, its open chat and the orb (stores/assistantStore.ts)
+  resetAssistantStore();
+  // …and its usage not yet written
+  clearUsageQueue();
   clearAiPrivacy();
   clearRecordCipher();
   // And the decrypted Finance records

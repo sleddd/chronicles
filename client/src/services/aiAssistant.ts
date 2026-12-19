@@ -395,7 +395,8 @@ async function completeClaude(cfg: AiConfig, system: string, turns: ChatTurn[], 
   }
 }
 
-function bedrockCreds(cfg: AiConfig): BedrockCredentials {
+/** The Bedrock credentials in a config (Sam's browser host signs its requests with them). */
+export function bedrockCreds(cfg: AiConfig): BedrockCredentials {
   return {
     region: cfg.bedrockRegion.trim(),
     auth: cfg.bedrockAuth,

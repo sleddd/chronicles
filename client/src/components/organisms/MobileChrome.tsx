@@ -11,6 +11,7 @@ import { useNavItems, type NavItem } from '../../hooks/useNavItems.js';
 import { useSignOut } from '../../hooks/useSignOut.js';
 import { useNavSections } from '../../hooks/useNavSections.js';
 import { Icon } from '../atoms/core/Icon.jsx';
+import { AssistantHeader } from './AssistantHeader.js';
 import { useEffect } from 'react';
 
 /* Top bar shown only on phones/tablets: the logo and the current page's name
@@ -330,8 +331,9 @@ export function MobileChrome() {
           <BrandMark size={26} gradientId="logo-mobile" />
           <PageName>{current?.label ?? (pathname === '/dashboard' ? 'Today' : 'Chronicles')}</PageName>
         </LogoContainer>
-        {/* The page's main action lands here (TopBarAction), then the reminders bell */}
+        {/* The assistant (orb and name, opens the chat), the page's main action (TopBarAction), then the reminders bell */}
         <BarEnd>
+          <AssistantHeader variant="bar" />
           <BarActions id={TOP_BAR_SLOT_ID} ref={registerTopBarSlot} />
           <NotificationBell variant="bar" />
         </BarEnd>

@@ -1,0 +1,66 @@
+import { create } from 'zustand';
+import { DEFAULT_ASSISTANT_SETTINGS, type AssistantSettings } from '@chronicles/shared';
+import type { OrbExpression, OrbMode } from '../components/atoms/ChatOrb.js';
+
+/*
+ * The assistant (Sam) as the whole app sees it, outside React's tree:
+ *  - its settings (name, look, voice, mode) as last opened from the sealed `aiAssistant` setting
+ *    (useAssistantSettings keeps this copy; the browser host reads it — services/samHost.ts);
+ *  - whether its chat is open, so the orb in the header (rail, phone bar) and the chat agree;
+ *  - the orb's state (thinking, a face from the last reply, a giggle), drawn by the header orb;
+ *  - the last daily summary run of this session (Extended), shown quietly in the assistant's view.
+ * Memory only: dropped with the session (resetAssistantStore).
+ */
+
+export interface DailySummaryRun {
+  ok: boolean;
+  problem?: string;
+  at: string;
+}
+
+interface AssistantState {
+  settings: AssistantSettings;
+  /** The sealed setting was read (until then: Standard, named Sam, and nothing may be saved). */
+  loaded: boolean;
+  chatOpen: boolean;
+  orbMode: OrbMode;
+  orbFace: { kind: OrbExpression; at: number } | null;
+  giggledAt: number;
+  dailySummary: DailySummaryRun | null;
+  setSettings: (settings: AssistantSettings, loaded: boolean) => void;
+  setChatOpen: (open: boolean) => void;
+  toggleChat: () => void;
+  setOrbMode: (mode: OrbMode) => void;
+  setOrbFace: (face: { kind: OrbExpression; at: number } | null) => void;
+  setGiggledAt: (at: number) => void;
+  setDailySummary: (run: DailySummaryRun | null) => void;
+}
+
+const initial = {
+  settings: { ...DEFAULT_ASSISTANT_SETTINGS },
+  loaded: false,
+  chatOpen: false,
+  orbMode: 'idle' as OrbMode,
+  orbFace: null,
+  giggledAt: -Infinity,
+  dailySummary: null,
+};
+
+export const useAssistantStore = create<AssistantState>(set => ({
+  ...initial,
+  setSettings: (settings, loaded) => set({ settings, loaded }),
+  setChatOpen: chatOpen => set({ chatOpen }),
+  toggleChat: () => set(s => ({ chatOpen: !s.chatOpen })),
+  setOrbMode: orbMode => set({ orbMode }),
+  setOrbFace: orbFace => set({ orbFace }),
+  setGiggledAt: giggledAt => set({ giggledAt }),
+  setDailySummary: dailySummary => set({ dailySummary }),
+}));
+
+/** Sign-out / lock: nothing about the assistant stays in memory. */
+export function resetAssistantStore(): void {
+  useAssistantStore.setState({ ...initial, settings: { ...DEFAULT_ASSISTANT_SETTINGS } });
+}
+
+/** The assistant's name as it should be shown (default "Sam"). */
+export const useAssistantName = (): string => useAssistantStore(s => s.settings.name);

@@ -577,9 +577,14 @@ describe('every AI feature honours "Don’t share with AI"', () => {
     expect(read('utils/entrySave.ts')).not.toMatch(/aiMeta\?:/);
   });
 
-  // A topic kept from AI isn't named to the chat model either
-  it('the chat leaves hidden topics out of what it tells the model', () => {
-    expect(read('components/organisms/AiChat.tsx')).toMatch(/!topicHiddenFromAi\(t\.id\)\);\s+const system = chatSystemPrompt\(shared\.map/);
+  // The chat builds no prompt of its own any more: Sam does, and the only Chronicles it can read is
+  // the host's reader, which names no hidden topic and sends no hidden entry
+  it('the chat sends nothing of the journal itself, and Sam’s reader leaves hidden topics and entries out', () => {
+    const chat = read('components/organisms/AiChat.tsx');
+    expect(chat).not.toMatch(/chatSystemPrompt|chatReply\(|decryptedEntries/);
+    const reader = read('services/samChronicles.ts');
+    expect(reader).toMatch(/visibleToAi\(decryptedEntries\)/);
+    expect(reader).toMatch(/topics\.filter\(t => !topicHiddenFromAi\(t\.id\)\)/);
   });
 
   // The estimates (calories, nutrients, a media item's details) send an entry's

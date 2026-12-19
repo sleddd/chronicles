@@ -34,6 +34,8 @@ interface User {
   previews?: string[];
   /** The Chronicles AI app can be switched on for this account (Settings → In-App AI) */
   assistantAvailable?: boolean;
+  /** The account's user id (uuid): the assistant's sealed AI store records are bound to it (services/samHost.ts) */
+  userId?: string;
 }
 
 interface EncryptionData {
