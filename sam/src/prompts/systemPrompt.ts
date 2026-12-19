@@ -20,7 +20,7 @@ import {
 import { AGE_RULES, EATING_SAFE_RULES, MEDICAL_RULES, SAFE_CONVERSATION_RULES } from '@chronicles/shared';
 import { KEEP_GOING_LINE, LEAD_LINE, SPOKE_TODAY_LINE, TALKED_TODAY_LINE, TODAY_LINE, VOICE_REMINDER } from './respondTexts.js';
 import {
-  BACKSTORY, CHARACTER_PROFILE, conversationRules, EXAMPLES, LOOKUP_WITH_CHRONICLES, LOOKUP_WITHOUT_CHRONICLES, memorySection,
+  BACKSTORY, CHARACTER_PROFILE, conversationRules, EXAMPLES, LOOKUP_WITH_CHRONICLES, LOOKUP_WITHOUT_CHRONICLES, memorySection, NEVER_SAY_RULE,
   safetyAndGuardrails, TEXTUAL_STYLE, VOICE_AND_AUDIO,
 } from './extendedPrompt.js';
 import { fillNames } from '../util/text.js';
@@ -85,7 +85,7 @@ export function stableSystemPrompt(options: StablePromptOptions): string {
   const notes = chatNotesBlock(options.chatNotes ?? '');
   if (options.mode === 'standard') {
     // Chronicles' medical and age rules, in every chat as they always were (shared/src/ai/safety.ts)
-    return [coreIdentity(names), ...(notes ? [notes] : []), MEDICAL_RULES, AGE_RULES, fill(STANDARD_MODE_NOTE)].join('\n\n');
+    return [coreIdentity(names), NEVER_SAY_RULE, ...(notes ? [notes] : []), MEDICAL_RULES, AGE_RULES, fill(STANDARD_MODE_NOTE)].join('\n\n');
   }
   // Extended: the owner's character card (extendedPrompt.ts), in their order
   return [
