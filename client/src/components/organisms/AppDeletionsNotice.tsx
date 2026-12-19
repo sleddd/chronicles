@@ -4,10 +4,11 @@ import styled from 'styled-components';
 import { Icon } from '../atoms/core/Icon.jsx';
 import { MaterialIcon } from '../atoms/MaterialIcon.js';
 import { assistantChanges as changesApi } from '../../services/api.js';
+import { useAssistantStore } from '../../stores/assistantStore.js';
 import { Bar, Text, Close } from './NoticeBanner.js';
 
 /* Entries the Chronicles AI app deleted, said out loud. Each one's only copy
-   waits in Settings → In-App AI → Changes the app made until the owner puts it
+   waits on the assistant's page → Settings → Changes the app made until the owner puts it
    back or removes it (it never expires), so the owner must hear about it: an
    entry otherwise just vanishes from the journal at the next sync.
 
@@ -48,6 +49,7 @@ async function countDeletions(): Promise<{ count: number; newest: number; more: 
 export function AppDeletionsNotice() {
   const [found, setFound] = useState<{ count: number; newest: number; more: boolean } | null>(null);
   const [hiddenUpTo, setHiddenUpTo] = useState(dismissedAt);
+  const assistantName = useAssistantStore(s => s.settings.name);
 
   useEffect(() => {
     let alive = true;
@@ -73,8 +75,8 @@ export function AppDeletionsNotice() {
     <Low role="status">
       <MaterialIcon $size={20} aria-hidden="true">auto_awesome</MaterialIcon>
       <Text>
-        The Chronicles AI app deleted {n}. {found.count === 1 && !found.more ? 'It’s' : 'They’re'} kept for you in Settings → In-App AI → Changes the app made, until you put {found.count === 1 && !found.more ? 'it' : 'them'} back or remove {found.count === 1 && !found.more ? 'it' : 'them'}.
-        <Link to="/settings" onClick={dismiss}>Review</Link>
+        The Chronicles AI app deleted {n}. {found.count === 1 && !found.more ? 'It’s' : 'They’re'} kept for you on {assistantName}’s page under Changes the app made, until you put {found.count === 1 && !found.more ? 'it' : 'them'} back or remove {found.count === 1 && !found.more ? 'it' : 'them'}.
+        <Link to="/assistant?tab=settings" onClick={dismiss}>Review</Link>
       </Text>
       <Close type="button" aria-label="Dismiss" onClick={dismiss}>
         <Icon name="x" size={16} strokeWidth={2} aria-hidden="true" />

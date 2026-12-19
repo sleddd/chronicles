@@ -32,6 +32,7 @@ import { HABIT_DEFAULTS, HABIT_ICON, HABIT_TOPIC, describeTarget } from '../../u
 import { useHabits } from '../../hooks/useHabits.js';
 import { LinkedHabits } from '../molecules/fields/LinkedHabits.js';
 import { useEntriesStore } from '../../stores/entriesStore.js';
+import { useAssistantStore } from '../../stores/assistantStore.js';
 import { FoodFields, type FoodFieldValues } from '../molecules/fields/FoodFields.js';
 import { MedicationFields, type MedicationFieldValues } from '../molecules/fields/MedicationFields.js';
 import { MenuPlanFields, type MenuPlanFieldValues } from '../molecules/fields/MenuPlanFields.js';
@@ -1556,6 +1557,8 @@ export function EntryForm({
   // Hidden from AI (its own switch or its topic): no Estimate button and no AI
   // fill of a media item's details. Nothing of it is sent, even on request
   const aiPrivacy = useAiPrivacy();
+  // Hide from AI lives on the assistant's page, under the name the person gave it
+  const assistantName = useAssistantStore(s => s.settings.name);
   const hiddenFromAi = isHiddenFromAi({ _taxonomyId: topicId, _aiHidden: aiHidden }, aiPrivacy);
   const calorieEstimate = useCalorieEstimate(
     customType === 'food' || customType === 'exercise' ? customType : null,
@@ -2122,7 +2125,8 @@ export function EntryForm({
   // is on). The AI sparkle while the entry can go to AI; a slash through it once hidden.
   // An entry whose whole topic is hidden shows the slash and can't be switched here.
   const aiOff = aiHidden || aiHiddenByTopic;
-  const aiHideLabel = aiHiddenByTopic ? 'Hidden from AI: its topic is hidden (Settings → In-App AI)'
+  // The Chronicles AI app is named only while it may sign in (it comes with Extended)
+  const aiHideLabel = aiHiddenByTopic ? `Hidden from AI: its topic is hidden (Hide from AI, on ${assistantName}’s page)`
     : aiHidden ? 'Hidden from AI. Share with AI again'
     : aiPrivacy.appEnabled ? 'Shared with AI. Hide from every AI feature and the Chronicles AI app'
     : 'Shared with AI. Hide from every AI feature';

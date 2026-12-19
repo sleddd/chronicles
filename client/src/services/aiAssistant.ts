@@ -202,6 +202,11 @@ export function isAiReady(): boolean {
   return !!aiConfig && aiConfig.enabled && aiChosenHere() && hasCredentials(aiConfig) && !aiHold();
 }
 
+/** In-App AI is switched on and chosen in this browser (setup may still be unfinished) — the assistant's page is in the nav. */
+export function isAiOnHere(): boolean {
+  return !!aiConfig && aiConfig.enabled && aiChosenHere();
+}
+
 /** The AI is on (here) and its chat switched on — the chat bubble shows (setup may still be unfinished). */
 export function isAiChatEnabled(): boolean {
   return !!aiConfig && aiConfig.enabled && aiConfig.chatEnabled === true && aiChosenHere();

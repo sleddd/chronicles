@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { ThemeProvider } from 'styled-components';
@@ -17,11 +17,41 @@ const settings = vi.hoisted(() => ({
 vi.mock('@/hooks/useAssistantSettings', () => ({
   useAssistantSettings: () => [settings.current, settings.save, true],
 }));
+// The account: whether the Chronicles AI app is offered to it
+const auth = vi.hoisted(() => ({ assistantAvailable: false }));
+vi.mock('@/contexts/AuthContext', () => ({ useOptionalAuth: () => ({ user: { assistantAvailable: auth.assistantAvailable } }) }));
+vi.mock('@/contexts/EncryptionContext', () => ({
+  useEncryption: () => ({ encryptBytes: async () => ({ ciphertext: new ArrayBuffer(16), iv: 'aXZpdml2aXZpdml2' }) }),
+  useOptionalEncryption: () => null,
+}));
+// Saving the AI config goes no further than the settings API
+vi.mock('@/services/api', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/services/api')>()),
+  settings: { upsert: vi.fn(async () => ({})), remove: vi.fn(async () => ({})), getSome: vi.fn(async () => []) },
+}));
+// The choices' own ordering is tested in services/aiPrivacy.test.ts: here a change is applied as asked, and recorded
+const privacyCalls = vi.hoisted(() => ({ fail: false, order: [] as string[] }));
+vi.mock('@/services/aiPrivacy', async importOriginal => {
+  const real = await importOriginal<typeof import('@/services/aiPrivacy')>();
+  return {
+    ...real,
+    updateAiPrivacy: vi.fn(async (change: (now: import('@/services/aiPrivacy').AiPrivacy) => import('@/services/aiPrivacy').AiPrivacy) => {
+      const next = change(real.getAiPrivacy());
+      privacyCalls.order.push(`app:${next.appEnabled}`);
+      if (privacyCalls.fail) throw new Error('offline');
+      real.loadAiPrivacy(undefined, next, false);
+    }),
+  };
+});
 
 import { AssistantView } from '@/views/AssistantView';
 import { AssistantModeSwitch } from '@/components/organisms/AssistantModeSwitch';
 import { SamProvider } from '@/hooks/useSam';
 import { useAssistantStore, resetAssistantStore } from '@/stores/assistantStore';
+import { setAiConfig, getAiConfigValue, DEFAULT_AI_CONFIG, type AiConfig } from '@/services/aiAssistant';
+import { setEgressAccount, recordAiChoice } from '@/services/deviceConsent';
+import { loadAiPrivacy, clearAiPrivacy, getAiPrivacy, updateAiPrivacy, DEFAULT_AI_PRIVACY } from '@/services/aiPrivacy';
+import { createBrowserHost } from '@/services/samHost';
 
 let order: string[] = [];
 const fakeSam = (): Sam => ({
@@ -49,22 +79,37 @@ const fakeSam = (): Sam => ({
   conversation: vi.fn(async () => ({ id: 'c1', title: 'The move', recap: 'Boxes and dates', app: 'chronicles-web' as const, startedAt: '2026-12-01T00:00:00Z', lastTurnAt: null, turns: [] })),
   dailySummary: vi.fn(async () => ({ ok: true, tidied: [] })),
   endConversation: vi.fn(),
+  deleteLastExchange: vi.fn(async () => {}),
   systemPrompt: vi.fn(async () => ""),
 });
 let sam: Sam;
 
-const view = (ui: React.ReactNode) => render(
-  <ThemeProvider theme={lightTheme}><MemoryRouter><SamProvider sam={sam}>{ui}</SamProvider></MemoryRouter></ThemeProvider>,
+const view = (ui: React.ReactNode, route = '/assistant') => render(
+  <ThemeProvider theme={lightTheme}><MemoryRouter initialEntries={[route]}><SamProvider sam={sam}>{ui}</SamProvider></MemoryRouter></ThemeProvider>,
 );
+
+/** In-App AI set up and on in this browser; the chat on unless said otherwise */
+const aiOn = (change: Partial<AiConfig> = {}) => {
+  recordAiChoice(true);
+  setAiConfig({ ...DEFAULT_AI_CONFIG, enabled: true, chatEnabled: true, provider: 'openai', model: 'gpt-5-mini', apiKey: 'sk-test', ...change }, null);
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
+  setEgressAccount('tag-assistant-view');
   order = [];
+  privacyCalls.order = order;
   sam = fakeSam();
+  auth.assistantAvailable = false;
+  privacyCalls.fail = false;
   settings.current = { name: 'Juniper', mode: 'standard' };
   settings.save.mockImplementation(async (change: Record<string, unknown>) => { order.push(`save:${String(change.mode)}`); });
   resetAssistantStore();
+  // The choices have been read: nothing hidden, the app can't sign in
+  loadAiPrivacy(undefined, DEFAULT_AI_PRIVACY, false);
 });
+afterEach(() => { setAiConfig(null, null); setEgressAccount(null); clearAiPrivacy(); });
 
 const setMode = (mode: 'standard' | 'extended') => {
   settings.current = { name: 'Juniper', mode };
@@ -94,7 +139,7 @@ describe('the assistant’s page', () => {
   it('Extended: Summary, Memories, Conversations and Letters', async () => {
     setMode('extended');
     view(<AssistantView />);
-    expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(['Summary', 'Memories', 'Conversations', 'Letters']);
+    expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(['Summary', 'Memories', 'Conversations', 'Letters', 'Settings']);
     expect(await screen.findByText('Busy month, moving soon.')).toBeInTheDocument();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Update now' })); });
     expect(sam.dailySummary).toHaveBeenCalledWith({ force: true });
@@ -178,5 +223,235 @@ describe('the Standard / Extended switch', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(settings.save).not.toHaveBeenCalled();
     expect(sam.store.disable).not.toHaveBeenCalled();
+  });
+});
+
+describe('the chat’s options, on the assistant’s page', () => {
+  it('Standard: the chat switch, name, look, Notes for the AI, the Extended switch and usage are the page', () => {
+    aiOn();
+    setMode('standard');
+    view(<AssistantView />);
+    expect(screen.getByRole('switch', { name: 'AI chat' })).toBeChecked();
+    expect(screen.getByLabelText('Assistant’s name')).toHaveValue('Juniper');
+    expect(screen.getByText('How the chat looks')).toBeInTheDocument();
+    expect(screen.getByLabelText('Notes for the AI')).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Extended Juniper' })).toBeInTheDocument();
+    expect(screen.getByTestId('usage')).toBeInTheDocument();
+  });
+
+  it('Extended: they are under the Settings tab, which ?tab=settings opens', () => {
+    aiOn();
+    setMode('extended');
+    view(<AssistantView />, '/assistant?tab=settings');
+    expect(screen.getByRole('tab', { name: 'Settings' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('switch', { name: 'AI chat' })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Extended Juniper' })).toBeChecked();
+    expect(sam.store.userSummary).not.toHaveBeenCalled();
+  });
+
+  it('with the chat off, the page still holds its switch, and turning it on saves the AI config', async () => {
+    aiOn({ chatEnabled: false });
+    setMode('standard');
+    view(<AssistantView />);
+    expect(screen.queryByLabelText('Notes for the AI')).not.toBeInTheDocument();
+    const chat = screen.getByRole('switch', { name: 'AI chat' });
+    expect(chat).not.toBeChecked();
+    await act(async () => { fireEvent.click(chat); });
+    await waitFor(() => expect(getAiConfigValue()?.chatEnabled).toBe(true));
+    // The rest of the config is the one in memory, untouched
+    expect(getAiConfigValue()?.apiKey).toBe('sk-test');
+  });
+
+  it('with In-App AI off, says where to turn it on instead of the chat’s rows', () => {
+    setMode('standard');
+    view(<AssistantView />);
+    expect(screen.getByText('In-App AI is off')).toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: 'AI chat' })).not.toBeInTheDocument();
+  });
+
+  it('Notes for the AI saves as you type, and the host sends what was saved', async () => {
+    vi.useFakeTimers();
+    try {
+      aiOn();
+      setMode('standard');
+      view(<AssistantView />);
+      fireEvent.change(screen.getByLabelText('Notes for the AI'), { target: { value: 'Keep answers short.' } });
+      expect(screen.getByText(`19 / 2000`)).toBeInTheDocument();
+      await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+    } finally {
+      vi.useRealTimers();
+    }
+    await waitFor(() => expect(getAiConfigValue()?.chatNotes).toBe('Keep answers short.'));
+    const host = createBrowserHost({
+      encryptBytes: vi.fn() as never, decryptBytes: vi.fn() as never, accountUserId: () => 'acc', fetch: vi.fn() as never, origin: 'https://x.test',
+    });
+    expect(await host.chatNotes()).toBe('Keep answers short.');
+  });
+
+  it('Notes for the AI stops at 2,000 characters', () => {
+    aiOn();
+    setMode('standard');
+    view(<AssistantView />);
+    fireEvent.change(screen.getByLabelText('Notes for the AI'), { target: { value: 'x'.repeat(2100) } });
+    expect(screen.getByLabelText('Notes for the AI')).toHaveValue('x'.repeat(2000));
+  });
+});
+
+describe('the Chronicles AI app comes with Extended', () => {
+  it('turning Extended on lets the app sign in, last, for an account it’s offered to', async () => {
+    auth.assistantAvailable = true;
+    setMode('standard');
+    view(<AssistantModeSwitch />);
+    await act(async () => { fireEvent.click(screen.getByRole('switch', { name: 'Extended Juniper' })); });
+    await waitFor(() => expect(order).toEqual(['enable', 'save:extended', 'app:true']));
+    expect(getAiPrivacy().appEnabled).toBe(true);
+  });
+
+  it('turning Extended on leaves the app off for an account it isn’t offered to', async () => {
+    setMode('standard');
+    view(<AssistantModeSwitch />);
+    await act(async () => { fireEvent.click(screen.getByRole('switch', { name: 'Extended Juniper' })); });
+    await waitFor(() => expect(order).toEqual(['enable', 'save:extended']));
+    expect(updateAiPrivacy).not.toHaveBeenCalled();
+    expect(getAiPrivacy().appEnabled).toBe(false);
+  });
+
+  it('a failed enable lets nothing in', async () => {
+    auth.assistantAvailable = true;
+    setMode('standard');
+    (sam.store.enable as any).mockRejectedValue(new Error('offline'));
+    view(<AssistantModeSwitch />);
+    await act(async () => { fireEvent.click(screen.getByRole('switch', { name: 'Extended Juniper' })); });
+    expect(await screen.findByRole('alert')).toHaveTextContent('offline');
+    expect(updateAiPrivacy).not.toHaveBeenCalled();
+  });
+
+  it('turning Extended off signs the app out first, even when the AI store’s disable fails', async () => {
+    auth.assistantAvailable = true;
+    loadAiPrivacy(undefined, { ...DEFAULT_AI_PRIVACY, appEnabled: true }, false);
+    setMode('extended');
+    (sam.store.disable as any).mockRejectedValue(new Error('no server'));
+    view(<AssistantModeSwitch />);
+    fireEvent.click(screen.getByRole('switch', { name: 'Extended Juniper' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('The Chronicles AI app (Mac and iPad) is signed out everywhere');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Turn off' })); });
+    expect(order).toEqual(['app:false', 'save:standard']);
+    expect(sam.store.disable).toHaveBeenCalledWith({ keep: true });
+    expect(getAiPrivacy().appEnabled).toBe(false);
+    expect(await screen.findByRole('alert')).toHaveTextContent('back to Standard');
+  });
+
+  it('turning Extended off still goes back to Standard when signing the app out fails, and says so', async () => {
+    auth.assistantAvailable = true;
+    loadAiPrivacy(undefined, { ...DEFAULT_AI_PRIVACY, appEnabled: true }, false);
+    privacyCalls.fail = true;
+    setMode('extended');
+    view(<AssistantModeSwitch />);
+    fireEvent.click(screen.getByRole('switch', { name: 'Extended Juniper' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Turn off' })); });
+    expect(order).toEqual(['app:false', 'save:standard', 'disable']);
+    expect(await screen.findByRole('alert')).toHaveTextContent('couldn’t be signed out');
+  });
+
+  it('Extended on the page: the app’s row, worded as coming with Extended', () => {
+    aiOn();
+    auth.assistantAvailable = true;
+    loadAiPrivacy(undefined, { ...DEFAULT_AI_PRIVACY, appEnabled: true }, false);
+    setMode('extended');
+    view(<AssistantView />, '/assistant?tab=settings');
+    expect(screen.getByText(/^With Extended on, the Chronicles AI app \(Mac and iPad\) can sign in with your password/)).toBeInTheDocument();
+    expect(screen.getByText('Can sign in')).toBeInTheDocument();
+    expect(screen.getByText('Changes the app made')).toBeInTheDocument();
+    // No switch of its own
+    expect(screen.queryByRole('switch', { name: 'Chronicles AI app' })).not.toBeInTheDocument();
+  });
+
+  it('Extended with the app off (from before): says so and offers to let it sign in', async () => {
+    aiOn();
+    auth.assistantAvailable = true;
+    setMode('extended');
+    view(<AssistantView />, '/assistant?tab=settings');
+    expect(screen.getByText('It can’t sign in right now.')).toBeInTheDocument();
+    expect(updateAiPrivacy).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Let it sign in' })); });
+    expect(getAiPrivacy().appEnabled).toBe(true);
+  });
+
+  it('Standard with the app still on from before: left as it is on load, shown honestly, with Sign it out', async () => {
+    aiOn();
+    auth.assistantAvailable = true;
+    loadAiPrivacy(undefined, { ...DEFAULT_AI_PRIVACY, appEnabled: true }, false);
+    setMode('standard');
+    view(<AssistantView />);
+    expect(screen.getByText(/It can still sign in with your password/)).toBeInTheDocument();
+    expect(updateAiPrivacy).not.toHaveBeenCalled();
+    expect(getAiPrivacy().appEnabled).toBe(true);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Sign it out' })); });
+    expect(getAiPrivacy().appEnabled).toBe(false);
+  });
+
+  it('no app row for an account it isn’t offered to', () => {
+    aiOn();
+    loadAiPrivacy(undefined, { ...DEFAULT_AI_PRIVACY, appEnabled: true }, false);
+    setMode('extended');
+    view(<AssistantView />, '/assistant?tab=settings');
+    expect(screen.queryByText('Chronicles AI app (Mac and iPad)')).not.toBeInTheDocument();
+    expect(screen.queryByText('Changes the app made')).not.toBeInTheDocument();
+  });
+});
+
+describe('Hide from AI, on the assistant’s page', () => {
+  const hideRow = () => screen.queryByRole('button', { name: /Hide from AI/ });
+
+  it('shows under Extended, even with In-App AI off, and says it applies to every AI feature', () => {
+    setMode('extended');
+    view(<AssistantView />, '/assistant?tab=settings');
+    expect(hideRow()).toBeInTheDocument();
+    expect(hideRow()).toHaveTextContent('Applies to every AI feature');
+  });
+
+  it('in Standard, shows while another AI feature is on (In-App AI: estimates, insights, planning, kitchen)', () => {
+    aiOn({ chatEnabled: false });
+    setMode('standard');
+    view(<AssistantView />);
+    expect(hideRow()).toBeInTheDocument();
+  });
+
+  it('in Standard, shows while the Chronicles AI app can still sign in', () => {
+    auth.assistantAvailable = true;
+    loadAiPrivacy(undefined, { ...DEFAULT_AI_PRIVACY, appEnabled: true }, false);
+    setMode('standard');
+    view(<AssistantView />);
+    expect(hideRow()).toBeInTheDocument();
+  });
+
+  it('in Standard with no other AI on, it isn’t shown', () => {
+    setMode('standard');
+    view(<AssistantView />);
+    expect(hideRow()).not.toBeInTheDocument();
+  });
+
+  it('opens to the topic and feature switches, unchanged', async () => {
+    setMode('extended');
+    view(<AssistantView />, '/assistant?tab=settings');
+    fireEvent.click(hideRow()!);
+    expect(screen.getByRole('switch', { name: 'Hide Medication doses from AI' })).not.toBeChecked();
+    await act(async () => { fireEvent.click(screen.getByRole('switch', { name: 'Hide Medication doses from AI' })); });
+    expect(getAiPrivacy().hiddenFeatures).toEqual(['doses']);
+  });
+});
+
+describe('switching Extended on from the page', () => {
+  it('stays on the settings (the Settings tab), with the switch on', async () => {
+    aiOn();
+    setMode('standard');
+    settings.save.mockImplementation(async (change: Record<string, unknown>) => {
+      order.push(`save:${String(change.mode)}`);
+      if (change.mode === 'extended') setMode('extended');
+    });
+    view(<AssistantView />);
+    await act(async () => { fireEvent.click(screen.getByRole('switch', { name: 'Extended Juniper' })); });
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Settings' })).toHaveAttribute('aria-selected', 'true'));
+    expect(screen.getByRole('switch', { name: 'Extended Juniper' })).toBeChecked();
   });
 });

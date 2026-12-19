@@ -1,5 +1,5 @@
 /*
- * What the Chronicles AI app changed (Settings → In-App AI → Chronicles AI app).
+ * What the Chronicles AI app changed (the assistant's page → Settings → Chronicles AI app).
  *
  * The server can't see inside an encrypted save, so it can't hold the AI app
  * to "add and tick". Instead it keeps the version of anything the app

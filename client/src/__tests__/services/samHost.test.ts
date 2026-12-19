@@ -193,4 +193,12 @@ describe('keys and the rest', () => {
     const host = createBrowserHost({ ...cipher, accountUserId: () => null, origin: ORIGIN });
     expect(() => host.accountUserId()).toThrow(HostRefusal);
   });
+  it('chatNotes: the saved "Notes for the AI", in Standard and Extended alike ("" when none)', async () => {
+    const { host } = await hostWith();
+    expect(await host.chatNotes()).toBe('');
+    setAiConfig({ ...claude, chatNotes: 'Keep answers short.' }, null);
+    expect(await host.chatNotes()).toBe('Keep answers short.');
+    useAssistantStore.setState({ settings: { name: 'Sam', mode: 'extended' } });
+    expect(await host.chatNotes()).toBe('Keep answers short.');
+  });
 });

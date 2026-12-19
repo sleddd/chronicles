@@ -6,7 +6,7 @@ import { loadChanges, restoreChange, dismissChange, clearChanges, HideNotKept, t
 import { showFlash } from '../../services/flashNotice.js';
 
 /**
- * Settings → In-App AI → Chronicles AI app → "Changes the app made".
+ * The assistant's page → Settings → Chronicles AI app → "Changes the app made".
  *
  * Chronicles can't see inside an encrypted save, so it can't stop the AI app
  * overwriting something it may change. It keeps the earlier version instead

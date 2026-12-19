@@ -8,7 +8,7 @@ import { orbLook } from '../../utils/orbAvatars.js';
 /*
  * The assistant at the top of the app, as in the iOS app: its orb and its name (the one the person
  * gave it, "Sam" by default). It opens and closes the chat. Shown only while the chat is switched
- * on (Settings → In-App AI → AI chat).
+ * on (the assistant's page → AI chat).
  *  - `rail` (desktop): the first row of the nav rail, right under the logo — desktop has no top bar
  *    of its own (Header.tsx draws nothing, and the top-right corner holds the reminders bell over
  *    every page's own title row), so the rail's head is the app's top on wide screens. Collapsed,

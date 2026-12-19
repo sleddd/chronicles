@@ -2,8 +2,8 @@
  * The assistant's usage, kept in the sealed setting `aiUsage` (shared/src/ai/usage.ts): every model
  * call Sam makes — chat, recaps, the daily summary, tidying, letters, in Standard and Extended alike
  * — counted into its month (local yyyy-MM) by provider, model and purpose, with a short log of
- * recent calls for cost per turn. Never any text. Shown in Settings → In-App AI and on the
- * assistant's page only, never in the chat.
+ * recent calls for cost per turn. Never any text. Shown on the assistant's page (its settings)
+ * only, never in the chat.
  *
  * Calls are gathered and written together a moment after the last one (one read and one write per
  * turn, not per call), one write at a time (hooks/useEncryptedSetting.ts `updateSealedSetting`, which

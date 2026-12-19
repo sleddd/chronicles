@@ -1,7 +1,8 @@
 import { useLocation } from 'react-router-dom';
 import { useEntriesStore } from '../stores/entriesStore.js';
 import { VIEW_ICONS } from '../utils/shortcuts.js';
-import { useAiChatSwitch } from './useAiReady.js';
+import { useAiOnHere } from './useAiReady.js';
+import { useAiAppInUse } from './useAiPrivacy.js';
 import { useAssistantStore } from '../stores/assistantStore.js';
 import { healthViews, journalViews, isViewActive, FINANCE_VIEWS, KITCHEN_VIEWS, PLANNING_VIEWS, type SectionView } from '../utils/sectionViews.js';
 
@@ -28,8 +29,12 @@ export function useNavItems(): NavItem[] {
   const ff = useEntriesStore(s => s.featureFlags);
   const at = (p: string) => pathname === p;
   const under = (p: string) => pathname.startsWith(p);
-  // The assistant's own page, under the name the person gave it, while its chat is on
-  const assistantOn = useAiChatSwitch();
+  // The assistant's own page, under the name the person gave it: it holds the chat's switch, so
+  // it's there whenever In-App AI is on in this browser, chat on or off — and while the Chronicles
+  // AI app may sign in, since Hide from AI (which governs the app too) lives there
+  const aiOnHere = useAiOnHere();
+  const aiAppInUse = useAiAppInUse();
+  const assistantOn = aiOnHere || aiAppInUse;
   const assistantName = useAssistantStore(s => s.settings.name);
   const hasHealth = ff.medicationEnabled || ff.foodEnabled || ff.exerciseEnabled || ff.allergiesEnabled;
 

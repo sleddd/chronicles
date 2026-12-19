@@ -32,7 +32,7 @@ interface User {
   totpEnabled: boolean;
   /** Features this account sees while they're tried out (the server's PREVIEW_ACCOUNT_IDS) */
   previews?: string[];
-  /** The Chronicles AI app can be switched on for this account (Settings → In-App AI) */
+  /** The Chronicles AI app is offered to this account: it may sign in while Extended is on (the assistant's page) */
   assistantAvailable?: boolean;
   /** The account's user id (uuid): the assistant's sealed AI store records are bound to it (services/samHost.ts) */
   userId?: string;

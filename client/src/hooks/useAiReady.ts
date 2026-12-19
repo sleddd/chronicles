@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { ensureAiConfig, isAiChatEnabled, isAiFeatureEnabled, isAiReady, subscribeAi, type AiFeature } from '../services/aiAssistant.js';
+import { ensureAiConfig, isAiChatEnabled, isAiFeatureEnabled, isAiOnHere, isAiReady, subscribeAi, type AiFeature } from '../services/aiAssistant.js';
 import { settings as settingsApi } from '../services/api.js';
 import { getAiStatus, loadAiStatus } from '../services/aiAccess.js';
 import { useOptionalEncryption } from '../contexts/EncryptionContext.js';
@@ -22,7 +22,7 @@ export function useAiReady(): boolean {
   return ready;
 }
 
-/** True when the AI is on and its chat is switched on (Settings → In-App AI). */
+/** True when the AI is on and its chat is switched on (the assistant's page). */
 export function useAiChatEnabled(): boolean {
   useAiReady(); // loads the saved AI settings when unlocked
   return useSyncExternalStore(subscribeAi, isAiChatEnabled, () => false);
@@ -37,4 +37,9 @@ export function useAiFeatureEnabled(feature: AiFeature): boolean {
 /** The chat's switch as it stands, without loading anything (the header and the nav: they read it, the chat loads it). */
 export function useAiChatSwitch(): boolean {
   return useSyncExternalStore(subscribeAi, isAiChatEnabled, () => false);
+}
+
+/** In-App AI switched on and chosen in this browser, chat or not (the nav: the assistant's page holds the chat's switch). */
+export function useAiOnHere(): boolean {
+  return useSyncExternalStore(subscribeAi, isAiOnHere, () => false);
 }

@@ -84,6 +84,7 @@ const fakeSam = (): Sam => ({
   })),
   dailySummary: vi.fn(),
   endConversation: vi.fn(async () => {}),
+  deleteLastExchange: vi.fn(async () => {}),
   systemPrompt: vi.fn(async () => 'The full system prompt Sam is sent with your next message.\n\n=== Part 1: the same on every turn ===\n\nYou are Sam.'),
 });
 let sam: Sam;

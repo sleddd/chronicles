@@ -62,7 +62,7 @@ export function gettingStarted(opts: {
   add('entry', 'Write your first entry', 'Pick a topic in Quick entry, write your entry, then press Save entry.');
   add('recovery', 'Keep your recovery key somewhere safe', 'It was shown when you signed up. Lost it? Make a new one in Settings → Security.');
   if (opts.passkeySupported) add('passkey', 'Set up a passkey', `Settings → Security → Passkeys. Sign in with your fingerprint, face or device PIN, with no password to type. ${PASSKEY_LASTPASS_NOTE}`);
-  add('ai', 'Set up your AI (optional)', 'Settings → In-App AI. Use your own Claude, OpenAI or Amazon Bedrock account for meal and exercise estimates, then turn on the chat, AI planning or AI kitchen if you want them. It stays off until you set it up.');
+  add('ai', 'Set up your AI (optional)', 'Settings → In-App AI. Use your own Claude, OpenAI or Amazon Bedrock account for meal and exercise estimates, then turn on AI planning or AI kitchen there, and the chat on the assistant’s page, if you want them. It stays off until you set it up.');
   add('health', 'Explore your Health dashboard', 'Health is where you set up medications and your exercise routine, log meals and symptoms, and see your reports.');
   add('planning', 'Start planning with your vision', 'In Planning, write your vision first. Then add goals that work toward it, break them into milestones, and plan the tasks onto your week.');
   add('kitchen', 'Explore your Kitchen', 'Your Kitchen dashboard shows today’s meals and your shopping list. Plan the week on the Menu, save recipes and keep your shopping lists there.');

@@ -369,6 +369,10 @@ export function createBrowserHost(deps: BrowserHostDeps): SamHost {
       if (!id) throw new HostRefusal('The account’s id isn’t known yet. Sign in again and try once more.');
       return id;
     },
+    // "Notes for the AI" (the assistant's page), from the sealed aiConfig in memory: sent in Standard and Extended alike
+    async chatNotes() {
+      return getAiConfigValue()?.chatNotes ?? '';
+    },
     // The display name from the sealed private settings, as this tab opened it at load (null when unset).
     // It goes to the provider only through the shield, which swaps it for a placeholder like every name.
     async personName() {

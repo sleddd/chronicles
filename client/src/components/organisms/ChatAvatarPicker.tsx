@@ -1,5 +1,5 @@
 /*
- * How the chat looks (Settings → In-App AI, under the AI chat switch): the twelve looks of the
+ * How the chat looks (the assistant's page, under the AI chat switch): the twelve looks of the
  * Chronicles AI app's companion, Round and Shaped, each a still preview with its name. The chosen
  * one moves and is outlined in the accent. Saved as the assistant's look (`look` in the sealed
  * `aiAssistant` setting, hooks/useAssistantSettings.ts — the old `chatAvatar` setting is moved

@@ -1,9 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
-import { AiPrivacySettings } from './AiPrivacySettings.js';
-import { ChatAvatarPicker } from './ChatAvatarPicker.js';
-import { AssistantModeSwitch } from './AssistantModeSwitch.js';
-import { AssistantNameField } from './AssistantNameField.js';
-import { UsageSection } from './UsageSection.js';
+import { useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
 import {
   SettingsGroup, SettingsGroupRow, SettingsActionRow, SettingsNotice, SettingsStatusRow,
@@ -15,7 +11,6 @@ import { PasswordInput } from '../atoms/PasswordInput.js';
 import { Select } from '../atoms/Select.js';
 import { Spinner } from '../atoms/Spinner.js';
 import { Textarea } from '../atoms/Textarea.js';
-import { MAX_CHAT_NOTES } from '../../utils/chatSave.js';
 import { MAX_PRIVATE_NAMES } from '../../services/piiNames.js';
 import { AiSafetyProtocol } from '../molecules/AiSafetyProtocol.js';
 import { AiFeatureConsent } from '../molecules/AiFeatureConsent.js';
@@ -24,7 +19,11 @@ import { aiHold, aiHoldMessage } from '../../services/aiAccess.js';
 import { useEncryption } from '../../contexts/EncryptionContext.js';
 import { settings as settingsApi } from '../../services/api.js';
 import { showFlash } from '../../services/flashNotice.js';
-import { trackGuardedSave, noteSettingRemoved } from '../../services/settingCipher.js';
+import { noteSettingRemoved } from '../../services/settingCipher.js';
+import { saveAiConfig } from '../../services/aiConfigSave.js';
+import { useAssistantStore } from '../../stores/assistantStore.js';
+import { useAiPrivacy } from '../../hooks/useAiPrivacy.js';
+import { aiPrivacyUnreadable } from '../../services/aiPrivacy.js';
 import {
   AI_MODEL_PRESETS,
   AI_PROVIDER_LABELS,
@@ -33,7 +32,6 @@ import {
   chooseAiFeatureHere,
   isAiFeatureOnButNotHere,
   isAiOnButNotHere,
-  encryptAiConfig,
   estimateMealCalories,
   getAiConfigValue,
   hasCredentials,
@@ -85,6 +83,10 @@ const featuresNotHere = (): Record<AiFeature, boolean> => ({
  * account. Everything autosaves as you type, encrypted with the master key
  * (the server stores ciphertext only), and requests go straight from the
  * browser to the provider. Powers calorie estimates for food and exercise.
+ *
+ * The chat's own options (its switch, name, look, "Notes for the AI", Standard
+ * or Extended, usage) and Hide from AI live on the assistant's page
+ * (views/AssistantView.tsx); one row here leads there.
  */
 export function AiSettings(_props: { themeMode?: 'light' | 'dark' }) {
   const { encryptBytes } = useEncryption();
@@ -131,12 +133,9 @@ export function AiSettings(_props: { themeMode?: 'light' | 'dark' }) {
     setSaveState('saving');
     setSaveError('');
     try {
-      const encrypted = await encryptAiConfig(next, encryptBytes);
-      await trackGuardedSave('aiConfig', () => settingsApi.upsert('aiConfig', encrypted));
-      setAiConfig(next, encrypted);
       // Saving here is the choice made in this browser: on with the switch on, off with it off
       // (Not for the form's own fills — a model picked for a blank one)
-      if (byHand) chooseAiHere(next.enabled);
+      await saveAiConfig(next, encryptBytes, byHand);
       setSaveState('saved');
     } catch (err) {
       setSaveState('error');
@@ -277,6 +276,14 @@ export function AiSettings(_props: { themeMode?: 'light' | 'dark' }) {
   }, [cfg.enabled, notHere, cfg.model, customModel, modelsState, modelOptions]); // eslint-disable-line react-hooks/exhaustive-deps
   const providerName = AI_PROVIDER_LABELS[cfg.provider];
 
+  // The assistant's page holds the chat's options and Hide from AI: led to while anything there
+  // is in use — In-App AI, Extended, or the Chronicles AI app (which Hide from AI governs too)
+  const navigate = useNavigate();
+  const assistantName = useAssistantStore(st => st.settings.name);
+  const extended = useAssistantStore(st => st.loaded && st.settings.mode === 'extended');
+  const privacy = useAiPrivacy();
+  const showPageLink = cfg.enabled || extended || privacy.appEnabled;
+
   const chatStatus = useAiChatStore(st => st.status);
   const loadChatStatus = useAiChatStore(st => st.load);
   const withdrawChatConsent = useAiChatStore(st => st.withdraw);
@@ -314,23 +321,15 @@ export function AiSettings(_props: { themeMode?: 'light' | 'dark' }) {
             action={<RowPill type="button" $tone="accent" onClick={() => chooseAiHere(true)}>Turn on here</RowPill>}
           />
         )}
-        {/* The chat is separate from the estimates: off, there's no chat bubble */}
-        {cfg.enabled && (
+        {showPageLink && (
           <SettingsActionRow
-            title="AI chat"
-            description={cfg.chatEnabled
-              ? 'The assistant’s orb and name appear at the top of every page and open the chat. No part of your journal is shared with it unless you turn on Extended below, however you may save to your journal from chat by approving what it suggests.'
-              : 'Off. The AI only estimates calories. Click here to enable In-App AI Chat.'}
-            action={<Toggle checked={cfg.chatEnabled === true} onChange={v => update({ chatEnabled: v }, true)} aria-label="AI chat" />}
+            title={`${assistantName}’s page`}
+            description={aiPrivacyUnreadable(privacy)
+              ? `Your Hide from AI choices couldn’t be read in this browser, so nothing goes to any AI from here. Put it right on ${assistantName}’s page, where the chat with ${assistantName} and its settings are too.`
+              : `Chat with ${assistantName}, its settings, and Hide from AI are on ${assistantName}’s page.`}
+            descriptionError={aiPrivacyUnreadable(privacy)}
+            action={<RowPill type="button" onClick={() => navigate('/assistant?tab=settings')} aria-label={`Open ${assistantName}’s page`}>Open</RowPill>}
           />
-        )}
-        {/* The assistant: its name, Standard or Extended, and its look (the sealed aiAssistant setting) */}
-        {cfg.enabled && cfg.chatEnabled === true && <AssistantNameField />}
-        {cfg.enabled && cfg.chatEnabled === true && <AssistantModeSwitch />}
-        {cfg.enabled && cfg.chatEnabled === true && (
-          <SettingsActionRow title="How the chat looks" description="The same looks as the Chronicles AI app.">
-            <ChatAvatarPicker />
-          </SettingsActionRow>
         )}
         {/* Sharing features: off until their notice is read and agreed to, in this browser */}
         {cfg.enabled && (Object.keys(FEATURES) as AiFeature[]).map(feature => {
@@ -362,7 +361,7 @@ export function AiSettings(_props: { themeMode?: 'light' | 'dark' }) {
         <>
           <SettingsGroup label="Provider">
             <SettingsNotice>
-              Your API key is encrypted with your master key, connects straight from your browser to {providerName}, and only shares what you allow via Hide from AI below or each feature’s consent modal.
+              Your API key is encrypted with your master key, connects straight from your browser to {providerName}, and only shares what you allow via Hide from AI (on {assistantName}’s page) or each feature’s consent modal.
             </SettingsNotice>
             <SettingsGroupRow label="Provider">
               <Select value={cfg.provider} onChange={e => handleProviderChange(e.target.value as AiProvider)} aria-label="Provider">
@@ -468,19 +467,6 @@ export function AiSettings(_props: { themeMode?: 'light' | 'dark' }) {
               </div>
               <RowNote>Makes calories-burned estimates more accurate.</RowNote>
             </SettingsGroupRow>
-            {cfg.chatEnabled && <SettingsGroupRow label="Notes for the AI" alignTop>
-              <Textarea
-                value={cfg.chatNotes}
-                onChange={e => update({ chatNotes: e.target.value.slice(0, MAX_CHAT_NOTES) })}
-                placeholder="Call me Sam. I'm training for a 10k and journaling to manage stress. Keep answers short."
-                aria-label="Notes for the AI"
-                style={{ minHeight: 96 }}
-              />
-              <FieldFoot>
-                <span>Sent with every chat message.</span>
-                <span>{cfg.chatNotes.length} / {MAX_CHAT_NOTES}</span>
-              </FieldFoot>
-            </SettingsGroupRow>}
             <SettingsGroupRow label="Names to keep from AI" alignTop>
               <Textarea
                 value={cfg.privateNames}
@@ -498,9 +484,6 @@ export function AiSettings(_props: { themeMode?: 'light' | 'dark' }) {
         </>
       )}
 
-      {/* Tokens and estimated cost, month by month (folded to one line until opened) — never shown in the chat */}
-      {cfg.enabled && <UsageWrap><UsageSection id="settings-usage" /></UsageWrap>}
-
       <SafetyWrap>
         <AiSafetyProtocol
           consentAt={chatStatus?.consentAt ?? null}
@@ -508,16 +491,9 @@ export function AiSettings(_props: { themeMode?: 'light' | 'dark' }) {
           onWithdraw={() => { void withdrawChatConsent().catch(() => {}); }}
         />
       </SafetyWrap>
-
-      {/* The Chronicles AI app, and what no AI may see */}
-      <AiPrivacySettings inAppAiOn={cfg.enabled} />
     </>
   );
 }
-
-const UsageWrap = styled.div`
-  margin: 36px 0 0;
-`;
 
 /* The Safety protocol keeps its own fold, set apart under the groups */
 const SafetyWrap = styled.div`

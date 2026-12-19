@@ -5,7 +5,7 @@ import { TextInput } from '../atoms/TextInput.js';
 import { useAssistantSettings } from '../../hooks/useAssistantSettings.js';
 import { showFlash } from '../../services/flashNotice.js';
 
-/* The assistant's name (Settings → In-App AI): shown in the header, the chat and its page, in every
+/* The assistant's name (the assistant's page → Settings): shown in the header, the chat and its page, in every
    app. Saved when the box is left or Enter is pressed; cleared, it goes back to "Sam". */
 
 const MAX_NAME = 40;

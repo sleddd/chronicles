@@ -7,7 +7,6 @@ import { useOptionalAuth } from '../../contexts/AuthContext.js';
 import { useAiPrivacy } from '../../hooks/useAiPrivacy.js';
 import { AI_FEATURES, aiPrivacyLoaded, aiPrivacyUnreadable, resetAiPrivacy, updateAiPrivacy, type AiFeatureKey, type AiPrivacy } from '../../services/aiPrivacy.js';
 import { showFlash } from '../../services/flashNotice.js';
-import { AssistantChanges } from './AssistantChanges.js';
 
 /* One line of the note above the switches */
 const NoteLine = styled.p`
@@ -26,16 +25,20 @@ const FEATURE_NOTES: Record<AiFeatureKey, (app: boolean) => string> = {
   vision: app => `When on, AI plan never gets your vision, the vision of each area or your goal categories${app ? ', and neither does the Chronicles AI app' : ''}.`,
 };
 
+/** The line under "Hide from AI": it governs every AI feature, not only the assistant */
+export const HIDE_FROM_AI_SCOPE =
+  'Applies to every AI feature: the chat, AI insights, AI task planning, the AI kitchen, calorie and nutrient estimates, and the Chronicles AI app.';
+
 /**
- * Settings → In-App AI, under the AI switches:
- *  - "Chronicles AI app (Mac and iPad)": lets the app sign in with this
- *    account's password (offered only to accounts it's available to)
- *  - "Hide from AI": topics and features no AI ever sees — not In-App
- *    AI, AI insights, AI planning, the AI kitchen, calorie estimates, or the
- *    Chronicles AI app. Shown while any AI is on.
- * Single entries are hidden from the editor (the In-App AI row's Hide checkbox).
+ * "Hide from AI" (on the assistant's page): topics and features no AI ever sees — not the chat,
+ * AI insights, AI planning, the AI kitchen, calorie estimates, or the Chronicles AI app. Folded
+ * under its title. `shown`: the page shows it while Extended is on, and in Standard while another
+ * AI feature is on, so nobody loses the control. Single entries are hidden from the editor.
+ *
+ * When the choices can't be read in this browser, the way out (Start again) shows whatever
+ * `shown` says: nothing else can change them in that state.
  */
-export function AiPrivacySettings({ inAppAiOn }: { inAppAiOn: boolean }) {
+export function HideFromAiSettings({ shown }: { shown: boolean }) {
   const user = useOptionalAuth()?.user;
   const privacy = useAiPrivacy();
   const topics = useEntriesStore(s => s.allTopics);
@@ -43,7 +46,6 @@ export function AiPrivacySettings({ inAppAiOn }: { inAppAiOn: boolean }) {
   // Hide from AI folds away under its title, shut to start
   const [hideOpen, setHideOpen] = useState(false);
   const available = user?.assistantAvailable === true;
-  const aiOn = inAppAiOn || privacy.appEnabled;
 
   // Each change is made to what the server holds now (updateAiPrivacy reads it
   // first), so a tab left open can't undo a choice made in another one
@@ -99,75 +101,59 @@ export function AiPrivacySettings({ inAppAiOn }: { inAppAiOn: boolean }) {
     );
   }
   // Not read yet: nothing to show or change. Everything is kept from AI meanwhile
-  if (!aiPrivacyLoaded(privacy)) return null;
+  if (!shown || !aiPrivacyLoaded(privacy)) return null;
 
   const sortedTopics = [...topics].sort((a, b) => a.name.localeCompare(b.name));
 
   return (
-    <>
-      {available && (
-        <SettingsGroup label="Chronicles AI app">
-          <SettingsActionRow
-            title="Chronicles AI app (Mac and iPad)"
-            description="When on, the Mac and iPad AI app signs in with your password, holds your saved In-App AI key while open, and respects items hidden from AI. It can add entries, bills and spending, log bill payments, check off doses, habits, or tasks, and delete entries—with undo available below. An entry it deletes is kept below until you restore or remove it. It shows your background too, your own photo included, even when that photo comes from an entry hidden from AI. Manage active sign-ins under Security → Sessions; turning this off signs all out."
-            action={<Toggle checked={privacy.appEnabled} disabled={saving}
-              onChange={v => { void save(now => ({ ...now, appEnabled: v })); }} aria-label="Chronicles AI app" />}
-          />
-          <AssistantChanges />
-        </SettingsGroup>
-      )}
-
-      {aiOn && (
-        <SettingsGroup>
-          <SettingsDisclosureRow title="Hide from AI" open={hideOpen} onToggle={() => setHideOpen(o => !o)} />
-          {hideOpen && (<>
-          {/* The owner's wording, as written */}
-          <SettingsNotice>
-            <NoteLine>
-              Switch this on to exclude a topic or entry from AI insights by default. You can enable it on a whole topic
-              or on a single entry.
-            </NoteLine>
-            <NoteLine>
-              This setting acts as your global default for AI insights, and a separate consent modal still appears when
-              you tap AI insights to show what will be shared and let you confirm or cancel for that run.
-            </NoteLine>
-            <NoteLine>
-              AI task management and menu planning do not use this setting. Each time you run them, a pop-up modal shows
-              the exact data that will be shared, and your consent comes from that modal rather than these switches.
-            </NoteLine>
-            <NoteLine>
-              AI Chat will still never be able to access or read any part of your journal. However, you can still save
-              things from chat to chronicles.
-            </NoteLine>
-          </SettingsNotice>
-          {sortedTopics.map(t => {
-            const hidden = privacy.hiddenTopicIds.includes(t.id);
-            return (
-              <SettingsActionRow
-                key={t.id}
-                title={t.name}
-                description={hidden ? 'Hidden. AI never gets entries in this topic.' : 'Not hidden. AI can use these entries.'}
-                action={<Toggle checked={hidden} disabled={saving}
-                  onChange={v => { void toggleTopic(t.id, v); }} aria-label={`Hide ${t.name} from AI`} />}
-              />
-            );
-          })}
-          {/* Habit check-ins and bills only ever go to the Chronicles AI app, so their switches show only where it is offered */}
-          {AI_FEATURES.filter(f => available || !APP_ONLY_FEATURES.has(f.key)).map(f => {
-            const hidden = privacy.hiddenFeatures.includes(f.key);
-            return (
-              <SettingsActionRow
-                key={f.key}
-                title={f.label}
-                description={`${hidden ? 'Hidden.' : 'Not hidden.'} ${FEATURE_NOTES[f.key](available)}`}
-                action={<Toggle checked={hidden} disabled={saving}
-                  onChange={v => { void toggleFeature(f.key, v); }} aria-label={`Hide ${f.label} from AI`} />}
-              />
-            );
-          })}
-          </>)}
-        </SettingsGroup>
-      )}
-    </>
+    <SettingsGroup>
+      <SettingsDisclosureRow title="Hide from AI" description={HIDE_FROM_AI_SCOPE} open={hideOpen} onToggle={() => setHideOpen(o => !o)} />
+      {hideOpen && (<>
+        {/* The owner's wording, as written */}
+        <SettingsNotice>
+          <NoteLine>
+            Switch this on to exclude a topic or entry from AI insights by default. You can enable it on a whole topic
+            or on a single entry.
+          </NoteLine>
+          <NoteLine>
+            This setting acts as your global default for AI insights, and a separate consent modal still appears when
+            you tap AI insights to show what will be shared and let you confirm or cancel for that run.
+          </NoteLine>
+          <NoteLine>
+            AI task management and menu planning do not use this setting. Each time you run them, a pop-up modal shows
+            the exact data that will be shared, and your consent comes from that modal rather than these switches.
+          </NoteLine>
+          <NoteLine>
+            AI Chat will still never be able to access or read any part of your journal. However, you can still save
+            things from chat to chronicles.
+          </NoteLine>
+        </SettingsNotice>
+        {sortedTopics.map(t => {
+          const hidden = privacy.hiddenTopicIds.includes(t.id);
+          return (
+            <SettingsActionRow
+              key={t.id}
+              title={t.name}
+              description={hidden ? 'Hidden. AI never gets entries in this topic.' : 'Not hidden. AI can use these entries.'}
+              action={<Toggle checked={hidden} disabled={saving}
+                onChange={v => { void toggleTopic(t.id, v); }} aria-label={`Hide ${t.name} from AI`} />}
+            />
+          );
+        })}
+        {/* Habit check-ins and bills only ever go to the Chronicles AI app, so their switches show only where it is offered */}
+        {AI_FEATURES.filter(f => available || !APP_ONLY_FEATURES.has(f.key)).map(f => {
+          const hidden = privacy.hiddenFeatures.includes(f.key);
+          return (
+            <SettingsActionRow
+              key={f.key}
+              title={f.label}
+              description={`${hidden ? 'Hidden.' : 'Not hidden.'} ${FEATURE_NOTES[f.key](available)}`}
+              action={<Toggle checked={hidden} disabled={saving}
+                onChange={v => { void toggleFeature(f.key, v); }} aria-label={`Hide ${f.label} from AI`} />}
+            />
+          );
+        })}
+      </>)}
+    </SettingsGroup>
   );
 }

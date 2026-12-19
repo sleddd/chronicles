@@ -3,7 +3,7 @@ import type { ModelPrice } from '@chronicles/shared';
 /*
  * The default price table for the assistant's cost estimates: US dollars per million tokens, by
  * model id. Estimates only — providers report tokens, not prices — and the person can set their
- * own price for any model in Settings → In-App AI → Usage (`priceOverrides` in the sealed `aiUsage`
+ * own price for any model under Usage on the assistant's page (`priceOverrides` in the sealed `aiUsage`
  * setting), which wins over these.
  *
  * A model with no price here shows its calls as "no price" rather than a guess. These are the

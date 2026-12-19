@@ -18,7 +18,7 @@ import { tableColumnRules } from '../../styles/columnRules.js';
 import { cardLabel } from '../../styles/cardLabel.js';
 
 /*
- * The assistant's usage (Settings → In-App AI, and the assistant's page): tokens and estimated
+ * The assistant's usage (the assistant's page, under its settings): tokens and estimated
  * cost from the sealed `aiUsage` setting, in Standard and Extended alike. Never in the chat.
  * It must not fill the screen: the card starts folded to one line — this month's estimated total.
  * Unfolded, one row per provider; a provider opens to its models, a model to its purposes. Previous

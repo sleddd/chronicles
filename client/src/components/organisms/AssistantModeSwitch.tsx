@@ -6,14 +6,22 @@ import { PillButton } from '../atoms/PillButton.js';
 import { SettingsActionRow } from '../molecules/SettingsGroup.js';
 import { useAssistantSettings } from '../../hooks/useAssistantSettings.js';
 import { useSam } from '../../hooks/useSam.js';
+import { useOptionalAuth } from '../../contexts/AuthContext.js';
+import { useAiPrivacy } from '../../hooks/useAiPrivacy.js';
+import { aiPrivacyLoaded, getAiPrivacy, updateAiPrivacy } from '../../services/aiPrivacy.js';
 
 /*
- * Standard or Extended — one value in the assistant's settings, the same switch in Settings →
- * In-App AI and on the assistant's page. Off (Standard) unless the person turns it on.
- *  - On: the account's AI tables are made first (sam.store.enable), then the mode is saved.
+ * Standard or Extended — one value in the assistant's settings, the switch on the assistant's page.
+ * Off (Standard) unless the person turns it on. The Chronicles AI app (Mac and iPad) comes with it:
+ * there is no switch of its own, but the server still enforces the readable `aiPrivacy.appEnabled`
+ * for the app's sign-in, so the switch sets that too.
+ *  - On: the account's AI tables are made first (sam.store.enable), then the mode is saved, and
+ *    last — for an account the app is offered to (`assistantAvailable`) — the app may sign in
+ *    (appEnabled on). Letting it in comes last, so a failure before never leaves it in.
  *  - Off: a dialog asks whether to keep the AI data for later (the default — turning Extended on
- *    again brings the memory back) or delete it now. The mode goes back to Standard first, so the
- *    tables stop being used at once even if the server's part fails; then sam.store.disable.
+ *    again brings the memory back) or delete it now. The app is signed out first (appEnabled off,
+ *    which ends its sessions), then the mode goes back to Standard, so the tables stop being used
+ *    at once, then sam.store.disable. Each step is tried whatever happened to the one before.
  */
 
 /** The switch's words, under its title "Extended {name}" */
@@ -43,6 +51,8 @@ const Problem = styled.p`
 export function AssistantModeSwitch() {
   const sam = useSam();
   const [settings, save, loaded] = useAssistantSettings();
+  const appOffered = useOptionalAuth()?.user?.assistantAvailable === true;
+  const privacy = useAiPrivacy();
   const name = settings.name;
   const on = settings.mode === 'extended';
   const [busy, setBusy] = useState<false | 'on' | 'off'>(false);
@@ -58,8 +68,31 @@ export function AssistantModeSwitch() {
       await save({ mode: 'extended', extendedSince: new Date().toISOString() });
     } catch (err) {
       setProblem(err instanceof Error ? `Extended couldn’t be turned on: ${err.message}` : 'Extended couldn’t be turned on. Try again.');
-    } finally {
       setBusy(false);
+      return;
+    }
+    // The Chronicles AI app comes with Extended (only where it's offered, and only once the
+    // choices have been read: an unreadable copy is put right under Hide from AI first)
+    const now = getAiPrivacy();
+    if (appOffered && aiPrivacyLoaded(now) && !now.appEnabled) {
+      try {
+        await updateAiPrivacy(p => ({ ...p, appEnabled: true }));
+      } catch (err) {
+        setProblem(`Extended is on, but the Chronicles AI app can’t sign in yet (${err instanceof Error ? err.message : 'no reply'}). Let it sign in from its row below.`);
+      }
+    }
+    setBusy(false);
+  };
+
+  /** The app signed out (its sessions end). Tried when it may be signed in, or when that isn't known yet. */
+  const signAppOut = async (): Promise<string> => {
+    const now = getAiPrivacy();
+    if (aiPrivacyLoaded(now) && !now.appEnabled) return '';
+    try {
+      await updateAiPrivacy(p => ({ ...p, appEnabled: false }));
+      return '';
+    } catch (err) {
+      return ` The Chronicles AI app couldn’t be signed out (${err instanceof Error ? err.message : 'no reply'}): sign it out from its row below, or under Security → Sessions.`;
     }
   };
 
@@ -67,19 +100,22 @@ export function AssistantModeSwitch() {
     setConfirming(false);
     setBusy('off');
     setProblem('');
+    // The app first: switching Extended off signs it out, whatever happens after
+    const appProblem = await signAppOut();
     try {
       await save({ mode: 'standard' });
     } catch (err) {
-      setProblem(err instanceof Error ? `Extended couldn’t be turned off: ${err.message}` : 'Extended couldn’t be turned off. Try again.');
+      setProblem((err instanceof Error ? `Extended couldn’t be turned off: ${err.message}` : 'Extended couldn’t be turned off. Try again.') + appProblem);
       setBusy(false);
       return;
     }
     try {
       await sam.store.disable({ keep });
+      if (appProblem) setProblem(`${name} is back to Standard.${appProblem}`);
     } catch (err) {
-      setProblem(keep
+      setProblem((keep
         ? `${name} is back to Standard. The server didn’t answer (${err instanceof Error ? err.message : 'no reply'}); the AI data is kept.`
-        : `${name} is back to Standard, but the AI data couldn’t be deleted (${err instanceof Error ? err.message : 'no reply'}). Turn Extended on and off again to delete it.`);
+        : `${name} is back to Standard, but the AI data couldn’t be deleted (${err instanceof Error ? err.message : 'no reply'}). Turn Extended on and off again to delete it.`) + appProblem);
     } finally {
       setBusy(false);
     }
@@ -106,6 +142,9 @@ export function AssistantModeSwitch() {
           <PillButton type="button" onClick={() => void turnOff()}>Turn off</PillButton>
         </>}>
         <p style={{ margin: '0 0 8px' }}>{name} stops using its memory and your Chronicles from the next message.</p>
+        {appOffered && privacy.appEnabled && (
+          <p style={{ margin: '0 0 8px' }}>The Chronicles AI app (Mac and iPad) is signed out everywhere and can’t sign in again until Extended is back on.</p>
+        )}
         <div role="radiogroup" aria-label="The AI data">
           <Choice>
             <input type="radio" name="assistant-ai-data" checked={keep} onChange={() => setKeep(true)} />

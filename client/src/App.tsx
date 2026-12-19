@@ -592,7 +592,7 @@ function AssistantGate() {
   return <ErrorBoundary fallback="none"><Suspense fallback={null}><AssistantSync /></Suspense></ErrorBoundary>;
 }
 
-/** The chat shows only once it's switched on in Settings → In-App AI */
+/** The chat shows only once it's switched on (the assistant's page) */
 function ChatWhenOn() {
   const chatOn = useAiChatEnabled();
   return chatOn ? <ErrorBoundary fallback="none"><Suspense fallback={null}><AiChat /></Suspense></ErrorBoundary> : null;

@@ -3,7 +3,7 @@ import { useOptionalAuth } from '../contexts/AuthContext.js';
 import { getAiPrivacy, subscribeAiPrivacy, type AiPrivacy } from '../services/aiPrivacy.js';
 import { getAiConfigValue, subscribeAi } from '../services/aiAssistant.js';
 
-/** What AI may not see (Settings → In-App AI), kept current. */
+/** What AI may not see (Hide from AI, on the assistant's page), kept current. */
 export function useAiPrivacy(): AiPrivacy {
   const [value, setValue] = useState(getAiPrivacy);
   useEffect(() => subscribeAiPrivacy(() => setValue(getAiPrivacy())), []);
