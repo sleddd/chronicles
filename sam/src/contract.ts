@@ -169,6 +169,11 @@ export interface TurnInput {
   regenerate?: boolean;
   /** "Edit my message" (Extended): the last exchange is withdrawn first, then this message is answered in its place. Standard: the app just leaves the old exchange out of openChat. */
   replacesLast?: boolean;
+  /** Standard: Chronicles' own assistant prompt, built by the app exactly as it always has been (client/src/utils/chatSave.ts
+   *  chatSystemPrompt: persona, topics and save formats, /log rules, notes, medical, age, safe and eating rules). When given,
+   *  Standard sends it as the whole system prompt, unchanged, with no tools, and keeps Chronicles' house style on the reply
+   *  (shared/src/ai/chatStyle.ts: one rewrite without banned phrases, then removal, and the emoji cap). */
+  standardSystemPrompt?: string;
   /** The reply will be read aloud (the voice is on): Smith's voice-cue instructions go with it. */
   spoken?: boolean;
   /** Emoji reactions the person put on (or took off) the assistant's replies since their last message; they go with this message, as Smith sent them. */

@@ -7,3 +7,4 @@ export * from './safety.js';
 export * from './letters.js';
 export * from './aboutYou.js';
 export * from './voice.js';
+export * from './chatStyle.js';

@@ -17,11 +17,14 @@
  *  5. remember — a regenerated reply's memory changes undone; the memory note applied.
  *  6. save — both turns sealed and chained; every RECAP_EVERY_TURNS turns, the recap.
  */
+import { findBanned, limitEmojis, rewriteInstruction, scrubBanned } from '@chronicles/shared';
+import { withoutBanned } from '../util/neverSay.js';
 import { aboutThemFrom, isAboutThemEmpty, type AboutThem, type AiTurnRow, type AssistantSettings } from '@chronicles/shared';
 import type { ApprovalOutcome, ProviderInfo, SamHost, TurnEvent, TurnInput, TurnResult, TurnStep, WriteProposal } from '../contract.js';
 import { applyMemoryOperations, revertMemoryChanges } from '../memory/applyMemory.js';
 import { parseMemoryNote } from '../memory/memoryNote.js';
 import {
+  completeText,
   AiHeldError, alternating, ProviderError, RefusalError, sumUsage, type ModelMessage, type ModelRequest, type RecordedUsage,
 } from '../providers/index.js';
 import { APPROVAL_DECLINED, APPROVAL_FAILED, APPROVAL_SAVED, withReactions } from '../prompts/pipelineTexts.js';
@@ -95,7 +98,8 @@ function usageEvents(recorded: RecordedUsage[], step: TurnStep): TurnEvent[] {
 function replyRequest(info: ProviderInfo, system: { stable: string; turn: string }, messages: ModelMessage[]): ModelRequest {
   return {
     model: info.model,
-    system: [{ text: system.stable, cacheBreakpoint: true }, { text: system.turn }],
+    // (an empty part is left out: providers refuse an empty text block)
+    system: [{ text: system.stable, cacheBreakpoint: true }, { text: system.turn }].filter(part => part.text.trim()),
     messages,
     tools: [],
     maxTokens: REPLY_MAX_TOKENS,
@@ -146,6 +150,11 @@ async function* standardTurn(host: SamHost, input: TurnInput, info: ProviderInfo
   }
   const messages = alternating(chat.map(entry => textMessage(entry.role === 'person' ? 'user' : 'assistant', entry.content)));
   const now = host.now();
+  // Chronicles' own assistant, as it always was: its prompt as the app built it, no tools, its house style on the reply
+  if (input.standardSystemPrompt) {
+    yield* chroniclesAssistantTurn(host, input, info, messages, chat.map(entry => entry.content), input.standardSystemPrompt, buildStarted);
+    return;
+  }
   const system = {
     stable: stableSystemPrompt({
       names, mode: 'standard', chatNotes: await host.chatNotes(), chroniclesTools: false, summary: null,
@@ -507,4 +516,50 @@ export async function readAboutThem(host: SamHost): Promise<{ about: AboutThem |
 function lastPersonText(input: TurnInput, standing: { role: 'person' | 'assistant'; content: string }[]): string {
   if (!input.regenerate) return input.message;
   return [...standing].reverse().find(turn => turn.role === 'person')?.content ?? '';
+}
+
+/**
+ * Standard, as Chronicles' assistant always was: the prompt the app built (chatSystemPrompt), sent unchanged
+ * with no tools; the reply held until it is final, then Chronicles' house style (shared/src/ai/chatStyle.ts):
+ * one rewrite without the banned phrases it used, then any left removed, and the emoji cap. Shown once.
+ */
+async function* chroniclesAssistantTurn(
+  host: SamHost, input: TurnInput, info: ProviderInfo, messages: ModelMessage[], said: string[], prompt: string, buildStarted: number,
+): AsyncGenerator<TurnEvent> {
+  const system = { stable: prompt, turn: '' };
+  if (shieldChangesAny(host, [prompt, ...said])) system.turn = PII_PLACEHOLDER_NOTE;
+  yield stepEvent('build', buildStarted, true, `${messages.length} messages; Chronicles' assistant prompt`);
+  const turnId = newId();
+  const request = replyRequest(info, system, messages);
+  // The reply's text is held back (not streamed) so the house style can be applied first
+  const inference = inferStep(host, { host, info, request, tools: [], toolContext: { names: namesFor('', undefined), now: host.now(), chronicles: null }, turnId, signal: input.signal });
+  let next = await inference.next();
+  while (!next.done) {
+    if (next.value.type !== 'text') yield next.value;
+    next = await inference.next();
+  }
+  const outcome = next.value;
+  if (!outcome) return;
+  let reply = outcome.text.trim();
+  const found = findBanned(reply);
+  if (found.length) {
+    const started = Date.now();
+    try {
+      const rewritten = await completeText(host, info, {
+        ...request,
+        messages: [...messages, textMessage('assistant', reply), textMessage('user', rewriteInstruction(found))],
+      }, { purpose: 'chat', turnId }, input.signal);
+      if (rewritten.text.trim()) reply = withoutBanned(rewritten.text.trim());
+      yield stepEvent('infer', started, true, `rewritten without: ${found.join(', ')}`);
+    } catch (error) {
+      if (error instanceof AiHeldError) { yield errorEvent(error); return; }
+      yield stepEvent('infer', started, false, `the rewrite failed (the reply is cleaned instead): ${errorMessage(error)}`);
+    }
+  }
+  reply = limitEmojis(findBanned(reply).length ? scrubBanned(reply) : reply);
+  if (reply) yield { type: 'text', text: reply };
+  const turn: TurnResult = {
+    text: reply, model: outcome.model, sent: sentText(outcome.sent), memoryChanges: [], proposals: [], usage: turnUsage(info, outcome),
+  };
+  yield { type: 'done', turn };
 }
