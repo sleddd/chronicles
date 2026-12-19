@@ -49,6 +49,7 @@ const fakeSam = (): Sam => ({
   conversation: vi.fn(async () => ({ id: 'c1', title: 'The move', recap: 'Boxes and dates', app: 'chronicles-web' as const, startedAt: '2026-12-01T00:00:00Z', lastTurnAt: null, turns: [] })),
   dailySummary: vi.fn(async () => ({ ok: true, tidied: [] })),
   endConversation: vi.fn(),
+  systemPrompt: vi.fn(async () => ""),
 });
 let sam: Sam;
 

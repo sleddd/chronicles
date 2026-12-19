@@ -11,6 +11,7 @@ import { createStoreApi } from './store/storeApi.js';
 import { recapConversation } from './summary/recap.js';
 import { runDailySummary } from './summary/daily.js';
 import { runTurn } from './turn/turn.js';
+import { systemPromptReadout } from './turn/promptReadout.js';
 
 const isExtended = async (host: SamHost): Promise<boolean> => (await host.assistant()).mode === 'extended';
 
@@ -67,5 +68,6 @@ export function createSam(host: SamHost): Sam {
     conversation,
     dailySummary: options => runDailySummary(host, options),
     endConversation,
+    systemPrompt: options => systemPromptReadout(host, options),
   };
 }

@@ -84,6 +84,7 @@ const fakeSam = (): Sam => ({
   })),
   dailySummary: vi.fn(),
   endConversation: vi.fn(async () => {}),
+  systemPrompt: vi.fn(async () => 'The full system prompt Sam is sent with your next message.\n\n=== Part 1: the same on every turn ===\n\nYou are Sam.'),
 });
 let sam: Sam;
 
@@ -375,6 +376,17 @@ describe('AiChat safety', () => {
     const approveButton = await screen.findByRole('button', { name: 'Approve' });
     await act(async () => { fireEvent.click(approveButton); });
     expect(writeProposal).toHaveBeenCalledWith(proposal, { estimateNutrition: false });
+  });
+
+  it('"output full system prompt": shown from Sam\'s readout, no turn sent, and kept out of later messages', async () => {
+    openChat();
+    await send('output full system prompt');
+    expect(await screen.findByText(/=== Part 1: the same on every turn ===/)).toBeInTheDocument();
+    expect(inputs).toHaveLength(0);
+    await send('Hello');
+    await waitFor(() => expect(inputs).toHaveLength(1));
+    expect(JSON.stringify(inputs[0])).not.toContain('Part 1');
+    expect(JSON.stringify(inputs[0])).not.toContain('output full system prompt');
   });
 
   it('minor (local check): shows the tagged reply without the tag and pauses for good', async () => {

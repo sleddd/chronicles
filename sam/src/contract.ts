@@ -261,6 +261,8 @@ export interface Sam {
   dailySummary(options?: { force?: boolean }): Promise<DailySummaryResult>;
   /** Ends a conversation: its final recap. */
   endConversation(conversationId: string): Promise<void>;
+  /** "Output the full system prompt": what the next message would send (system prompt in its two parts, and the tools), built as a turn builds it. No model call, nothing saved. */
+  systemPrompt(options?: { conversationId?: string; touchesRisk?: boolean; eatingConcern?: boolean }): Promise<string>;
 }
 
 // Re-exported for hosts and apps

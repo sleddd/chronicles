@@ -20,6 +20,7 @@ import { AI_DISCLOSURE, AI_REMINDER, MEDICAL_DISCLAIMER, mentionsMedical, remind
 import { maxRisk, minorPattern, patternScreen, replyNeedsReview, replyPatternScreen, NO_RISK, type RiskKind, type RiskResult } from '../../utils/chatSafety.js';
 import { useAiChatStore, hasCurrentConsent } from '../../stores/aiChatStore.js';
 import { useAssistantStore } from '../../stores/assistantStore.js';
+import { isPromptRequest } from '../../utils/promptRequest.js';
 import { AI_WARNED_NOTICE, aiHold, aiHoldMessage, aiWarned } from '../../services/aiAccess.js';
 import { Checkbox } from '../atoms/core/Checkbox.jsx';
 import { ChatMarkdown } from '../molecules/ChatMarkdown.js';
@@ -153,6 +154,18 @@ const Msg = styled.div<{ $role: 'user' | 'assistant' | 'note' }>`
     background: var(--bg-hover);
     border-radius: 6px;
   }
+`;
+
+/** The system prompt readout: as sent, line breaks kept, scrollable */
+const RawText = styled.pre`
+  margin: 0;
+  max-height: 60vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.5;
 `;
 
 const ErrorText = styled.span`
@@ -336,6 +349,10 @@ interface ChatMessage {
   proposals?: WriteProposal[];
   /** The developer panel's record of the turn (development builds) */
   dev?: TurnDev;
+  /** Shown in the chat only, never sent with later messages (the system prompt readout and the request for it) */
+  local?: boolean;
+  /** Shown as plain preformatted text (the system prompt readout) */
+  raw?: boolean;
 }
 
 let nextId = 1;
@@ -352,7 +369,7 @@ interface TurnOutcome {
 /** The conversation so far as the classifier and Standard's open chat see it: what was said, no notes, errors or cards */
 function spokenTurns(messages: ChatMessage[]): ChatTurn[] {
   return messages
-    .filter((m): m is ChatMessage & { role: 'user' | 'assistant' } => (m.role === 'user' || m.role === 'assistant') && !m.error)
+    .filter((m): m is ChatMessage & { role: 'user' | 'assistant' } => (m.role === 'user' || m.role === 'assistant') && !m.error && !m.local)
     .map(m => ({ role: m.role, content: m.text }));
 }
 
@@ -722,6 +739,24 @@ export function AiChat() {
       return;
     }
 
+    // "Output the full system prompt": the app answers with exactly what is sent (no model call, nothing stored)
+    if (isPromptRequest(text, name)) {
+      push({ role: 'user', text, local: true });
+      setBusy(true);
+      try {
+        const readout = await sam.systemPrompt({
+          conversationId: useAssistantStore.getState().settings.mode === 'extended' ? conversationIdRef.current : undefined,
+          touchesRisk: safeModeRef.current, eatingConcern: eatingSafeRef.current,
+        });
+        push({ role: 'assistant', text: readout, local: true, raw: true });
+      } catch (err) {
+        push({ role: 'note', error: true, text: err instanceof Error ? err.message : 'The prompt couldn’t be put together.' });
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
     const history = spokenTurns(messages);
     push({ role: 'user', text });
     // The first health-care question of the session gets the medical note (in the thread, never sent to the model)
@@ -880,6 +915,7 @@ export function AiChat() {
           ) : (
             <Msg key={m.id} $role={m.role}>
               {m.error ? <ErrorText>{m.text}</ErrorText>
+                : m.raw ? <RawText>{m.text}</RawText>
                 : m.role === 'assistant' ? <ChatMarkdown text={m.text} />
                 : m.text}
               {m.proposals?.map(p => (
