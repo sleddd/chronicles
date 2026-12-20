@@ -32,6 +32,7 @@ import { useSpeechState, useVoiceSetting, useVoiceSettingEditor } from '../../ho
 import { getSpeechSetting, setSpeechSetting, speak, stop as stopSpeech, unlockAudio } from '../../services/speech.js';
 import { nativeSpeechAvailable, playHaptic } from '../../services/nativeFeatures.js';
 import { ChatMic } from './chat/ChatMic.js';
+import { joinHeard, useChatListening } from './chat/useChatListening.js';
 import {
   conversationDate, conversationMessages, exchangeIds, latestExchange, messagesFromStoredTurns, newMessageId, spokenTurns, stopChatSpeech,
   type ChatMessage,
@@ -338,8 +339,6 @@ export function AiChat() {
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
-  // Inside Smith: the words the microphone is hearing right now, shown in the message box before they settle
-  const [liveWords, setLiveWords] = useState('');
   // "Edit my message": their last message is back in the box, and sending it replaces that exchange
   const [editing, setEditing] = useState(false);
   const [picker, setPicker] = useState<null | { state: 'loading' } | { state: 'error'; message: string } | { state: 'list'; items: ConversationListItem[] }>(null);
@@ -664,8 +663,10 @@ export function AiChat() {
   };
 
   const send = async () => {
-    const text = input.trim();
-    if (!text || busy || paused || minorLocked) return;
+    if (busy || paused || minorLocked) return;
+    // With the microphone on, Send stops it and takes everything heard so far
+    const text = chatListening.takeForSend(input).trim();
+    if (!text) return;
     // Inside Smith, the native app: a light tap as it goes (nothing in a browser)
     playHaptic('light');
     setInput('');
@@ -726,6 +727,19 @@ export function AiChat() {
     }
     await chatTurn.answer(text, history, replacesLast);
   };
+
+  // Listening in Audio first, inside Smith: the microphone button, and hands-free from the moment the chat opens
+  const sendRef = useRef(send);
+  sendRef.current = send;
+  const chatListening = useChatListening({
+    offered: voiceOn && nativeSpeechAvailable(),
+    open,
+    ready: chatOn && !busy && !paused && !minorLocked && !speech.speaking,
+    written: input,
+    addHeard: heard => setInput(current => joinHeard(current, heard)),
+    send: () => void sendRef.current(),
+  });
+  const liveWords = chatListening.liveWords;
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send(); }
@@ -907,7 +921,7 @@ export function AiChat() {
             ref={inputRef}
             rows={1}
             // While speaking, the words show as they are heard, after what is already written
-            value={liveWords ? (input.trim() ? `${input.trimEnd()} ${liveWords}` : liveWords) : input}
+            value={liveWords ? joinHeard(input, liveWords) : input}
             readOnly={!!liveWords}
             onChange={event => setInput(event.target.value)}
             onKeyDown={onKeyDown}
@@ -916,9 +930,9 @@ export function AiChat() {
           />
           {/* Audio first inside Smith, the native app: speak the message (never in a browser) */}
           {voiceOn && nativeSpeechAvailable() && (
-            <ChatMic disabled={busy} onLiveWords={setLiveWords} onText={heard => setInput(current => (current.trim() ? `${current.trimEnd()} ${heard}` : heard))} />
+            <ChatMic disabled={busy} listening={chatListening.listening} liveWords={liveWords} error={chatListening.error} onToggle={chatListening.toggle} />
           )}
-          <PillButton type="button" onClick={() => void send()} disabled={busy || !input.trim()} style={{ minWidth: 0, padding: '9px 16px' }}>
+          <PillButton type="button" onClick={() => void send()} disabled={busy || !(input.trim() || liveWords.trim())} style={{ minWidth: 0, padding: '9px 16px' }}>
             Send
           </PillButton>
         </Composer>
