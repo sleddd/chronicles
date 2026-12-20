@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
 import { SettingsGroup, SettingsGroupRow, SettingsActionRow, RowPill, FieldFoot } from '../../molecules/SettingsGroup.js';
@@ -76,12 +76,9 @@ export function AssistantSettingsArea({ extended }: { extended: boolean }) {
   return (
     <Stack>
       <SettingsGroup label="Chat">
-        <ChatRows name={name} onHere={onHere} notHere={notHere} />
+        {/* AI chat, then Extended right under it */}
+        <ChatRows name={name} onHere={onHere} notHere={notHere} modeSwitch={<AssistantModeSwitch />} />
       </SettingsGroup>
-
-      <AboutYouCard name={name} />
-      <VoiceStyleCard name={name} />
-      <VoiceCard name={name} />
 
       {!extended && (
         <Card aria-label={`What Extended ${name} adds`}>
@@ -98,9 +95,17 @@ export function AssistantSettingsArea({ extended }: { extended: boolean }) {
         </Card>
       )}
 
-      <SettingsGroup><AssistantModeSwitch /></SettingsGroup>
-      {/* Smith's AI Memory, letters and saved chats, moved into the AI store (shown only while there is any) */}
-      <LegacyMoveCard extended={extended} />
+      {/* Extended-only settings: shown only while Extended is on (Standard is Chronicles' own assistant:
+          no questionnaire, no voice style, text only, no AI store) */}
+      {extended && (
+        <>
+          <AboutYouCard name={name} />
+          <VoiceStyleCard name={name} />
+          <VoiceCard name={name} />
+          {/* Smith's AI Memory, letters and saved chats, moved into the AI store (shown only while there is any) */}
+          <LegacyMoveCard extended={extended} />
+        </>
+      )}
       <AiAppSettings extended={extended} />
       <HideFromAiSettings shown={hideShown} />
       {/* Tokens and estimated cost, month by month (folded to one line until opened) — never shown in the chat */}
@@ -109,8 +114,9 @@ export function AssistantSettingsArea({ extended }: { extended: boolean }) {
   );
 }
 
-/** The chat's switch, name, look and notes — or, with In-App AI off here, where to turn it on */
-function ChatRows({ name, onHere, notHere }: { name: string; onHere: boolean; notHere: boolean }) {
+/** The chat's switch, Extended right under it, then its name, look and notes — or, with In-App AI off here,
+ *  where to turn it on (Extended still under it) */
+function ChatRows({ name, onHere, notHere, modeSwitch }: { name: string; onHere: boolean; notHere: boolean; modeSwitch: ReactNode }) {
   const { encryptBytes } = useEncryption();
   const navigate = useNavigate();
   const cfg = useAiConfig();
@@ -119,18 +125,23 @@ function ChatRows({ name, onHere, notHere }: { name: string; onHere: boolean; no
   const chatOn = chatPending ?? cfg?.chatEnabled === true;
 
   if (!onHere) {
-    return notHere ? (
-      <SettingsActionRow
-        title="This browser"
-        description={`In-App AI is on, but not used from this browser. Turn it on here to chat with ${name}.`}
-        action={<RowPill type="button" $tone="accent" onClick={() => chooseAiHere(true)}>Turn on here</RowPill>}
-      />
-    ) : (
-      <SettingsActionRow
-        title="In-App AI is off"
-        description={`Turn it on in Settings → In-App AI, with your own AI provider, to chat with ${name}.`}
-        action={<RowPill type="button" onClick={() => navigate('/settings')}>Open Settings</RowPill>}
-      />
+    return (
+      <>
+        {notHere ? (
+          <SettingsActionRow
+            title="This browser"
+            description={`In-App AI is on, but not used from this browser. Turn it on here to chat with ${name}.`}
+            action={<RowPill type="button" $tone="accent" onClick={() => chooseAiHere(true)}>Turn on here</RowPill>}
+          />
+        ) : (
+          <SettingsActionRow
+            title="In-App AI is off"
+            description={`Turn it on in Settings → In-App AI, with your own AI provider, to chat with ${name}.`}
+            action={<RowPill type="button" onClick={() => navigate('/settings')}>Open Settings</RowPill>}
+          />
+        )}
+        {modeSwitch}
+      </>
     );
   }
 
@@ -155,6 +166,7 @@ function ChatRows({ name, onHere, notHere }: { name: string; onHere: boolean; no
           : 'Off. The AI only estimates calories. Click here to enable In-App AI Chat.'}
         action={<Toggle checked={chatOn} disabled={chatPending !== null} onChange={v => { void setChat(v); }} aria-label="AI chat" />}
       />
+      {modeSwitch}
       <AssistantNameField />
       {chatOn && (
         <SettingsActionRow title="How the chat looks" description="The same looks as the Chronicles AI app.">

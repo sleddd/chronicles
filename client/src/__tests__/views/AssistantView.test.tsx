@@ -138,6 +138,19 @@ describe('the assistant’s page', () => {
     expect(screen.getByTestId('usage')).toBeInTheDocument();
   });
 
+  it('Extended-only settings show only in Extended', async () => {
+    setMode('standard');
+    const { unmount } = view(<AssistantView />);
+    expect(screen.queryByText(/knows about you/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/speaks/)).not.toBeInTheDocument();
+    unmount();
+    setMode('extended');
+    view(<AssistantView />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    expect(await screen.findByText(/knows about you/)).toBeInTheDocument();
+    expect(screen.getByText(/speaks/)).toBeInTheDocument();
+  });
+
   it('Extended: Summary, Memories, Conversations and Letters', async () => {
     setMode('extended');
     view(<AssistantView />);
