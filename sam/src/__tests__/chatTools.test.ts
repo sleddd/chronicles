@@ -38,7 +38,7 @@ describe('Chat tools: delete, edit, reactions', () => {
     const first = doneOf(await test.turn({ message: 'I lost my keys' }));
     const id = first.conversationId!;
     await test.turn({ message: 'I found my keys', conversationId: id, replacesLast: true });
-    const sent = messagesOf(test.host.providerBodies[1]).map(message => message.text);
+    const sent = messagesOf(test.bodies('reply')[1]).map(message => message.text);
     expect(sent).toEqual(['I found my keys']);
     expect((await test.sam.conversation(id))!.turns.map(turn => turn.content)).toEqual(['I found my keys', 'Oh good!']);
   });

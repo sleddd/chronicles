@@ -78,7 +78,7 @@ describe('The core identity (ported from Smith)', () => {
       '## Voice & Persona: Familiar Expressive',
       'Nova always takes the conversational lead',
       'Nova avoids narcissism, mirroring and parroting',
-      'How Nova talks with the person:\n- Before each reply',
+      'How Nova talks with the person:\n- Use what you know about the person in your memory',
       '- If Nova uses a heart, it is always the red one (\u2764\uFE0F).',
       '## Expressive delivery\nReplies are displayed',
     ].map(fragment => text.indexOf(fragment));
@@ -87,7 +87,7 @@ describe('The core identity (ported from Smith)', () => {
     expect(text).not.toContain('{companion}');
     expect(text).not.toContain('{person}');
     expect(OPENING_PARAGRAPHS).toHaveLength(4);
-    expect(OWNER_RULES).toHaveLength(9);
+    expect(OWNER_RULES).toHaveLength(10);
   });
 
   it('the voice\'s examples are kept verbatim', () => {

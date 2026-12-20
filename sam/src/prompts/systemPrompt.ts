@@ -7,20 +7,20 @@
  *    what happened to the last proposals, the safety rules when the app asks for them, and the
  *    local time.
  */
-import { USER_SUMMARY_SECTIONS, type AboutThem, type AiUserSummary } from '@chronicles/shared';
+import { USER_SUMMARY_SECTIONS, type AboutThem, type AiMemory, type AiUserSummary } from '@chronicles/shared';
 import {
   EXPRESSIVE_DELIVERY_SECTION, IDENTITY_SECTION, OPENING_PARAGRAPHS, OWNER_RULES, OWNER_RULES_HEADING,
   PERSON_FALLBACK, VOICE_PROFILE_NAME, VOICE_SECTION, WHO_IS_WHO,
 } from './coreTexts.js';
 import {
-  ABOUT_YOU_HEADING, ABOUT_YOU_LABELS, ABOUT_YOU_RATHER_NOT_RULE, APPROVALS_HEADING, CONTEXT_HEADING, CONVERSATION_RECAP_HEADING, EXTENDED_NO_CHRONICLES_NOTE, LAST_CONVERSATION_LINE,
+  ABOUT_YOU_HEADING, ABOUT_YOU_LABELS, ABOUT_YOU_RATHER_NOT_RULE, RATHER_NOT_HEADING, RATHER_NOT_RULE, APPROVALS_HEADING, CONTEXT_HEADING, CONVERSATION_RECAP_HEADING, EXTENDED_NO_CHRONICLES_NOTE, LAST_CONVERSATION_LINE,
   LOCAL_TIME_HEADING, MEMORY_NOTE_INSTRUCTIONS, STANDARD_MODE_NOTE, TOOLS_DATA_NOTE, TOOLS_NOTE_CHRONICLES,
   TOOLS_NOTE_STORE, USER_SUMMARY_EMPTY, USER_SUMMARY_HEADING, USER_SUMMARY_SECTION_TITLES, chatNotesBlock,
 } from './pipelineTexts.js';
 import { AGE_RULES, EATING_SAFE_RULES, MEDICAL_RULES, SAFE_CONVERSATION_RULES, saveCommandRules, type SaveTargets } from '@chronicles/shared';
 import { KEEP_GOING_LINE, LEAD_LINE, SPOKE_TODAY_LINE, TALKED_TODAY_LINE, TODAY_LINE, VOICE_REMINDER } from './respondTexts.js';
 import {
-  CHARACTER_PROFILE, conversationRules, savingSection, EXAMPLES, LOOKUP_WITH_CHRONICLES, LOOKUP_WITHOUT_CHRONICLES, memorySection, NEVER_SAY_RULE,
+  CHARACTER_PROFILE, conversationRules, isRatherNot, savingSection, EXAMPLES, LOOKUP_WITH_CHRONICLES, LOOKUP_WITHOUT_CHRONICLES, memorySection, NEVER_SAY_RULE,
   safetyAndGuardrails, TEXTUAL_STYLE, VOICE_AND_AUDIO,
 } from './extendedPrompt.js';
 import { chosenVoice, VOICE_CUES, voiceStyleReminder, voiceStyleTags, voiceStyleText } from './voiceStyles.js';
@@ -96,6 +96,26 @@ export function aboutYouBlock(about: AboutThem | null | undefined): string | nul
   return [ABOUT_YOU_HEADING, ...lines].join('\n');
 }
 
+/** The current memories of subjects {person} turned down (tagged rather-not), oldest first, each once. */
+export function ratherNotSubjects(memories: readonly { value: AiMemory }[]): string[] {
+  const seen = new Set<string>();
+  return memories
+    .filter(memory => memory.value.state === 'current' && isRatherNot(memory.value.tags))
+    .map(memory => memory.value.text.trim())
+    .filter(text => {
+      const key = text.toLowerCase();
+      if (!text || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+
+/** "What {person} has said they don't want to talk about", with the rule, or null when there is nothing. */
+export function ratherNotBlock(subjects: readonly string[] | undefined): string | null {
+  if (!subjects?.length) return null;
+  return [RATHER_NOT_HEADING, ...subjects.map(text => `- ${text}`), RATHER_NOT_RULE].join('\n');
+}
+
 /** Who is who, Identity, the voice, the opening paragraphs, the rules, Expressive delivery (Smith's CompanionSystemPrompt.text). */
 export function coreIdentity(names: Names, voice: VoiceOptions = {}): string {
   const rules = [OWNER_RULES_HEADING, ...OWNER_RULES].join('\n');
@@ -141,6 +161,8 @@ export interface StablePromptOptions {
   voice?: VoiceOptions;
   /** Extended: what they answered in "What {companion} knows about you" (aboutThemFrom). */
   aboutYou?: AboutThem | null;
+  /** Extended: the subjects {person} turned down in conversations (ratherNotSubjects of the current memories). */
+  ratherNot?: string[];
   /** Extended: the topics a save may go to and their save formats (the saving section). */
   saveTargets?: SaveTargets;
   /** Extended: today, for the save formats' dates. */
@@ -163,7 +185,7 @@ export function stableSystemPrompt(options: StablePromptOptions): string {
     savingSection(saveCommandRules(options.saveTargets ?? { topicNames: [], saveFormats: [] }, options.today)),
     ...(notes ? [notes] : []),
     safetyAndGuardrails(MEDICAL_RULES, AGE_RULES),
-    memorySection(summarySections(options.summary), aboutYouBlock(options.aboutYou)),
+    memorySection(summarySections(options.summary), aboutYouBlock(options.aboutYou), ratherNotBlock(options.ratherNot)),
   ].map(fill).join('\n\n');
 }
 

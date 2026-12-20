@@ -5,20 +5,24 @@
  *     turn (summaryUpdatedAt before lastTurnAt) gets it written with the usual recap
  *     (recapConversation, WrapUp's instructions). At most RECAPS_PER_RUN, newest first; the rest
  *     next time. A recap that is empty is written from the first turn.
- *  2. Titles: every conversation without a title that has a recap gets a short one (3 to 6 plain
- *     words) from the light model: one call for the batch, from the recaps, JSON back.
- * A conversation the person edited (title or recap) is left exactly as it is. A conversation that
+ *  2. Titles: every conversation without a title gets a short one (3 to 6 plain words) from the light
+ *     model: one call for the batch, from the recaps (from the opening lines when there is no recap
+ *     yet), JSON back. One with nothing to read (no recap, no turns) is titled by its date. A new
+ *     conversation is titled straight after its first exchange (titleConversation, from the turn), so
+ *     this only catches what that missed. Every saved conversation ends up with a title.
+ * A conversation the person edited keeps what they wrote: a title is only ever written where there is
+ * none (an empty title they saved is filled in), and its recap is left as it is. A conversation that
  * doesn't open is left out. Failures are returned as problems, never thrown (except an AI hold).
  */
 import type { ProviderInfo, SamHost } from '../contract.js';
 import { cleanTitle } from '../letters/letterMemory.js';
-import { CONVERSATION_TITLES_FORMAT, CONVERSATION_TITLES_INSTRUCTIONS } from '../prompts/pipelineTexts.js';
+import { CONVERSATION_DATE_TITLE, CONVERSATION_TITLES_FORMAT, CONVERSATION_TITLES_INSTRUCTIONS } from '../prompts/pipelineTexts.js';
 import type { Names } from '../prompts/systemPrompt.js';
-import { AiHeldError, completeText } from '../providers/index.js';
-import type { AiStore, OpenedConversation } from '../store/aiStore.js';
+import { AiHeldError, completeText, type RecordedUsage } from '../providers/index.js';
+import type { AiStore, OpenedConversation, TurnRecord } from '../store/aiStore.js';
 import { errorMessage, firstJsonObject, neutralizeNoteTags } from '../util/text.js';
-import { conversationTime } from '../util/time.js';
-import { recapConversation } from './recap.js';
+import { conversationTime, longDate } from '../util/time.js';
+import { recapConversation, transcriptOf } from './recap.js';
 
 /** Recaps written in one run, newest conversations first; the rest are written next time. */
 export const RECAPS_PER_RUN = 25;
@@ -27,6 +31,8 @@ export const TITLES_PER_RUN = 40;
 /** The recap step stops after this many failures (the provider is likely down; the rest wait for next time). */
 const RECAP_FAILURES_BEFORE_STOPPING = 3;
 const RECAP_READ_FOR_TITLE = 600;
+/** Turns read for a title when there is no recap yet (the opening of the conversation). */
+const TURNS_READ_FOR_TITLE = 6;
 const TITLES_MAX_TOKENS = 2_000;
 /** "3 to 6 words" is asked for; a little more is still a title. */
 const TITLE_MAX_WORDS = 8;
@@ -48,9 +54,74 @@ export function needsRecap(conversation: OpenedConversation): boolean {
   return time(row.lastTurnAt) > time(row.summaryUpdatedAt);
 }
 
-/** Whether a conversation has no title yet and can be given one (it has a recap, and the person didn't edit it). */
+/** Whether a conversation has no title yet (every saved conversation gets one; one the person wrote is never changed). */
 export function needsTitle(conversation: OpenedConversation): boolean {
-  return !conversation.value.editedByPerson && !conversation.value.title.trim() && conversation.value.summary.trim().length > 0;
+  return !conversation.value.title.trim();
+}
+
+/** The title for a conversation with nothing to write one from: its date. */
+export function dateTitle(conversation: OpenedConversation): string {
+  return CONVERSATION_DATE_TITLE.replace('{date}', longDate(new Date(conversation.row.startedAt)));
+}
+
+/** What a title is written from: the recap, else the opening turns (withdrawn ones left out); '' when there is nothing. */
+export async function titleSource(store: AiStore, conversation: OpenedConversation, names: Names, known?: Map<number, TurnRecord>): Promise<string> {
+  const recap = conversation.value.summary.trim();
+  if (recap) return recap.slice(0, RECAP_READ_FOR_TITLE);
+  const rows = (await store.turnRows(conversation.row.id)).slice(0, TURNS_READ_FOR_TITLE);
+  const turns: TurnRecord[] = [];
+  for (const row of rows) turns.push(known?.get(row.seq) ?? (await store.openTurn(row)).turn);
+  return transcriptOf(turns, names).slice(0, RECAP_READ_FOR_TITLE);
+}
+
+/** The JSON schema of the titles answer. */
+const TITLES_SCHEMA = {
+  type: 'object',
+  properties: {
+    titles: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { number: { type: 'integer' }, title: { type: 'string' } },
+        required: ['number', 'title'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['titles'],
+  additionalProperties: false,
+};
+
+/** One light-model call for a numbered list of sources; the titles back by number. */
+async function writeTitles(host: SamHost, info: ProviderInfo, sources: string[], onUsage?: (recorded: RecordedUsage) => void, signal?: AbortSignal): Promise<Map<number, string>> {
+  const list = sources.map((source, index) => `${index + 1}. ${neutralizeNoteTags(source)}`).join('\n');
+  const { text } = await completeText(host, info, {
+    model: info.lightModel, system: [{ text: `${CONVERSATION_TITLES_INSTRUCTIONS}\n\n${CONVERSATION_TITLES_FORMAT}` }],
+    messages: [{ role: 'user', content: [{ type: 'text', text: list }] }],
+    tools: [], maxTokens: TITLES_MAX_TOKENS, effort: 'low', jsonSchema: TITLES_SCHEMA, aiUserId: info.aiUserId,
+  }, { purpose: 'recap', ...(onUsage ? { onCall: onUsage } : {}) }, signal);
+  return titlesFrom(text, sources.length);
+}
+
+/**
+ * A title for one conversation that has none, straight after a turn was saved (the turn's own
+ * conversation, read fresh so its version is current). Returns the title, or null when it already
+ * has one. Throws when the title couldn't be written or saved: the daily run tries again.
+ */
+export async function titleConversation(options: {
+  host: SamHost; info: ProviderInfo; store: AiStore; names: Names; conversationId: string;
+  known?: Map<number, TurnRecord>; onUsage?: (recorded: RecordedUsage) => void; signal?: AbortSignal;
+}): Promise<string | null> {
+  const { host, info, store, names } = options;
+  const row = (await store.conversationRows()).find(candidate => candidate.id === options.conversationId);
+  if (!row) throw new Error('the conversation wasn\'t found');
+  const conversation = await store.openConversation(row);
+  if (!needsTitle(conversation)) return null;
+  const source = await titleSource(store, conversation, names, options.known);
+  const title = source ? (await writeTitles(host, info, [source], options.onUsage, options.signal)).get(1) : dateTitle(conversation);
+  if (!title) throw new Error('no usable title came back');
+  await store.updateConversation(conversation, { ...conversation.value, title });
+  return title;
 }
 
 /** Every conversation that opens, newest first. */
@@ -114,48 +185,41 @@ export async function bringConversationsUpToDate(options: {
   if (recapped > 0) conversations = await openAll(store);
   const untitled = conversations.filter(needsTitle).slice(0, TITLES_PER_RUN);
   if (untitled.length > 0) {
-    try {
-      const list = untitled.map((conversation, index) =>
-        `${index + 1}. ${neutralizeNoteTags(conversation.value.summary.trim().slice(0, RECAP_READ_FOR_TITLE))}`).join('\n');
-      const schema = {
-        type: 'object',
-        properties: {
-          titles: {
-            type: 'array',
-            items: {
-              type: 'object',
-              properties: { number: { type: 'integer' }, title: { type: 'string' } },
-              required: ['number', 'title'],
-              additionalProperties: false,
-            },
-          },
-        },
-        required: ['titles'],
-        additionalProperties: false,
-      };
-      const { text } = await completeText(host, info, {
-        model: info.lightModel, system: [{ text: `${CONVERSATION_TITLES_INSTRUCTIONS}\n\n${CONVERSATION_TITLES_FORMAT}` }],
-        messages: [{ role: 'user', content: [{ type: 'text', text: list }] }],
-        tools: [], maxTokens: TITLES_MAX_TOKENS, effort: 'low', jsonSchema: schema, aiUserId: info.aiUserId,
-      }, { purpose: 'recap' });
-      const titles = titlesFrom(text, untitled.length);
-      if (titles.size === 0) problems.push('The conversation titles couldn\'t be read from the answer.');
-      const saveFailures: string[] = [];
-      for (const [number, title] of titles) {
-        const conversation = untitled[number - 1];
-        try {
-          await store.updateConversation(conversation, { ...conversation.value, title });
-          titled++;
-        } catch (error) {
-          saveFailures.push(errorMessage(error));
-        }
+    const saveFailures: string[] = [];
+    const save = async (conversation: OpenedConversation, title: string) => {
+      try {
+        await store.updateConversation(conversation, { ...conversation.value, title });
+        titled++;
+      } catch (error) {
+        saveFailures.push(errorMessage(error));
       }
-      if (saveFailures.length) {
-        problems.push(`${saveFailures.length} conversation title${saveFailures.length === 1 ? '' : 's'} couldn't be saved (${saveFailures[0]}).`);
+    };
+    // What each is titled from; one with nothing to read is titled by its date, with no call
+    const toWrite: { conversation: OpenedConversation; source: string }[] = [];
+    for (const conversation of untitled) {
+      let source = '';
+      try {
+        source = await titleSource(store, conversation, names);
+      } catch (error) {
+        problems.push(`A conversation's opening couldn't be read for its title (${errorMessage(error)}).`);
+        continue;
       }
-    } catch (error) {
-      if (error instanceof AiHeldError) throw error;
-      problems.push(`Conversation titles couldn't be written: ${errorMessage(error)}`);
+      if (source) toWrite.push({ conversation, source });
+      else await save(conversation, dateTitle(conversation));
+    }
+    if (toWrite.length > 0) {
+      try {
+        const titles = await writeTitles(host, info, toWrite.map(item => item.source));
+        if (titles.size === 0) problems.push('The conversation titles couldn\'t be read from the answer.');
+        else if (titles.size < toWrite.length) problems.push(`${toWrite.length - titles.size} conversation title${toWrite.length - titles.size === 1 ? '' : 's'} didn't come back; they're tried again next time.`);
+        for (const [number, title] of titles) await save(toWrite[number - 1].conversation, title);
+      } catch (error) {
+        if (error instanceof AiHeldError) throw error;
+        problems.push(`Conversation titles couldn't be written: ${errorMessage(error)}`);
+      }
+    }
+    if (saveFailures.length) {
+      problems.push(`${saveFailures.length} conversation title${saveFailures.length === 1 ? '' : 's'} couldn't be saved (${saveFailures[0]}).`);
     }
   }
   return { recapped, titled, problems };

@@ -31,9 +31,10 @@ import {
 import { APPROVAL_DECLINED, APPROVAL_FAILED, APPROVAL_SAVED, withReactions } from '../prompts/pipelineTexts.js';
 import { withdrawLastExchange } from './withdraw.js';
 import { PII_PLACEHOLDER_NOTE } from '../prompts/safetyTexts.js';
-import { namesFor, stableSystemPrompt, turnSystemPrompt, type Names } from '../prompts/systemPrompt.js';
+import { namesFor, ratherNotSubjects, stableSystemPrompt, turnSystemPrompt, type Names } from '../prompts/systemPrompt.js';
 import { AiStore, type OpenedConversation, type OpenedTurn, type TurnRecord } from '../store/aiStore.js';
 import { RECAP_EVERY_TURNS, recapConversation, standingTurns } from '../summary/recap.js';
+import { titleConversation } from '../summary/conversations.js';
 import { toolsFor, type ToolContext } from '../tools/tools.js';
 import { newId } from '../util/ids.js';
 import { errorMessage, matchScore, neutralizeNoteTags } from '../util/text.js';
@@ -332,10 +333,15 @@ async function* extendedTurn(host: SamHost, input: TurnInput, info: ProviderInfo
   const earlierProposals = [...opened].reverse().find(turn => turn.turn.proposals?.length)?.turn.proposals ?? [];
   const chroniclesTools = host.chronicles !== null;
   const aboutYou = await readAboutThem(host);
+  // The memories are read once a turn: the subjects they turned down go in the prompt, and memory_search reads the same list
+  const memoriesCache: ReturnType<AiStore['memories']> = store.memories();
+  let ratherNot: string[] = [];
+  let ratherNotProblem: string | undefined;
+  try { ratherNot = ratherNotSubjects((await memoriesCache).memories); } catch (error) { ratherNotProblem = `the memories couldn't be read (${errorMessage(error)})`; }
   const system = {
     stable: stableSystemPrompt({ saveTargets: input.saveTargets, today: now,
       names, mode: 'extended', chatNotes: await host.chatNotes(), chroniclesTools, summary: summary?.value ?? null,
-      voice: { voiceStyle: settings.voiceStyle, spoken: input.spoken }, aboutYou: aboutYou.about,
+      voice: { voiceStyle: settings.voiceStyle, spoken: input.spoken }, aboutYou: aboutYou.about, ratherNot,
     }),
     turn: turnSystemPrompt({
       names, now, voiceStyle: settings.voiceStyle,
@@ -349,14 +355,13 @@ async function* extendedTurn(host: SamHost, input: TurnInput, info: ProviderInfo
   };
   if (shieldChangesAny(host, [system.stable, system.turn, input.message, ...standing.map(turn => turn.content)])) system.turn += `\n\n${PII_PLACEHOLDER_NOTE}`;
   const tools = toolsFor({ mode: 'extended', chronicles: chroniclesTools });
-  yield stepEvent('build', stepStarted, aboutYou.problem === undefined,
-    `${messages.length} messages; ${tools.length} tools${chroniclesTools ? '' : ' (no Chronicles access)'}${aboutYou.problem ? `; ${aboutYou.problem}` : ''}`);
+  yield stepEvent('build', stepStarted, aboutYou.problem === undefined && ratherNotProblem === undefined,
+    `${messages.length} messages; ${tools.length} tools${chroniclesTools ? '' : ' (no Chronicles access)'}${aboutYou.problem ? `; ${aboutYou.problem}` : ''}${ratherNotProblem ? `; ${ratherNotProblem}` : ''}`);
 
   // 4. Infer
-  let memoriesCache: ReturnType<AiStore['memories']> | null = null;
   const toolContext: ToolContext = {
     names, now, chronicles: host.chronicles,
-    memories: async () => (await (memoriesCache ??= store.memories())).memories,
+    memories: async () => (await memoriesCache).memories,
     conversations: {
       async search(query) {
         const matches: { id: string; when: string; title: string; recap: string; score: number }[] = [];
@@ -475,6 +480,20 @@ async function* extendedTurn(host: SamHost, input: TurnInput, info: ProviderInfo
     } catch (error) {
       yield* usageEvents(recapUsage, 'recap');
       yield stepEvent('recap', stepStarted, false, errorMessage(error));
+    }
+  }
+
+  // A title as soon as there is an exchange, so no saved conversation waits for the daily run without one
+  if (!conversation?.value.title.trim()) {
+    stepStarted = Date.now();
+    const titleUsage: RecordedUsage[] = [];
+    try {
+      const title = await titleConversation({ host, info, store, names, conversationId, known, onUsage: recorded => titleUsage.push(recorded), signal: input.signal });
+      yield* usageEvents(titleUsage, 'recap');
+      yield stepEvent('title', stepStarted, true, title ? `titled "${title}"` : 'already titled');
+    } catch (error) {
+      yield* usageEvents(titleUsage, 'recap');
+      yield stepEvent('title', stepStarted, false, `${errorMessage(error)}; the daily run tries again`);
     }
   }
 

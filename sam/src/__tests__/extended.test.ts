@@ -145,12 +145,12 @@ describe('Extended: memory notes', () => {
     expect(await currentMemories(test)).toEqual([]);
     expect(stepsOf(events).find(step => step.step === 'remember')?.detail).toContain('undid 1 of 1');
     // The person's message is answered again, without the old reply
-    expect(messagesOf(test.host.providerBodies[1])).toEqual([{ role: 'user', text: 'I ran 10k on Saturday.' }]);
+    expect(messagesOf(test.bodies('reply')[1])).toEqual([{ role: 'user', text: 'I ran 10k on Saturday.' }]);
     // Turns are never rewritten: the new reply follows the old
     expect((await storedTurns(test, first.conversationId!)).map(turn => turn.content)).toEqual(['I ran 10k on Saturday.', 'Ten kilometres, nice.', 'Ten kilometres! How did it feel?']);
     // And the next turn sends only the reply that stands
     await test.turn({ message: 'Great, thanks.' });
-    expect(messagesOf(test.host.providerBodies[2]).map(message => message.text)).toEqual(['I ran 10k on Saturday.', 'Ten kilometres! How did it feel?', 'Great, thanks.']);
+    expect(messagesOf(test.bodies('reply')[2]).map(message => message.text)).toEqual(['I ran 10k on Saturday.', 'Ten kilometres! How did it feel?', 'Great, thanks.']);
   });
 
   it('never changes a memory the person edited, and updates or retires the others', async () => {
@@ -381,7 +381,7 @@ describe('Extended: tools and prompt', () => {
     const test = scenario();
     const events = await test.turn({ message: 'Hi' });
     expect(stepsOf(events).map(step => [step.step, step.ok])).toEqual([
-      ['conversation', true], ['load', true], ['build', true], ['infer', true], ['remember', true], ['save', true],
+      ['conversation', true], ['load', true], ['build', true], ['infer', true], ['remember', true], ['save', true], ['title', true],
     ]);
     expect(events[events.length - 1].type).toBe('done');
   });

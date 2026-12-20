@@ -4,7 +4,7 @@ import { AiStore } from '../store/aiStore.js';
 import { RECAPS_PER_RUN, titlesFrom } from '../summary/conversations.js';
 import { newId } from '../util/ids.js';
 import { messagesOf } from '../testing/fakeHost.js';
-import { MINUTE, scenario } from './helpers.js';
+import { doneOf, MINUTE, scenario, stepsOf } from './helpers.js';
 
 type Test = ReturnType<typeof scenario>;
 
@@ -93,7 +93,7 @@ describe('Update now brings conversations up to date', () => {
     expect((await stored(test, id)).summary).toBe(test.recap.text);
   });
 
-  it('conversations the person edited are left alone, and one without turns is not recapped', async () => {
+  it('what the person wrote is kept; every conversation still gets a title, from its opening lines or its date', async () => {
     const test = scenario();
     const edited = await seedConversation(test, { value: { editedByPerson: true } });
     const editedTitle = await seedConversation(test, { value: { title: 'Mine', editedByPerson: true, summary: 'Their own words.' } });
@@ -102,12 +102,17 @@ describe('Update now brings conversations up to date', () => {
     await store.putConversation(empty, 1, { title: '', app: 'ios', summary: '', editedByPerson: false },
       { startedAt: test.host.now().toISOString(), endedAt: null, summarizedThroughSeq: 0, summaryUpdatedAt: null });
     const result = await test.sam.dailySummary({ force: true });
-    expect(result).toEqual(expect.objectContaining({ recapped: 0, titled: 0 }));
+    expect(result).toEqual(expect.objectContaining({ recapped: 0, titled: 2 }));
     expect(test.bodies('recap')).toEqual([]);
-    expect(test.bodies('titles')).toEqual([]);
-    expect(await stored(test, edited)).toEqual(expect.objectContaining({ summary: '', title: '' }));
+    // The edited one has no recap and no title: its title is written from its opening lines, its (empty) recap kept
+    const titles = test.bodies('titles');
+    expect(titles).toHaveLength(1);
+    expect(messagesOf(titles[0])[0].text).toBe('1. Them: I planted tomatoes today.');
+    expect(await stored(test, edited)).toEqual(expect.objectContaining({ summary: '', title: 'Planting the garden', editedByPerson: true }));
     expect(await stored(test, editedTitle)).toEqual(expect.objectContaining({ summary: 'Their own words.', title: 'Mine' }));
-    expect(await stored(test, empty)).toEqual(expect.objectContaining({ summary: '', title: '' }));
+    // Nothing to read at all: titled by its date, with no call
+    expect(await stored(test, empty)).toEqual(expect.objectContaining({ summary: '' }));
+    expect((await stored(test, empty)).title).toMatch(/^Conversation on \S/);
   });
 
   it('at most 25 recaps a run, newest first; the rest next time. Titles go in one call for the batch', async () => {
@@ -122,9 +127,10 @@ describe('Update now brings conversations up to date', () => {
     expect((await stored(test, ids[1])).summary).toBe('');
     expect((await stored(test, ids[2])).summary).toBe(test.recap.text);
     expect(messagesOf(test.bodies('recap')[0])[0].text).toContain(`Conversation ${RECAPS_PER_RUN + 1}.`);
-    // One title call for all 25 (the model titled the first only here)
+    // One title call for all of them: the 25 from their recaps, the two still waiting from their opening lines
+    // (the model titled the first only here)
     expect(test.bodies('titles')).toHaveLength(1);
-    expect(messagesOf(test.bodies('titles')[0])[0].text.split('\n')).toHaveLength(RECAPS_PER_RUN);
+    expect(messagesOf(test.bodies('titles')[0])[0].text.split('\n')).toHaveLength(RECAPS_PER_RUN + 2);
     expect(first.titled).toBe(1);
 
     const second = await test.sam.dailySummary({ force: true });
@@ -139,15 +145,17 @@ describe('Update now brings conversations up to date', () => {
     const failedRecap = await test.sam.dailySummary({ force: true });
     expect(failedRecap.ok).toBe(false);
     expect(failedRecap.problem).toContain('1 conversation recap couldn\'t be written');
-    expect(failedRecap).toEqual(expect.objectContaining({ recapped: 0, titled: 0, compiledAt: expect.any(String) }));
+    // The title doesn't wait for the recap: it is written from the opening lines
+    expect(failedRecap).toEqual(expect.objectContaining({ recapped: 0, titled: 1, compiledAt: expect.any(String) }));
     expect(test.bodies('summary')).toHaveLength(1);
 
+    await seedConversation(test, { turns: ['Two.'] });
     test.recap = { text: 'They said one thing.' };
     test.titles = { status: 500 };
     const failedTitles = await test.sam.dailySummary({ force: true });
     expect(failedTitles.ok).toBe(false);
     expect(failedTitles.problem).toContain('Conversation titles couldn\'t be written');
-    expect(failedTitles).toEqual(expect.objectContaining({ recapped: 1, titled: 0, compiledAt: expect.any(String) }));
+    expect(failedTitles).toEqual(expect.objectContaining({ recapped: 2, titled: 0, compiledAt: expect.any(String) }));
     expect(test.bodies('summary')).toHaveLength(2);
   });
 
@@ -165,5 +173,43 @@ describe('Update now brings conversations up to date', () => {
     const titles = titlesFrom('{"titles":[{"number":2,"title":"\\"Moving house.\\""},{"number":2,"title":"Again"},{"number":9,"title":"Out of range"},{"number":1,"title":""}]}', 3);
     expect([...titles]).toEqual([[2, 'Moving house']]);
     expect(titlesFrom('not json', 3).size).toBe(0);
+  });
+});
+
+describe('A new conversation is titled straight after its first exchange', () => {
+  it('from the opening lines, on the light model; later turns leave the title alone', async () => {
+    const test = scenario();
+    test.replies = [{ text: 'Tomatoes! Which kind?' }, { text: 'Good choice.' }];
+    const events = await test.turn({ message: 'I planted tomatoes today.' });
+    const done = doneOf(events);
+    const titles = test.bodies('titles');
+    expect(titles).toHaveLength(1);
+    expect(titles[0].model).toBe('claude-haiku-5-5');
+    expect(messagesOf(titles[0])[0].text).toBe('1. Them: I planted tomatoes today.\nSam: Tomatoes! Which kind?');
+    expect(stepsOf(events).find(step => step.step === 'title')).toEqual(expect.objectContaining({ ok: true, detail: 'titled "Planting the garden"' }));
+    expect((await stored(test, done.conversationId!)).title).toBe('Planting the garden');
+
+    await test.turn({ message: 'Cherry ones.', conversationId: done.conversationId });
+    expect(test.bodies('titles')).toHaveLength(1);
+  });
+
+  it('a failed title never holds the reply back, and the next turn tries again', async () => {
+    const test = scenario();
+    test.titles = { status: 500 };
+    const events = await test.turn({ message: 'I planted tomatoes today.' });
+    expect(events[events.length - 1].type).toBe('done');
+    expect(stepsOf(events).find(step => step.step === 'title')).toEqual(expect.objectContaining({ ok: false }));
+    const id = doneOf(events).conversationId!;
+    expect((await stored(test, id)).title).toBe('');
+
+    test.titles = { text: '{"titles":[{"number":1,"title":"Tomatoes in the garden"}]}' };
+    await test.turn({ message: 'Cherry ones.', conversationId: id });
+    expect((await stored(test, id)).title).toBe('Tomatoes in the garden');
+  });
+
+  it('Standard keeps no conversations, so nothing is titled', async () => {
+    const test = scenario({ mode: 'standard' });
+    await test.turn({ message: 'I planted tomatoes today.' });
+    expect(test.bodies('titles')).toEqual([]);
   });
 });

@@ -6,7 +6,7 @@
  */
 import type { SamHost } from '../contract.js';
 import { PII_PLACEHOLDER_NOTE } from '../prompts/safetyTexts.js';
-import { namesFor, stableSystemPrompt, turnSystemPrompt } from '../prompts/systemPrompt.js';
+import { namesFor, ratherNotSubjects, stableSystemPrompt, turnSystemPrompt } from '../prompts/systemPrompt.js';
 import { AiStore } from '../store/aiStore.js';
 import { toolsFor } from '../tools/tools.js';
 import { errorMessage } from '../util/text.js';
@@ -66,7 +66,9 @@ export async function systemPromptReadout(host: SamHost, options: PromptReadoutO
     const chroniclesTools = host.chronicles !== null;
     const aboutYou = await readAboutThem(host);
     if (aboutYou.problem) notes.push(`Left out: ${aboutYou.problem}.`);
-    stable = stableSystemPrompt({ saveTargets: options.saveTargets, today: now, names, mode: 'extended', chatNotes: await host.chatNotes(), chroniclesTools, summary, voice, aboutYou: aboutYou.about });
+    let ratherNot: string[] = [];
+    try { ratherNot = ratherNotSubjects((await store.memories()).memories); } catch (error) { notes.push(`The memories couldn't be read: ${errorMessage(error)}`); }
+    stable = stableSystemPrompt({ saveTargets: options.saveTargets, today: now, names, mode: 'extended', chatNotes: await host.chatNotes(), chroniclesTools, summary, voice, aboutYou: aboutYou.about, ratherNot });
     turn = turnSystemPrompt({
       names, now, lastConversation, conversationRecap, voiceStyle: settings.voiceStyle,
       touchesRisk: options.touchesRisk, eatingConcern: options.eatingConcern,

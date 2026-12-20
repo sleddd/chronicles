@@ -148,7 +148,7 @@ export interface ApprovalOutcome {
   result?: 'saved' | 'failed';
 }
 
-export type TurnStep = 'conversation' | 'load' | 'build' | 'infer' | 'remember' | 'save' | 'recap';
+export type TurnStep = 'conversation' | 'load' | 'build' | 'infer' | 'remember' | 'save' | 'recap' | 'title';
 
 export type TurnEvent =
   | { type: 'text'; text: string }

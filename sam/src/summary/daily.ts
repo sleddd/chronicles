@@ -33,6 +33,7 @@ import {
   TIDY_FORMAT, TIDY_INSTRUCTIONS, TIDY_LIKELY_SAME_HEADING, TIDY_WRITTEN_BY_PERSON, USER_SUMMARY_SECTION_TITLES,
 } from '../prompts/pipelineTexts.js';
 import { namesFor, type Names } from '../prompts/systemPrompt.js';
+import { isRatherNot } from '../prompts/extendedPrompt.js';
 import { AiStore, SealError, StoreError } from '../store/aiStore.js';
 import { resolveShortId, shortId } from '../util/ids.js';
 import { errorMessage, fillNames, firstJsonObject, neutralizeNoteTags, wordOverlap } from '../util/text.js';
@@ -133,8 +134,8 @@ async function applyTidy(store: AiStore, batch: Stored<AiMemory>[], operations: 
     const targets = ids.map(id => (id ? byId.get(id) : undefined));
     if (targets.some(target => !target) || new Set(ids).size !== ids.length) { declined++; continue; }
     const memories = targets as Stored<AiMemory>[];
-    // Never a memory the person wrote or edited
-    if (memories.some(memory => memory.value.editedByPerson || memory.value.source === 'person')) { declined++; continue; }
+    // Never a memory the person wrote or edited, nor a subject they turned down (only their own words retire one)
+    if (memories.some(memory => memory.value.editedByPerson || memory.value.source === 'person' || isRatherNot(memory.value.tags))) { declined++; continue; }
     const reason = operation.reason ? ` (${operation.reason})` : '';
     if (operation.op === 'merge') {
       if (memories.length < 2 || memories.some(memory => memory.value.kind === 'event')) { declined++; continue; }

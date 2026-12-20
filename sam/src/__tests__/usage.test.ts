@@ -15,10 +15,13 @@ describe('Usage', () => {
     ];
     const events = await test.turn({ message: 'What is on today?' });
     const turn = doneOf(events);
-    const calls = usageEvents(events).map(event => event.call);
+    // The new conversation's title is the light model's call, recorded apart from the chat
+    const all = usageEvents(events).map(event => event.call);
+    expect(all.map(call => call.purpose)).toEqual(['chat', 'chat', 'recap']);
+    const calls = all.filter(call => call.purpose === 'chat');
     expect(calls).toHaveLength(2);
     expect(calls.every(call => call.purpose === 'chat' && call.turnId === turn.assistantTurnId && call.provider === 'anthropic' && call.model === 'claude-sonnet-5-5')).toBe(true);
-    expect(test.host.usage).toEqual(calls);
+    expect(test.host.usage).toEqual(all);
     // Cache tokens are counted apart, and priced at their own rates
     expect(calls[0].tokens).toEqual({ input: 2000, output: 50, cacheWrite: 1500, cacheRead: 0 });
     expect(calls[1].tokens).toEqual({ input: 300, output: 40, cacheWrite: 0, cacheRead: 1500 });
@@ -96,7 +99,8 @@ describe('Usage', () => {
     await test.turn({ message: 'One' });
     test.host.advance(5 * HOUR);
     const events = await test.turn({ message: 'Two' });
-    expect(usageEvents(events).map(event => event.call.purpose)).toEqual(['recap', 'chat']);
+    // The last conversation's recap, the reply, then the new conversation's title
+    expect(usageEvents(events).map(event => event.call.purpose)).toEqual(['recap', 'chat', 'recap']);
   });
 
   it('OpenAI\'s cached tokens are counted as cache reads, not twice', async () => {

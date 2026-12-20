@@ -22,11 +22,11 @@ export const TODAY_LINE = 'Today is {today}. Every date here is counted from tod
 /** talkedTodayLine: a new conversation, the last one earlier today with a recap. */
 export const TALKED_TODAY_LINE = '{companion} and {person} already talked earlier today, so this carries on from that: not a first '
   + 'hello. Greet {person} as someone picking up where the two of you left off, with one thing from that conversation and '
-  + '{companion}\'s own thought on it. Never a fresh check-in on how their day or evening is going.';
+  + '{companion}\'s own thought on it, or asking how things have gone since.';
 
 /** spokeTodayLine: a new conversation, the last one earlier today without a recap yet. */
 export const SPOKE_TODAY_LINE = '{companion} and {person} already talked earlier today, so this carries on from that: not a first '
-  + 'hello. Never a fresh check-in on how their day or evening is going.';
+  + 'hello. Ask how things have gone since, rather than starting over.';
 
 /**
  * The last word of the turn when their message gives little to go on (fewer than 10 words, no question):
@@ -35,9 +35,9 @@ export const SPOKE_TODAY_LINE = '{companion} and {person} already talked earlier
  * thing now), and leadOwnLine's "something of {companion}'s own" when nothing there fits.
  */
 export const LEAD_LINE = 'For this reply: {person}\'s message gives little to go on, so {companion} leads. Answer what they said, '
-  + 'then open one thing from what you know about {person} (or, when nothing there fits, something of {companion}\'s own), with '
+  + 'then ask how they are, or open one thing from what you know about {person}, with '
   + '{companion}\'s own thought on it. If a subject is already under way between you, stay with that '
-  + 'instead. Do not ask how their day, evening or night is going, and do not just acknowledge them or tell them to go ahead.';
+  + 'instead. Never a random topic out of nowhere or a list of things you could talk about, and do not just acknowledge them or tell them to go ahead.';
 
 /** keepGoingLine: the last word of every other turn. */
 export const KEEP_GOING_LINE = 'For this reply: take the initiative. Answer, then carry the conversation forward with something '
