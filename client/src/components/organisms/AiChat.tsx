@@ -8,6 +8,7 @@ import type {
 } from '@chronicles/sam';
 import { expressionFromCue } from '../atoms/ChatOrb.js';
 import { Icon } from '../atoms/core/Icon.jsx';
+import { MaterialIcon } from '../atoms/MaterialIcon.js';
 import { PillButton } from '../atoms/PillButton.js';
 import { useEntriesStore } from '../../stores/entriesStore.js';
 import { useAiReady } from '../../hooks/useAiReady.js';
@@ -77,7 +78,8 @@ const Panel = styled.section`
 const Head = styled.header`
   display: flex;
   align-items: center;
-  gap: 10px;
+  /* The icons sit close together on the right; the name takes the rest */
+  gap: 2px;
   padding: 12px 14px 12px 16px;
   border-bottom: 1px solid var(--border-subtle);
 `;
@@ -85,6 +87,7 @@ const Head = styled.header`
 const Title = styled.h2`
   flex: 1;
   min-width: 0;
+  margin-right: 8px !important;
   margin: 0;
   font-family: var(--font-label);
   font-size: 11px;
@@ -110,8 +113,7 @@ const Title = styled.h2`
 const ModeSwitch = styled.div`
   display: inline-flex;
   gap: 2px;
-  margin-right: auto;
-  margin-left: 8px;
+  margin-right: 6px;
   button[aria-pressed='true'] { color: var(--color-accent); }
 `;
 
@@ -1245,15 +1247,25 @@ export function AiChat() {
         <Title>{name}<span>· Not a person.</span></Title>
         {extended && (
           <ModeSwitch role="group" aria-label="Replies">
-            <HeadBtn type="button" aria-pressed={!voiceOn} onClick={() => { if (voiceOn) { stopSpeech(); chooseAudioFirst(false); } }}>Text only</HeadBtn>
-            <HeadBtn type="button" aria-pressed={voiceOn} onClick={() => { if (!voiceOn) { unlockAudio(); chooseAudioFirst(true); } }}>Audio first</HeadBtn>
+            <HeadBtn type="button" aria-pressed={!voiceOn} aria-label="Text only" title="Text only: replies aren't read aloud (each has Hear it)"
+              onClick={() => { if (voiceOn) { stopSpeech(); chooseAudioFirst(false); } }}>
+              <MaterialIcon $size={18} aria-hidden="true">chat</MaterialIcon>
+            </HeadBtn>
+            <HeadBtn type="button" aria-pressed={voiceOn} aria-label="Audio first" title="Audio first: replies are read aloud as they arrive"
+              onClick={() => { if (!voiceOn) { unlockAudio(); chooseAudioFirst(true); } }}>
+              <MaterialIcon $size={18} aria-hidden="true">volume_up</MaterialIcon>
+            </HeadBtn>
           </ModeSwitch>
         )}
-        {extended && chatOn && (
-          <HeadBtn type="button" aria-pressed={!!picker} onClick={() => void openPicker()}>Chats</HeadBtn>
-        )}
         {(messages.length > 0 || (extended && conversationIdRef.current)) && (
-          <HeadBtn type="button" onClick={clear}>{extended ? 'New chat' : 'Clear'}</HeadBtn>
+          <HeadBtn type="button" onClick={clear} aria-label={extended ? 'New chat' : 'Clear'} title={extended ? 'New chat' : 'Clear the chat'}>
+            <MaterialIcon $size={18} aria-hidden="true">add</MaterialIcon>
+          </HeadBtn>
+        )}
+        {extended && chatOn && (
+          <HeadBtn type="button" aria-pressed={!!picker} onClick={() => void openPicker()} aria-label="Chats" title="Earlier chats">
+            <MaterialIcon $size={18} aria-hidden="true">archive</MaterialIcon>
+          </HeadBtn>
         )}
         <HeadBtn type="button" onClick={() => { navigate('/assistant'); close(); }} aria-label={`Open ${name}’s page`} title={`${name}’s page`}>
           <Icon name="arrow-up-right" size={16} strokeWidth={2} aria-hidden="true" />
