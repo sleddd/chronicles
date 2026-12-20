@@ -170,8 +170,7 @@ export function VoiceCard({ name }: { name: string }) {
     <SettingsGroup label="Voice">
       <SettingsActionRow
         title="Voice"
-        description={`${name}’s replies are read aloud as they arrive. Every reply also has Hear it, with the voice on or off.`}
-        action={<Toggle checked={setting.voiceOn} disabled={!loaded} onChange={on => change({ voiceOn: on })} aria-label="Voice" />}
+        description={`In Extended, choose Audio first or Text only at the top of the chat: Audio first reads ${name}’s replies aloud as they arrive, and every reply has Hear it either way. The Standard chat is text only.`}
       />
 
       <SettingsActionRow

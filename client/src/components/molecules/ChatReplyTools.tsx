@@ -167,7 +167,8 @@ export interface ChatReplyToolsProps {
   onReact: (emoji: string | null) => void;
   /** This reply is being read aloud */
   speaking: boolean;
-  onHear: () => void;
+  /** Hear it: absent in Standard, which stays text only. */
+  onHear?: () => void;
   onStop: () => void;
   /** The latest reply's own tools (absent on the others, and while a reply is on its way) */
   latest?: {
@@ -214,10 +215,12 @@ export function ChatReplyTools({ text, reaction, onReact, speaking, onHear, onSt
           onClick={() => setMenu(m => (m === 'react' ? null : 'react'))}>
           <Icon name="mood" />
         </Tool>
-        <Tool type="button" data-on={speaking ? '' : undefined} aria-label={speaking ? 'Stop' : 'Hear it'} title={speaking ? 'Stop' : 'Hear it'}
-          onClick={speaking ? onStop : onHear}>
-          <Icon name={speaking ? 'stop' : 'volume_up'} />
-        </Tool>
+        {onHear && (
+          <Tool type="button" data-on={speaking ? '' : undefined} aria-label={speaking ? 'Stop' : 'Hear it'} title={speaking ? 'Stop' : 'Hear it'}
+            onClick={speaking ? onStop : onHear}>
+            <Icon name={speaking ? 'stop' : 'volume_up'} />
+          </Tool>
+        )}
         {latest?.onRegenerate && (
           <Tool type="button" onClick={latest.onRegenerate} aria-label="Regenerate" title="Regenerate: answer again, differently">
             <Icon name="refresh" />

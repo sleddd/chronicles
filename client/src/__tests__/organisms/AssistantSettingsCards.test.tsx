@@ -108,10 +108,10 @@ describe('How {name} speaks', () => {
 });
 
 describe('Voice', () => {
-  it('the Voice switch saves voiceOn', async () => {
+  it('Settings points to the chat for Audio first or Text only (no switch here)', () => {
     view(<VoiceCard name="Juniper" />);
-    await act(async () => { fireEvent.click(screen.getByRole('switch', { name: 'Voice' })); });
-    expect(lastSaved(VOICE_SETTING_KEY)).toMatchObject({ voiceOn: true });
+    expect(screen.queryByRole('switch', { name: 'Voice' })).not.toBeInTheDocument();
+    expect(screen.getByText(/choose Audio first or Text only at the top of the chat/)).toBeInTheDocument();
   });
 
   it('without a key: the browser’s voices, and nothing is sent anywhere', () => {

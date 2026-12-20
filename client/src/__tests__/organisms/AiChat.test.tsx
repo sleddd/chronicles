@@ -620,7 +620,7 @@ describe('the tools under each reply', () => {
       stopBrowser: () => finish(),
     });
     script = () => reply('*laughs* That is a good one.');
-    openChat();
+    openChat('extended');
     await send('joke');
     await screen.findByText(/That is a good one/);
     fireEvent.click(screen.getByRole('button', { name: 'Hear it' }));
@@ -630,13 +630,34 @@ describe('the tools under each reply', () => {
     expect(await screen.findByRole('button', { name: 'Hear it' })).toBeInTheDocument();
   });
 
-  it('with the Voice on: the turn says it will be spoken, and the reply is read as it shows', async () => {
+  it('Audio first (Extended): the turn says it will be spoken, and the reply is read as it shows', async () => {
     setSpeechSetting({ voiceOn: true });
-    openChat();
+    openChat('extended');
     await send('hi');
     await screen.findByText('Here to help.');
     expect(inputs[0].spoken).toBe(true);
     await waitFor(() => expect(spoken.texts.join(' ')).toContain('Here to help.'));
+  });
+
+  it('the switch at the top of the Extended chat: Text only by default, Audio first when chosen', async () => {
+    openChat('extended');
+    expect(screen.getByRole('button', { name: 'Text only' })).toHaveAttribute('aria-pressed', 'true');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Audio first' })); });
+    expect(screen.getByRole('button', { name: 'Audio first' })).toHaveAttribute('aria-pressed', 'true');
+    await send('hi');
+    await screen.findByText('Here to help.');
+    expect(inputs[0].spoken).toBe(true);
+  });
+
+  it('Standard stays text only: no switch, no Hear it, never read aloud even with Audio first chosen', async () => {
+    setSpeechSetting({ voiceOn: true });
+    openChat('standard');
+    expect(screen.queryByRole('button', { name: 'Audio first' })).not.toBeInTheDocument();
+    await send('hi');
+    await screen.findByText('Here to help.');
+    expect(screen.queryByRole('button', { name: 'Hear it' })).not.toBeInTheDocument();
+    expect(inputs[0].spoken).toBeUndefined();
+    expect(spoken.texts).toEqual([]);
   });
 
   it('with the Voice off, nothing says spoken and nothing is read', async () => {

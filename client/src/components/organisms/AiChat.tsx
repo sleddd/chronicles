@@ -39,8 +39,8 @@ import { TurnDevPanel, DEV_PANEL, type TurnDev } from './TurnDevPanel.js';
 import { CrisisCard, SupportNotice } from '../molecules/CrisisCard.js';
 import { NAV_COMPACT } from '../../styles/breakpoints.js';
 import { ChatReplyTools } from '../molecules/ChatReplyTools.js';
-import { useSpeechState, useVoiceSetting } from '../../hooks/useSpeech.js';
-import { speak, speechState, startSpeechStream, stop as stopSpeech, unlockAudio, type SpeechStream } from '../../services/speech.js';
+import { useSpeechState, useVoiceSetting, useVoiceSettingEditor } from '../../hooks/useSpeech.js';
+import { getSpeechSetting, setSpeechSetting, speak, speechState, startSpeechStream, stop as stopSpeech, unlockAudio, type SpeechStream } from '../../services/speech.js';
 
 /* ── Styles (floating overlay: the one place a shadow is allowed) ── */
 
@@ -104,6 +104,15 @@ const Title = styled.h2`
     text-transform: none;
     color: var(--text-tertiary);
   }
+`;
+
+/** Text only | Audio first, at the top of the chat (Extended): the chosen one is marked like the other pressed head buttons */
+const ModeSwitch = styled.div`
+  display: inline-flex;
+  gap: 2px;
+  margin-right: auto;
+  margin-left: 8px;
+  button[aria-pressed='true'] { color: var(--color-accent); }
 `;
 
 const HeadBtn = styled.button`
@@ -511,10 +520,16 @@ export function AiChat() {
   const addDecryptedEntry = useEntriesStore(s => s.addDecryptedEntry);
   const topicCustomFields = useUIStore(s => s.topicCustomFields);
   const { encryptNewPost } = useEncryption();
-  // The voice (Settings → Voice): replies read aloud as they show
-  const voiceOn = useVoiceSetting()?.voiceOn === true;
-  const voiceOnRef = useRef(voiceOn);
-  voiceOnRef.current = voiceOn;
+  // Audio first or Text only (the switch at the top of the chat, Extended only): replies read aloud as they show
+  // (the app-wide copy shows it at once; the sealed setting keeps it)
+  const voiceCopy = useVoiceSetting();
+  const [, changeVoiceSetting] = useVoiceSettingEditor();
+  const voiceChosen = voiceCopy?.voiceOn === true;
+  const chooseAudioFirst = (on: boolean) => {
+    setSpeechSetting({ ...(getSpeechSetting() ?? { voiceOn: false }), voiceOn: on });
+    void changeVoiceSetting({ voiceOn: on }).catch(() => {});
+  };
+  const voiceOnRef = useRef(false);
   const speech = useSpeechState();
 
   const open = useAssistantStore(s => s.chatOpen);
@@ -524,6 +539,9 @@ export function AiChat() {
   const setOrbMode = useAssistantStore(s => s.setOrbMode);
   const setOrbFace = useAssistantStore(s => s.setOrbFace);
   const extended = mode === 'extended';
+  // Standard stays text only: never read aloud, whatever was chosen in Extended
+  const voiceOn = extended && voiceChosen;
+  voiceOnRef.current = voiceOn;
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
@@ -1225,6 +1243,12 @@ export function AiChat() {
     <Panel role="dialog" aria-label={`Chat with ${name}`}>
       <Head>
         <Title>{name}<span>· Not a person.</span></Title>
+        {extended && (
+          <ModeSwitch role="group" aria-label="Replies">
+            <HeadBtn type="button" aria-pressed={!voiceOn} onClick={() => { if (voiceOn) { stopSpeech(); chooseAudioFirst(false); } }}>Text only</HeadBtn>
+            <HeadBtn type="button" aria-pressed={voiceOn} onClick={() => { if (!voiceOn) { unlockAudio(); chooseAudioFirst(true); } }}>Audio first</HeadBtn>
+          </ModeSwitch>
+        )}
         {extended && chatOn && (
           <HeadBtn type="button" aria-pressed={!!picker} onClick={() => void openPicker()}>Chats</HeadBtn>
         )}
@@ -1305,7 +1329,7 @@ export function AiChat() {
                 reaction={m.reaction ?? null}
                 onReact={emoji => react(m, emoji)}
                 speaking={speech.speaking && speech.tag === `chat-${m.id}`}
-                onHear={() => hear(m)}
+                onHear={extended ? () => hear(m) : undefined}
                 onStop={stopSpeech}
                 latest={latest?.reply.id === m.id ? {
                   onRegenerate: latest.user && (!extended || conversationIdRef.current) ? () => { void regenerate(); } : undefined,
