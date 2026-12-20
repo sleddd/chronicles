@@ -100,6 +100,15 @@ describe('Extended: which conversation', () => {
 });
 
 describe('Extended: memory notes', () => {
+  it('saves a memory when the note fixes the person\'s typos in "said"', async () => {
+    const test = scenario();
+    const note = memoryNote([{ op: 'add', kind: 'fact', subject: 'how to address them', text: 'Never call them friend.', said: "Don't call me friend" }]);
+    test.replies = [{ text: `Never again.\n\n${note}` }];
+    const turn = doneOf(await test.turn({ message: 'dont call me friedn ever again' }));
+    expect(turn.memoryChanges).toHaveLength(1);
+    expect(await currentMemories(test)).toEqual([expect.objectContaining({ text: 'Never call them friend.' })]);
+  });
+
   it('applies the note, keeps its source, and never shows it (even split across chunks)', async () => {
     const test = scenario();
     const note = memoryNote([{ op: 'add', kind: 'fact', subject: 'their garden', text: 'They grow tomatoes.', said: 'I grow tomatoes' }]);

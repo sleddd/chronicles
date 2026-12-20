@@ -3,6 +3,7 @@
  * never say that, ever). The prompt forbids them; this takes them out of the reply as it streams, so
  * they can't reach the screen, the voice or the stored conversation even when a model ignores the rule.
  */
+import { FriendAddressFilter, withoutFriendAddress } from '@chronicles/shared';
 import { capitalisedStart } from './text.js';
 
 /** The banned phrases, as they may be written: "Hey back", "Hey back, friend", with any punctuation after. */
@@ -11,7 +12,12 @@ const BANNED = /\bhey,?\s+back\b(?:[\s,]*(?:my\s+)?friend\b)?[\s,.!?—–-]*/gi
 const BANNED_FORMS = ['hey back, friend', 'hey back friend', 'hey, back, friend', 'hey back, my friend'];
 const LONGEST = Math.max(...BANNED_FORMS.map(form => form.length));
 
+/** The text without "Hey back" and without "friend" used to address anyone ("Hey friend!", "…, my friend."). */
 export function withoutBanned(text: string): string {
+  return withoutFriendAddress(text.replace(BANNED, ''));
+}
+
+function withoutHeyBack(text: string): string {
   return text.replace(BANNED, '');
 }
 
@@ -37,6 +43,8 @@ const BANNED_AT_START = new RegExp(`^\\s*${BANNED.source}`, 'i');
 export class NeverSayFilter {
   private held = '';
   private started = false;
+  /** "Friend" as an address, taken out last (the owner, 19 December 2026). */
+  private readonly friend = new FriendAddressFilter();
 
   constructor(private readonly atReplyStart = true) {}
 
@@ -51,18 +59,18 @@ export class NeverSayFilter {
     }
     const settled = growing >= 0 ? raw.slice(0, growing) : raw;
     const removedAtStart = BANNED_AT_START.test(settled);
-    const text = withoutBanned(settled);
+    const text = withoutHeyBack(settled);
     const hold = growing >= 0 ? 0 : partialLength(text);
     this.held = (growing >= 0 ? raw.slice(growing) : '') + text.slice(text.length - hold);
-    return this.lead(text.slice(0, text.length - hold), removedAtStart);
+    return this.friend.push(this.lead(text.slice(0, text.length - hold), removedAtStart));
   }
 
   /** The stream ended: what is left, with any banned phrase taken out. */
   finish(): string {
     const removedAtStart = BANNED_AT_START.test(this.held);
-    const text = withoutBanned(this.held);
+    const text = withoutHeyBack(this.held);
     this.held = '';
-    return this.lead(text, removedAtStart);
+    return this.friend.push(this.lead(text, removedAtStart)) + this.friend.finish();
   }
 
   /**

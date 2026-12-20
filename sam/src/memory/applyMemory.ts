@@ -25,7 +25,7 @@ const SAID_WORDS_FOUND = 0.8;
 const SAID_MIN_WORDS = 3;
 const SAID_MIN_CHARACTERS = 15;
 /** The loose match (most of the words, in any order) is only for a longer "said". */
-const SAID_MIN_WORDS_FOR_LOOSE_MATCH = 5;
+const SAID_MIN_WORDS_FOR_LOOSE_MATCH = 4;
 /** Two words count as the same when they share this long a start ("tomato", "tomatoes"). */
 const SHARED_STEM_LENGTH = 4;
 
@@ -41,15 +41,49 @@ const STOPWORDS = new Set([
   'same', 'other', 'each', 'every', 'both', 'few', 'get', 'got', 'gets', 'person', 'user', 'thing', 'things', 's', 't', 'm', 're', 've', 'll', 'd',
 ]);
 
-/** Lower case words (letters and digits), single letters included. */
+/** Lower case words (letters and digits), single letters included; apostrophes dropped, so "don't" and "dont" are one word. */
 function wordsIn(text: string): string[] {
-  return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').split(' ').filter(Boolean);
+  return text.toLowerCase().replace(/['’`]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').split(' ').filter(Boolean);
+}
+
+/**
+ * Edits between two words (insert, delete, change, or two letters swapped), stopping once past `limit`.
+ * Models fix the person's typos when they copy "said" ("friedn" → "friend"), so the person's words are
+ * matched with a slip or two allowed: one in a word of four letters or more, two from eight.
+ */
+function editsWithin(first: string, second: string, limit: number): boolean {
+  if (Math.abs(first.length - second.length) > limit) return false;
+  let before: number[] = [];
+  let previous = Array.from({ length: second.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= first.length; i++) {
+    const current = [i];
+    let best = i;
+    for (let j = 1; j <= second.length; j++) {
+      const cost = first[i - 1] === second[j - 1] ? 0 : 1;
+      let value = Math.min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost);
+      if (i > 1 && j > 1 && first[i - 1] === second[j - 2] && first[i - 2] === second[j - 1]) value = Math.min(value, before[j - 2] + 1);
+      current.push(value);
+      best = Math.min(best, value);
+    }
+    if (best > limit) return false;
+    before = previous;
+    previous = current;
+  }
+  return previous[second.length] <= limit;
+}
+
+/** The same word, allowing for a typo on either side. */
+function typedAlike(first: string, second: string): boolean {
+  if (first === second) return true;
+  const shorter = Math.min(first.length, second.length);
+  if (shorter < 4) return false;
+  return editsWithin(first, second, shorter >= 8 ? 2 : 1);
 }
 
 const contentWords = (text: string): string[] => wordsIn(text).filter(word => word.length >= 3 && !STOPWORDS.has(word));
 
 function sameWord(first: string, second: string): boolean {
-  if (first === second) return true;
+  if (typedAlike(first, second)) return true;
   if (first.length < SHARED_STEM_LENGTH || second.length < SHARED_STEM_LENGTH) return false;
   return first.startsWith(second) || second.startsWith(first) || first.slice(0, SHARED_STEM_LENGTH + 1) === second.slice(0, SHARED_STEM_LENGTH + 1);
 }
@@ -62,8 +96,8 @@ export function isSubstantialSaid(said: string): boolean {
 
 /**
  * Whether `said` is the person's own words: long enough to mean something, and found whole in one
- * of their messages (case, punctuation and spacing aside); or, for five words or more, nearly all
- * its words are in one message.
+ * of their messages (case, punctuation, apostrophes, spacing and a typo per word aside); or, for
+ * four words or more, nearly all its words are in one message.
  */
 export function isSaidByPerson(said: string, personMessages: string[]): boolean {
   if (!isSubstantialSaid(said)) return false;
@@ -72,9 +106,13 @@ export function isSaidByPerson(said: string, personMessages: string[]): boolean 
   for (const message of personMessages) {
     const messageWords = wordsIn(message);
     if (` ${messageWords.join(' ')} `.includes(` ${saidText} `)) return true;
+    // Found in order, typos allowed
+    for (let start = 0; start + saidWords.length <= messageWords.length; start++) {
+      if (saidWords.every((word, index) => typedAlike(word, messageWords[start + index]))) return true;
+    }
     if (saidWords.length >= SAID_MIN_WORDS_FOR_LOOSE_MATCH) {
-      const inMessage = new Set(messageWords);
-      if (saidWords.filter(word => inMessage.has(word)).length / saidWords.length >= SAID_WORDS_FOUND) return true;
+      const found = saidWords.filter(word => messageWords.some(messageWord => typedAlike(word, messageWord))).length;
+      if (found / saidWords.length >= SAID_WORDS_FOUND) return true;
     }
   }
   return false;

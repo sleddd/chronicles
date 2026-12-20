@@ -19,6 +19,11 @@ export const BANNED_PHRASES = [
 /** Most emojis allowed in one reply — the persona emotes in *asterisks* instead. */
 export const MAX_EMOJIS = 1;
 
+import { hasFriendAddress, withoutFriendAddress } from './friendAddress.js';
+
+/** Reported by findBanned when a reply calls someone "friend" (see friendAddress.ts). */
+const FRIEND = 'friend';
+
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Longest first so "I'm here for you" wins over "I'm here", "hahaha" over "ha". */
@@ -44,8 +49,9 @@ function proseOf(text: string): string {
 /** The banned phrases used in a reply (lower-cased, unique, in list order). */
 export function findBanned(text: string): string[] {
   const prose = proseOf(text);
-  return ORDERED.filter(p => phraseRe(p).test(prose)).map(p => p.toLowerCase())
+  const found = ORDERED.filter(p => phraseRe(p).test(prose)).map(p => p.toLowerCase())
     .filter((p, i, all) => all.indexOf(p) === i);
+  return hasFriendAddress(prose) ? [...found, FRIEND] : found;
 }
 
 /**
@@ -54,7 +60,7 @@ export function findBanned(text: string): string[] {
  */
 export function scrubBanned(text: string): string {
   return mapProse(text, prose => {
-    let s = prose.replace(ANY_BANNED, '');
+    let s = withoutFriendAddress(prose.replace(ANY_BANNED, ''));
     s = s
       .replace(/^[ \t]*[,;:—–-]+[ \t]*/gm, '')          // leftover punctuation at line start
       .replace(/([.!?])[ \t]*[,;:—–-]+[ \t]*/g, '$1 ')     // ... after a sentence end
@@ -79,6 +85,7 @@ export function limitEmojis(text: string, max = MAX_EMOJIS): string {
 export function rewriteInstruction(found: string[]): string {
   return [
     `Rewrite your last reply without these words or phrases: ${found.map(p => `"${p}"`).join(', ')}.`,
+    ...(found.includes(FRIEND) ? ['Never call the person or anyone else "friend", "my friend" or any form of it.'] : []),
     'Keep the meaning, warmth and any `/save …` suggestion exactly as they were.',
     'Reply with the rewritten message only — no preface, no mention of the rewrite.',
   ].join(' ');

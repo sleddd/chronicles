@@ -40,6 +40,14 @@ export const KEEP_GOING_LINE = 'For this reply: take the initiative. Answer, the
   + 'Never close it off or just answer and stop. Don\'t repeat or rephrase what {person} said back to them.';
 
 /** LinguisticPrompt.reminder, pointed at the owner's textual style: after the last word, the nearest reminder of how to say it. */
+/**
+ * Near the reply in every Extended turn: a prompt to consider the memory note, which models skipped when the
+ * only word on it was deep in the stable prompt (the owner, 19 December 2026: considered, written when it applies, never forced).
+ */
+export const MEMORY_NOTE_REMINDER = 'Before you finish, consider whether {person} just told you anything worth remembering, above all how they want you to be or not be '
+  + '(what to call them, what never to say, what they want more or less of). If so, add it in the memory note as <memory> describes, with "said" copied from their message. '
+  + 'If not, leave the note\'s operations empty: never make up a memory to fill it.';
+
 export const VOICE_REMINDER = 'Voice for this reply: stay in your textual style. Speak in warm, rhythmic, everyday conversational English—like a sharp, grounded friend talking out loud.';
 
 /** A message that gives little to go on: a few words, and not a question (Smith's ReplyGuidance.givesLittle). */

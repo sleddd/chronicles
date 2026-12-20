@@ -21,7 +21,7 @@ import {
   USER_SUMMARY_EMPTY, USER_SUMMARY_SECTION_TITLES, chatNotesBlock,
 } from './pipelineTexts.js';
 import { AGE_RULES, EATING_SAFE_RULES, MEDICAL_RULES, SAFE_CONVERSATION_RULES, saveCommandRules, type SaveTargets } from '@chronicles/shared';
-import { KEEP_GOING_LINE, LEAD_LINE, SPOKE_TODAY_LINE, TALKED_TODAY_LINE, TODAY_LINE, VOICE_REMINDER } from './respondTexts.js';
+import { KEEP_GOING_LINE, LEAD_LINE, MEMORY_NOTE_REMINDER, SPOKE_TODAY_LINE, TALKED_TODAY_LINE, TODAY_LINE, VOICE_REMINDER } from './respondTexts.js';
 import {
   CHARACTER_PROFILE, conversationRules, isRatherNot, savingSection, EXAMPLES, LOOKUP_WITH_CHRONICLES, LOOKUP_WITHOUT_CHRONICLES, memorySection, NEVER_SAY_RULE,
   safetyAndGuardrails, TEXTUAL_STYLE, VOICE_AND_AUDIO,
@@ -245,6 +245,7 @@ export function turnSystemPrompt(options: TurnPromptOptions): string {
   parts.push(`${fill(CONTEXT_HEADING)}\n\n${LOCAL_TIME_HEADING}\n${longDateTime(options.now)}`);
   // Last, nearest the reply: who leads this reply, then how to say it
   if (options.respond) {
+    parts.push(fill(MEMORY_NOTE_REMINDER));
     parts.push(fill(options.respond.lastWord === 'lead' ? LEAD_LINE : KEEP_GOING_LINE));
     const reminder = voiceReminder(options.voiceStyle);
     if (reminder) parts.push(reminder);

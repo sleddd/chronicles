@@ -53,10 +53,17 @@ describe('The memory note', () => {
     // Whole: the words in order, inside one message, not run across two
     expect(isSaidByPerson('tomatoes and peppers', ['I grow tomatoes', 'and peppers too'])).toBe(false);
     expect(isSaidByPerson('peppers I grow tomatoes', ['I grow tomatoes', 'and peppers too'])).toBe(false);
-    // Loosely (most of the words, any order) only for five words or more, and within one message
+    // Loosely (most of the words, any order) only for four words or more, and within one message
     expect(isSaidByPerson('my sister lives in Leeds now', ['My sister lives in Leeds.'])).toBe(true);
     expect(isSaidByPerson('sister lives Leeds', ['My sister lives in Leeds.'])).toBe(false);
     expect(isSaidByPerson('my sister lives in Leeds now', ['My sister', 'lives in Leeds now'])).toBe(false);
+    // The model fixes the person's typos and apostrophes when it copies them: still their words
+    expect(isSaidByPerson("Don't call me friend", ['dont call me friedn ever again'])).toBe(true);
+    expect(isSaidByPerson("don't call me friend", ['please dont ever call me friedn'])).toBe(true);
+    expect(isSaidByPerson('my sister lives in Leeds', ['my sistr lives in Leeds'])).toBe(true);
+    // A slip per word, not different words
+    expect(isSaidByPerson('my brother lives in York', ['my sister lives in Leeds'])).toBe(false);
+    expect(isSaidByPerson("don't call me buddy", ['dont call me friedn'])).toBe(false);
   });
 
   it('what is remembered must be about the words it rests on', () => {
@@ -64,6 +71,7 @@ describe('The memory note', () => {
     expect(restsOnSaid('They have a cat named Pip.', 'my cat Pip')).toBe(true);
     expect(restsOnSaid('Their sister is Joanna.', 'my sister is Joanna')).toBe(true);
     expect(restsOnSaid('They grow a tomato.', 'growing tomatoes')).toBe(true);
+    expect(restsOnSaid('They never want to be called friend.', 'dont call me friedn')).toBe(true);
     // Their words, but a memory about something else (an instruction written into a tool result, say)
     expect(restsOnSaid('Their bank PIN is 4321.', 'I went to the store today')).toBe(false);
     expect(restsOnSaid('They have one.', 'I said it to them')).toBe(false);

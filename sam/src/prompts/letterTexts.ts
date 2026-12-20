@@ -59,7 +59,7 @@ export const AS_AN_EQUAL: Record<LetterKind, string> = {
 
 export const SIGN_OFFS: Record<LetterKind, string> = {
   love: 'a loving sign-off line of your own, such as "All my love," or "With love,"',
-  friend: 'a friendly sign-off line of your own, such as "Talk soon," or "Your friend,"',
+  friend: 'a friendly sign-off line of your own, such as "Talk soon," or "Take care,"',
   mentor: 'one of these sign-off lines: "Warmly,", "Kind regards," or "Best,"',
 };
 
