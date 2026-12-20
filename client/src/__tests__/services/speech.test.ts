@@ -277,3 +277,32 @@ describe('ElevenLabs audio, played with Web Audio', () => {
     expect(speechState().tag).toBe('chat-2');
   });
 });
+
+describe('ElevenLabs audio inside Smith, played by Smith', () => {
+  it('goes to Smith as base64 with no Web Audio at all, and stop() stops Smith', async () => {
+    const { installFakeSmith } = await import('@/test/fakeSmith');
+    let finishPlaying: () => void = () => {};
+    const smith = installFakeSmith({
+      handlers: { 'audio.play': () => new Promise<void>(resolve => { finishPlaying = resolve; }) },
+    });
+    try {
+      // As on an iPad without Web Audio: no AudioContext exists
+      vi.stubGlobal('AudioContext', undefined);
+      vi.stubGlobal('webkitAudioContext', undefined);
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(new Uint8Array([1, 2, 3]), { status: 200 })));
+      setSpeechDriverForTests(null);
+      setSpeechSetting({ voiceOn: true, elevenLabsKey: 'secret', assistantVoiceId: 'voice1' });
+
+      speak('Hello there.', { voice: 'assistant', tag: 'chat-1' });
+      await vi.waitFor(() => expect(smith.calls('audio.play')).toHaveLength(1));
+      expect(smith.calls('audio.play')[0].params).toEqual({ data: btoa(String.fromCharCode(1, 2, 3)) });
+      expect(speechState().error ?? null).toBeNull();
+
+      stop();
+      await vi.waitFor(() => expect(smith.calls('audio.stop').length).toBeGreaterThan(0));
+      finishPlaying();
+    } finally {
+      smith.remove();
+    }
+  });
+});

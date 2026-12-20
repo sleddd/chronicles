@@ -24,6 +24,7 @@
  * The setting (sealed `aiVoice`, shared/src/ai/voice.ts) is handed in by hooks/useSpeech.ts and
  * dropped with the session (clearSpeech).
  */
+import { nativeAudioAvailable, playNativeAudio, stopNativeAudio } from './nativeFeatures.js';
 import type { VoiceSetting } from '@chronicles/shared';
 
 export type SpeechVoice = 'assistant' | 'letters';
@@ -270,6 +271,13 @@ function contextNow(): AudioContext | null {
 
 const browserDriver: SpeechDriver = {
   async playAudio(bytes, stillWanted) {
+    // Inside Smith, Smith plays it: the web view's own Web Audio isn't always there (none at all
+    // on an iPad in Lockdown Mode), and iOS keeps it silent until a touch
+    if (nativeAudioAvailable()) {
+      if (!stillWanted()) return;
+      await playNativeAudio(bytes);
+      return;
+    }
     const context = contextNow();
     if (!context) throw new ElevenLabsError('This browser can’t play the voice.');
     if (context.state === 'suspended') await context.resume().catch(() => undefined);
@@ -289,6 +297,7 @@ const browserDriver: SpeechDriver = {
     });
   },
   stopAudio() {
+    stopNativeAudio();
     stopCurrentSource();
   },
   speakBrowser(text, voiceName) {

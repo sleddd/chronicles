@@ -17,6 +17,7 @@ export const NATIVE_FEATURE = {
   haptics: 'haptics',
   share: 'share',
   tabs: 'tabs',
+  audio: 'audio',
 } as const;
 
 const notOffered = (feature: string) => Promise.reject(new NativeBridgeError(`Smith doesn't offer ${feature} here`));
@@ -107,6 +108,31 @@ export async function requestReminderPermission(): Promise<NotificationPermissio
   const permission = await callNative<NotificationPermission>('reminders.requestPermission');
   if (permission === 'granted' && typeof window !== 'undefined') window.dispatchEvent(new Event(REMINDER_PERMISSION_EVENT));
   return permission;
+}
+
+// ── Spoken replies, played by Smith ─────────────────────────────────────────
+
+export const nativeAudioAvailable = (): boolean => nativeHas(NATIVE_FEATURE.audio);
+
+/** Bytes as base64, in chunks (a spread of a whole clip would overflow the call stack). */
+function base64Of(bytes: Uint8Array): string {
+  let binary = '';
+  const CHUNK = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += CHUNK) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + CHUNK));
+  }
+  return btoa(binary);
+}
+
+/** Plays a clip (MP3) through Smith; resolves when it ends, or is stopped. */
+export function playNativeAudio(audio: ArrayBuffer): Promise<void> {
+  if (!nativeAudioAvailable()) return notOffered('audio playback');
+  return callNative('audio.play', { data: base64Of(new Uint8Array(audio)) }).then(() => undefined);
+}
+
+export function stopNativeAudio(): void {
+  if (!nativeAudioAvailable()) return;
+  void callNative('audio.stop').catch(() => { /* nothing was playing */ });
 }
 
 // ── Speech to text ───────────────────────────────────────────────────────────

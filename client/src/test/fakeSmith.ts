@@ -29,7 +29,7 @@ export interface FakeSmith {
   remove: () => void;
 }
 
-export const ALL_NATIVE_FEATURES = ['biometric', 'health', 'reminders', 'speech', 'haptics', 'share', 'tabs'];
+export const ALL_NATIVE_FEATURES = ['biometric', 'health', 'reminders', 'speech', 'haptics', 'share', 'tabs', 'audio'];
 
 export function installFakeSmith(options: { platform?: 'ios' | 'ipados' | 'macos'; features?: string[]; handlers?: Record<string, Handler> } = {}): FakeSmith {
   resetNativeBridgeForTests();
