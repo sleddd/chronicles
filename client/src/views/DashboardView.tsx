@@ -27,6 +27,7 @@ import { QuickEntry } from '../components/organisms/QuickEntry.js';
 import { VoiceCommand, useVoiceSession } from '../components/organisms/VoiceCommand.js';
 import { OnboardingTour } from '../components/organisms/OnboardingTour.js';
 import { passkeysAvailable } from '../services/passkeys.js';
+import { isNativeApp } from '../services/nativeBridge.js';
 import { GettingStarted } from '../components/organisms/GettingStarted.js';
 import { firstRun, gettingStarted, showChecklist, toggleTicked, type OnboardingState, type ChecklistKey } from '../utils/onboarding.js';
 import { usePrivateSettings, type PrivateSettingKey } from '../services/privateSettings.js';
@@ -2558,9 +2559,9 @@ export function DashboardView() {
   // Cards off until switched on (Focus sounds); the rest are on until hidden
   const shown = (k: SectionKey) => (OFF_BY_DEFAULT.includes(k) ? (config.turnedOn ?? []).includes(k) : !(config.hidden ?? []).includes(k));
   const onboardingState = onboarding ?? {};
-  // Opened from the Home Screen already: the Home Screen item isn't needed
-  const installed = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-    && (window.matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true);
+  // Opened from the Home Screen already, or in Smith (the native app): the Home Screen item isn't needed
+  const installed = isNativeApp() || (typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    && (window.matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true));
   const checklist = gettingStarted({ state: onboardingState, voiceSupported: voice.supported, passkeySupported, installed, mediaOff: ff.entertainmentEnabled === false });
   const entrySaved = !!entryGuide && quoteEntries.length > entryGuide.baseline;
   const toggleChecklist = (key: ChecklistKey) => markOnboarding({ ticked: toggleTicked(onboardingState, key) });

@@ -21,7 +21,8 @@ import { entryFields, entryCreatedDay, symptomNamesOf, inventoryFromEntries } fr
 import { toDateStr } from '../utils/dateUtils.js';
 import { addDays } from '../utils/healthReport.js';
 import { collectHealthChanges, medChangesOf } from '../utils/healthChanges.js';
-import { buildDoctorReport, drDay, plural, one, type DoctorReport, type DrSymptom, type DrMedication, type DrDose, type DrDay, type DoseCell } from '../utils/doctorReport.js';
+import { buildDoctorReport, drDay, plural, one, withAppleHealthDays, type DoctorReport, type DrSymptom, type DrMedication, type DrDose, type DrDay, type DoseCell } from '../utils/doctorReport.js';
+import { appleHealthDays } from '../utils/appleHealthDays.js';
 
 /* Health → Reports → Report for your doctor: a summary of the time since the
    last visit to show on screen or print — coverage, what was recorded, a
@@ -515,7 +516,7 @@ export function DoctorReportView() {
     const answeredDays = inventory.filter(d => d.score !== null).map(d => d.date);
     return buildDoctorReport({
       from: range.from, to: range.to, today, nowMinutes: clock.getHours() * 60 + clock.getMinutes(),
-      symptoms, medications, doses, days, changes, dosesLoaded: !dosesFailed, answeredDays,
+      symptoms, medications, doses, days: withAppleHealthDays(days, appleHealthDays(entries)), changes, dosesLoaded: !dosesFailed, answeredDays,
     });
   }, [doses, dosesFailed, entries, allTopics, range, today, clock]);
 

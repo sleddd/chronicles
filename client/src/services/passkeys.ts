@@ -1,4 +1,5 @@
 import { passkeyPrfInput } from '@shared/crypto/primitives.js';
+import { isNativeApp } from './nativeBridge.js';
 import { auth as authApi, type ConfirmAction, type PasskeyCreationOptions, type PasskeyRequestOptions, type PasskeyWrap } from './api.js';
 
 /*
@@ -121,6 +122,10 @@ export function keepOnlyPasskeys(credentialIds: string[]): void {
  */
 export async function passkeysAvailable(): Promise<boolean> {
   if (typeof window === 'undefined' || typeof PublicKeyCredential === 'undefined' || !navigator.credentials) return false;
+  // Not inside Smith, the native app: its page is on the app's own scheme
+  // (smith://app), which can't be a passkey's site. Face ID / Touch ID unlock
+  // takes their place there (services/deviceUnlock.ts)
+  if (isNativeApp()) return false;
   try {
     const caps = await (PublicKeyCredential as unknown as { getClientCapabilities?: () => Promise<Record<string, boolean>> }).getClientCapabilities?.();
     if (caps && caps['extension:prf'] === false) return false;

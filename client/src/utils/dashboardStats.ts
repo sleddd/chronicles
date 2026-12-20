@@ -58,6 +58,8 @@ export function dashboardStats(
   const s: DashboardStats = { entries: 0, journal: 0, meals: 0, doses: 0, exercise: 0, symptoms: 0, checkIns: 0 };
   for (const e of entries) {
     const meta = (e.metadata as Record<string, unknown> | undefined) ?? {};
+    // Apple Health's day records are synced, not written: not counted as entries
+    if (meta._widgetType === 'apple-health-day') continue;
     const tid = meta._taxonomyId as number | undefined;
     if (within(dayOf(e, meta))) {
       s.entries++;

@@ -42,10 +42,14 @@ export function useIdleSignOut(): { signOutAt: number | null; stay: () => void }
   const [signOutAt, setSignOutAt] = useState<number | null>(null);
   const stayRef = useRef<() => void>(() => {});
   const { isAuthenticated } = useAuth();
-  const { isUnlocked } = useEncryption();
+  const { isUnlocked, lockToDevice } = useEncryption();
   const endSession = useEndSession();
   const endRef = useRef(endSession);
   endRef.current = endSession;
+  // Inside Smith, with Face ID / Touch ID unlock on: the key is put away and the
+  // session kept, rather than ended (services/deviceUnlock.ts). Always false in a browser
+  const lockRef = useRef(lockToDevice);
+  lockRef.current = lockToDevice;
 
   useEffect(() => {
     if (!isAuthenticated || !isUnlocked) return;
@@ -62,7 +66,7 @@ export function useIdleSignOut(): { signOutAt: number | null; stay: () => void }
       if (ending) return;
       ending = true;
       // Anything still being typed is sealed first (it is also sealed as it's typed)
-      void flushDrafts().catch(() => {}).then(() => endRef.current());  // signed out quietly: no note on the sign-in page
+      void flushDrafts().catch(() => {}).then(() => { if (!lockRef.current?.()) void endRef.current(); });  // signed out quietly: no note on the sign-in page
     };
     let warnTimer: ReturnType<typeof setTimeout> | null = null;
     const clearWarning = () => {

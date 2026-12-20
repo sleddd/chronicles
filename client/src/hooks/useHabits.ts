@@ -7,6 +7,7 @@ import {
   countFrom, habitFrom, isHabitTopic, withCount, type CountOn, type Habit,
 } from '../utils/habits.js';
 import type { DecryptedPost } from '@shared/crypto/types';
+import { playHaptic } from '../services/nativeFeatures.js';
 
 const metaOf = (e: DecryptedPost) => (e.metadata as Record<string, unknown>) ?? {};
 
@@ -47,6 +48,8 @@ export function useHabits() {
 
   /** Set a habit's check-ins on a day */
   const setCount = useCallback((habit: Habit, day: string, n: number) => {
+    // A check-in added: inside Smith, the native app, a light tap (nothing in a browser)
+    if (n > countFrom(useHabitStore.getState().log)(habit, day)) playHaptic('light');
     useHabitStore.getState().apply(l => withCount(l, habit.id, day, n));
   }, []);
 

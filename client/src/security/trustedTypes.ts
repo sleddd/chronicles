@@ -34,7 +34,12 @@ export function trustedHTML(input: string): string {
 
 export function trustedScriptURL(input: string, base = window.location.href): string {
   const url = new URL(input, base);
-  if (url.origin !== new URL(base).origin) throw new TypeError(`Blocked a script from ${url.origin}`);
+  const page = new URL(base);
+  // Scheme and host, not `origin`: inside Smith the page is on the app's own
+  // scheme (smith://app), whose URLs all have the opaque origin "null" — as do
+  // data: and blob: URLs, which comparing origins would then let through. For
+  // http(s) pages the two checks are the same
+  if (url.protocol !== page.protocol || url.host !== page.host) throw new TypeError(`Blocked a script from ${url.protocol}//${url.host}`);
   return input;
 }
 

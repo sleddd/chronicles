@@ -3,7 +3,7 @@ import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useFreshSignIn } from '../hooks/useFreshSignIn.js';
 import styled, { css } from 'styled-components';
 import { useAuth } from '../contexts/AuthContext.js';
-import { useEncryption } from '../contexts/EncryptionContext.js';
+import { useEncryption, type KeySource } from '../contexts/EncryptionContext.js';
 import { AuthTemplate } from '../components/templates/AuthTemplate.js';
 import { useDarkAuthTheme } from '../hooks/useDarkAuthTheme.js';
 import { LoginForm } from '../components/organisms/LoginForm.js';
@@ -12,6 +12,9 @@ import { Spinner } from '../components/atoms/Spinner.js';
 import { TrustBrowser } from '../components/molecules/TrustBrowser.js';
 import { PasskeyCancelled, PasskeyCannotUnlock, knownPasskeys, passkeysAvailable } from '../services/passkeys.js';
 import { passkeySignInProblem } from '../utils/passkeyProblem.js';
+import { isNativeApp } from '../services/nativeBridge.js';
+import { deviceUnlockReadyFor, deviceUnlockSupported } from '../services/deviceUnlock.js';
+import { DeviceUnlockOffer } from '../components/organisms/DeviceUnlockOffer.js';
 
 const OtpWrap = styled.div`
   display: flex;
@@ -114,6 +117,26 @@ export function LoginView() {
     if (forgetTimerRef.current) { clearTimeout(forgetTimerRef.current); forgetTimerRef.current = null; }
   };
   useEffect(() => forgetPassword, []);
+
+  // Inside Smith, the native app: after a sign-in with the password, Face ID /
+  // Touch ID unlock is offered for next time (services/deviceUnlock.ts). The
+  // password waits in a ref for the answer, and is dropped with it
+  const signInEmailRef = useRef('');
+  const deviceOfferSourceRef = useRef<KeySource | null>(null);
+  const [offeringDeviceUnlock, setOfferingDeviceUnlock] = useState(false);
+  useEffect(() => () => { deviceOfferSourceRef.current = null; }, []);
+  /** True when the offer shows (the caller stops there); false to go straight on */
+  const offerDeviceUnlock = async (source: KeySource): Promise<boolean> => {
+    if (!(await deviceUnlockSupported()) || await deviceUnlockReadyFor(signInEmailRef.current)) return false;
+    deviceOfferSourceRef.current = source;
+    setOfferingDeviceUnlock(true);
+    return true;
+  };
+  const finishDeviceOffer = () => {
+    deviceOfferSourceRef.current = null;
+    setOfferingDeviceUnlock(false);
+    navigate('/dashboard');
+  };
   // "Don't ask for a code on this browser for 30 days" (the code screen)
   const [trustBrowser, setTrustBrowser] = useState(false);
 
@@ -154,6 +177,7 @@ export function LoginView() {
   const handleLogin = async (email: string, password: string) => {
     // Nothing of whoever used this tab last carries over into this sign-in
     await freshSignIn(email);
+    signInEmailRef.current = email;
     let encryptionData: Awaited<ReturnType<typeof login>>;
     try {
       encryptionData = await login(email, password);
@@ -181,6 +205,10 @@ export function LoginView() {
       throw new Error('Your journal couldn’t be opened. Try again.');
     }
 
+    if (isNativeApp() && await offerDeviceUnlock({
+      kind: 'password', password,
+      params: { kekSalt: encryptionData.kekSalt, encryptedMasterKey: encryptionData.encryptedMasterKey, kekWrapIv: encryptionData.kekWrapIv, kekIterations: encryptionData.kekIterations },
+    })) return;
     navigate('/dashboard');
   };
 
@@ -254,7 +282,12 @@ export function LoginView() {
         leave2FA('Your journal couldn’t be opened. Sign in again.');
         return;
       }
+      const passwordSource: KeySource = {
+        kind: 'password', password: savedPasswordRef.current,
+        params: { kekSalt: encryptionData.kekSalt, encryptedMasterKey: encryptionData.encryptedMasterKey, kekWrapIv: encryptionData.kekWrapIv, kekIterations: encryptionData.kekIterations },
+      };
       forgetPassword();
+      if (isNativeApp() && await offerDeviceUnlock(passwordSource)) return;
       navigate('/dashboard');
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Invalid code';
@@ -266,6 +299,14 @@ export function LoginView() {
       setOtpLoading(false);
     }
   };
+
+  if (offeringDeviceUnlock) {
+    return (
+      <AuthTemplate title="Chronicles" brand srTitle="Unlock with Face ID or Touch ID">
+        <DeviceUnlockOffer source={() => deviceOfferSourceRef.current} onDone={finishDeviceOffer} />
+      </AuthTemplate>
+    );
+  }
 
   if (pending2FA) {
     return (

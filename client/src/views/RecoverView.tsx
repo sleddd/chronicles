@@ -1,9 +1,13 @@
 import { useAuth } from '../contexts/AuthContext.js';
 import { Checkbox } from '../components/atoms/Checkbox.js';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useFreshSignIn } from '../hooks/useFreshSignIn.js';
 import { useNavigate, Link } from 'react-router-dom';
-import { useEncryption } from '../contexts/EncryptionContext.js';
+import { useEncryption, type KeySource } from '../contexts/EncryptionContext.js';
+import { PBKDF2_ITERATIONS } from '@shared/crypto/constants.js';
+import { isNativeApp } from '../services/nativeBridge.js';
+import { deviceUnlockReadyFor, deviceUnlockSupported } from '../services/deviceUnlock.js';
+import { DeviceUnlockOffer } from '../components/organisms/DeviceUnlockOffer.js';
 import { auth as authApi, ApiError } from '../services/api.js';
 import { AuthTemplate } from '../components/templates/AuthTemplate.js';
 import { useDarkAuthTheme } from '../hooks/useDarkAuthTheme.js';
@@ -44,6 +48,21 @@ export function RecoverView() {
   // asks for it only once the recovery key checks out
   const [needs2FA, setNeeds2FA] = useState(false);
   const [twoFACode, setTwoFACode] = useState('');
+  // Inside Smith, the native app: once the new recovery key is saved, Face ID /
+  // Touch ID unlock is offered (services/deviceUnlock.ts), with the new password
+  // and its wrap as the key source, held in a ref until it is answered
+  const deviceOfferSourceRef = useRef<KeySource | null>(null);
+  const [offeringDeviceUnlock, setOfferingDeviceUnlock] = useState(false);
+  useEffect(() => () => { deviceOfferSourceRef.current = null; }, []);
+  const afterNewKey = async () => {
+    const source = deviceOfferSourceRef.current;
+    if (isNativeApp() && source && await deviceUnlockSupported() && !(await deviceUnlockReadyFor(email))) {
+      setOfferingDeviceUnlock(true);
+      return;
+    }
+    deviceOfferSourceRef.current = null;
+    navigate('/dashboard');
+  };
 
   const handleEmailStep = async (e: FormEvent) => {
     e.preventDefault();
@@ -152,6 +171,12 @@ export function RecoverView() {
       });
       // The server signed this browser in, and the key is open here: carry on signed in
       adoptSession({ ...user, totpEnabled: has2FA });
+      if (isNativeApp()) {
+        deviceOfferSourceRef.current = {
+          kind: 'password', password: newPassword,
+          params: { kekSalt: salt, encryptedMasterKey: wrappedMK, kekWrapIv: wrapIv, kekIterations: PBKDF2_ITERATIONS },
+        };
+      }
 
       // Show the new recovery key before navigating away
       setNewRecoveryKey(freshRecoveryKey);
@@ -267,10 +292,16 @@ export function RecoverView() {
         </AuthForm>
       )}
 
-      {step === 'newKey' && newRecoveryKey && (
+      {step === 'newKey' && newRecoveryKey && !offeringDeviceUnlock && (
         <RecoveryKeyDisplay
           recoveryKey={newRecoveryKey}
-          onConfirm={() => navigate('/dashboard')}
+          onConfirm={() => { if (isNativeApp()) void afterNewKey(); else navigate('/dashboard'); }}
+        />
+      )}
+      {offeringDeviceUnlock && (
+        <DeviceUnlockOffer
+          source={() => deviceOfferSourceRef.current}
+          onDone={() => { deviceOfferSourceRef.current = null; navigate('/dashboard'); }}
         />
       )}
     </AuthTemplate>

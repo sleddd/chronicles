@@ -6,6 +6,7 @@ import { MaterialIcon } from '../atoms/MaterialIcon.js';
 import { PillButton } from '../atoms/PillButton.js';
 import { Toggle } from '../atoms/Toggle.js';
 import type { ThemePreference } from '../../utils/autoTheme.js';
+import { isNativeApp } from '../../services/nativeBridge.js';
 
 /* The welcome tour: six centred cards on a dimmed page — what Chronicles is
    (and that only you can read it), the dashboard, health (wellness cards, meal
@@ -214,7 +215,7 @@ export function OnboardingTour({ onClose, themePreference, onTheme, isOn, onFeat
           <li>Tap Voice and say “Add task call the dentist due Friday” or “Mark vitamin D taken”.</li>
           <li>The bell shows what’s due today, and you can tick things off right there.</li>
           <li>Ctrl or ⌘ + S saves the entry you’re writing.</li>
-          <li>Add Chronicles to your iPhone or iPad Home Screen to use like an app. In Safari or Chrome, tap Share, then Add to Home Screen.</li>
+          {!isNativeApp() && <li>Add Chronicles to your iPhone or iPad Home Screen to use like an app. In Safari or Chrome, tap Share, then Add to Home Screen.</li>}
         </ul>
       ),
     },

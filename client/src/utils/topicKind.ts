@@ -20,6 +20,8 @@ const TOPIC_TO_TYPE: Record<string, string> = {
   'time tracking': 'time_tracking',
   media: 'media', 'media journal': 'media', 'media library': 'media',
   habit: 'habit', habits: 'habit',
+  // Apple Health's day records: a read-only card of figures (components/organisms/AppleHealthCard)
+  'apple health': 'apple_health',
 };
 
 export function topicKind(topicName: string | undefined): string | null {

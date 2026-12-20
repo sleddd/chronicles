@@ -358,11 +358,16 @@ function browserShield(): PrivacyShield {
  * session cookie and the CSRF header as services/api.ts sends them. Any other path is refused.
  */
 export function chroniclesRequester(send: typeof fetch, origin: string): (request: HostRequest) => Promise<HostResponse> {
+  // The path is checked as a URL on the page's origin. Inside Smith the page is
+  // on the app's own scheme (smith://app), whose URLs have no origin to compare
+  // ("null"), so the check runs on a stand-in http origin there. Only the path
+  // is ever sent, relative to the page, either way
+  const parseBase = /^https?:\/\/[^/]+$/.test(origin) ? origin : 'https://chronicles.invalid';
   return async (request: HostRequest): Promise<HostResponse> => {
     let url: URL;
-    try { url = new URL(request.path, origin); } catch { throw new HostRefusal('Sam asked for a Chronicles address that isn’t one.'); }
+    try { url = new URL(request.path, parseBase); } catch { throw new HostRefusal('Sam asked for a Chronicles address that isn’t one.'); }
     // Parsed first: "..", encoded dots and a second "//" are resolved before the check
-    if (url.origin !== origin || !url.pathname.startsWith(CHRONICLES_PREFIX) || !request.path.startsWith(CHRONICLES_PREFIX)) {
+    if (url.origin !== parseBase || !url.pathname.startsWith(CHRONICLES_PREFIX) || !request.path.startsWith(CHRONICLES_PREFIX)) {
       throw new HostRefusal('Sam may only use the AI store’s routes in Chronicles.');
     }
     const headers: Record<string, string> = { 'X-Requested-With': 'XMLHttpRequest' };

@@ -1,5 +1,6 @@
 import { noteActivity } from '../services/activity.js';
 import { useState, useRef, useCallback, useEffect } from 'react';
+import { nativeSpeechAvailable, onNativeSpeech, startNativeSpeech, stopNativeSpeech } from '../services/nativeFeatures.js';
 
 interface SpeechRecognitionAlternative { transcript: string; confidence: number; }
 interface SpeechRecognitionResult { isFinal: boolean; length: number; [i: number]: SpeechRecognitionAlternative; }
@@ -40,7 +41,78 @@ interface UseDictationReturn {
   stopListening: () => void;
 }
 
-export function useDictation({ onFinalResult, lang = 'en-US' }: UseDictationOptions): UseDictationReturn {
+export function useDictation(options: UseDictationOptions): UseDictationReturn {
+  // Inside Smith, the native app, its on-device speech recognition (a WKWebView has
+  // no Web Speech API); everywhere else the browser's. Decided once: it never
+  // changes while the page is open, so the same hook runs on every render
+  const [useNative] = useState(nativeSpeechAvailable);
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  return useNative ? useNativeDictation(options) : useWebDictation(options);
+}
+
+/**
+ * Dictation through Smith (`speech.start` / `speech.stop`, with the `speech.partial`,
+ * `speech.final` and `speech.error` events). Smith keeps listening until it is
+ * stopped, so nothing restarts here.
+ */
+function useNativeDictation({ onFinalResult }: UseDictationOptions): UseDictationReturn {
+  const [isListening, setIsListening] = useState(false);
+  const [interimText, setInterimText] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const isListeningRef = useRef(false);
+  const onFinalResultRef = useRef(onFinalResult);
+  onFinalResultRef.current = onFinalResult;
+
+  useEffect(() => {
+    const stopListeningForEvents = onNativeSpeech({
+      partial: text => {
+        if (!isListeningRef.current) return;
+        noteActivity();
+        setInterimText(text);
+      },
+      final: text => {
+        if (!isListeningRef.current) return;
+        noteActivity();
+        setInterimText('');
+        const trimmed = text.trim();
+        if (trimmed) onFinalResultRef.current(trimmed);
+      },
+      error: speechError => {
+        isListeningRef.current = false;
+        setIsListening(false);
+        setInterimText('');
+        setError(speechError.message || 'Dictation stopped. Check that Chronicles may use the microphone and speech recognition in Settings.');
+      },
+    });
+    return () => {
+      stopListeningForEvents();
+      if (isListeningRef.current) void stopNativeSpeech().catch(() => {});
+      isListeningRef.current = false;
+    };
+  }, []);
+
+  const startListening = useCallback(() => {
+    setError(null);
+    isListeningRef.current = true;
+    setIsListening(true);
+    startNativeSpeech().catch((startError: unknown) => {
+      isListeningRef.current = false;
+      setIsListening(false);
+      setError(startError instanceof Error && startError.message ? startError.message : 'Dictation couldn’t start.');
+    });
+  }, []);
+
+  const stopListening = useCallback(() => {
+    isListeningRef.current = false;
+    setIsListening(false);
+    setInterimText('');
+    void stopNativeSpeech().catch(() => {});
+  }, []);
+
+  return { isSupported: true, isListening, interimText, error, startListening, stopListening };
+}
+
+function useWebDictation({ onFinalResult, lang = 'en-US' }: UseDictationOptions): UseDictationReturn {
   const Ctor = getSpeechRecognitionCtor();
   const isSupported = Ctor !== null;
 

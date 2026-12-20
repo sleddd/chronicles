@@ -23,6 +23,7 @@ import { toDateStr } from '../utils/dateUtils.js';
 import { DEFAULT_NUTRIENT_GOALS, type NutrientGoals } from '../types/nutrition.js';
 import { useEntriesStore } from '../stores/entriesStore.js';
 import { useInitializeData } from '../hooks/useInitializeData.js';
+import { AppleHealthToday, useLatestAppleHealthDay } from '../components/organisms/AppleHealthCard.js';
 
 /* ── Layout (mirrors HealthView) ── */
 
@@ -131,7 +132,7 @@ const collisions: CollisionDetection = args => {
 
 const NAMES: Record<HealthWidget, string> = {
   wellness: 'Wellness check-in', quickLog: 'Quick log', symptom: 'Log a symptom', meds: 'Medications',
-  habits: 'Habits', change: 'Log a change', exercise: 'Exercise schedule',
+  habits: 'Habits', change: 'Log a change', exercise: 'Exercise schedule', appleHealth: 'Apple Health',
 };
 
 function WidgetSlot({ id, children }: { id: HealthWidget; children: ReactNode }) {
@@ -237,6 +238,8 @@ export function HealthDashboardView() {
   const hasRoutines = useHasRoutines();
   const medsOn = ff.medicationEnabled !== false;
   const doses = useTodayDoses(isReady && medsOn);
+  // The latest day Smith synced from Apple Health (none: the panel doesn't show)
+  const appleDay = useLatestAppleHealthDay();
   // The widgets' arrangement, saved encrypted like the home dashboard's
   const [savedLayout, saveLayout, layoutLoaded] = useEncryptedSetting<{ rows?: string[][] }>('healthLayout', {});
   const [dragging, setDragging] = useState(false);
@@ -269,9 +272,10 @@ export function HealthDashboardView() {
     habits: <HabitsToday variant="panel" />,
     change: <QuickChange />,
     exercise: <ExerciseToday panel />,
+    appleHealth: appleDay ? <AppleHealthToday day={appleDay} /> : null,
   };
   const shown = (Object.keys(widgets) as HealthWidget[]).filter(k =>
-    k === 'meds' ? medsOn && hasMeds : k === 'exercise' ? routines : true);
+    k === 'meds' ? medsOn && hasMeds : k === 'exercise' ? routines : k === 'appleHealth' ? !!appleDay : true);
   const rows = normalizeLayout(savedLayout.rows, shown);
   const save = (next: HealthWidget[][]) => {
     if (!layoutLoaded) return;

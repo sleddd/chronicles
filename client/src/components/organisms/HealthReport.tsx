@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import styled from 'styled-components';
 import { SquareRow, Square, SquareLegend, SquareSwatch } from '../molecules/DaySquares.js';
 import { TrendChart, ChartLegend, type TrendSeries } from '../molecules/charts/TrendChart.js';
@@ -645,6 +645,8 @@ interface HealthReportProps {
   onDoctorReport?: () => void;
   /** Opens the journal on a day (the days behind a finding); omitted = the days are just listed */
   onOpenDay?: (day: string) => void;
+  /** Steps and activity from Apple Health (AppleHealthReportPanel), under the chart; shown even when nothing else was logged */
+  appleHealth?: ReactNode;
 }
 
 /* ── Component ── */
@@ -655,7 +657,7 @@ const NO_OUTCOMES: DelayOutcome[] = [];
 
 export function HealthReport({
   scope, rangeLabel, events, sessions, habits = NO_HABITS, triggerReviews, onReviewTrigger,
-  delayFactors = NO_FACTORS, delayOutcomes = NO_OUTCOMES, weather, onDoctorReport, onOpenDay,
+  delayFactors = NO_FACTORS, delayOutcomes = NO_OUTCOMES, weather, onDoctorReport, onOpenDay, appleHealth,
 }: HealthReportProps) {
   // Opens comparing with mood, so "You feel better on days…" shows straight away (× Clear hides it)
   const [target, setTarget] = useState<CompareTarget | null>({ kind: 'mood' });
@@ -748,7 +750,7 @@ export function HealthReport({
   }, [scope, shownKey, days, symptomTarget, target, tiles]);
 
   if (!hasAnything) {
-    return <Report><Quiet style={{ marginTop: 40 }}>Nothing logged in this period yet. Wellness check-ins, symptoms, meals and exercise show up here as you log them.</Quiet></Report>;
+    return <Report><Quiet style={{ marginTop: 40 }}>Nothing logged in this period yet. Wellness check-ins, symptoms, meals and exercise show up here as you log them.</Quiet>{appleHealth}</Report>;
   }
 
   const top3 = ranked.slice(0, 3);
@@ -840,6 +842,8 @@ export function HealthReport({
         <TrendChart labels={chart.labels} series={chart.series} yMax={chart.yMax} yTicks={chart.yTicks}
           formatTick={chart.formatTick} ariaLabel={chart.title} solid />
       </Panel>
+
+      {appleHealth}
 
       {rows.length > 0 && (
         <Panel aria-label="Daily Questions">

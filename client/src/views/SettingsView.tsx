@@ -28,8 +28,12 @@ import { DailyLogImport } from '../components/organisms/DailyLogImport.js';
 import { TrainingImport } from '../components/organisms/TrainingImport.js';
 import { MediaMigration } from '../components/organisms/MediaMigration.js';
 import { PublicShelfSettingsRow } from '../components/organisms/PublicShelfSettingsRow.js';
+import { AppleHealthSettingsRow } from '../components/organisms/AppleHealthSettingsRow.js';
 import { CollapsibleCard } from '../components/organisms/CollapsibleCard.js';
 import { PasskeySettings } from '../components/organisms/PasskeySettings.js';
+import { DeviceUnlockSettings } from '../components/organisms/DeviceUnlockSettings.js';
+import { isNativeApp } from '../services/nativeBridge.js';
+import { biometricAvailable } from '../services/nativeFeatures.js';
 import { TrustedBrowsersSettings } from '../components/organisms/TrustedBrowsersSettings.js';
 import { ConfirmIdentity, ACCOUNT_PASSWORD_LABEL } from '../components/molecules/ConfirmIdentity.js';
 import { signInMethodLabel } from '../components/molecules/SessionRow.js';
@@ -1201,8 +1205,10 @@ export function SettingsView() {
 
       <Section id="security" title="Security" subtitle="How you sign in and get back in.">
         <SettingsGroup>
-          {/* ── Passkeys ── */}
-          <PasskeySettings email={user?.email ?? ''} totpEnabled={totpEnabled} onUsable={setCanPasskey} />
+          {/* ── Passkeys; inside Smith, the native app, Face ID / Touch ID unlock in their place ── */}
+          {isNativeApp()
+            ? (biometricAvailable() && <DeviceUnlockSettings />)
+            : <PasskeySettings email={user?.email ?? ''} totpEnabled={totpEnabled} onUsable={setCanPasskey} />}
 
           {/* ── 2FA ── */}
           <SettingsActionRow
@@ -1552,6 +1558,8 @@ export function SettingsView() {
                 }
               />
             )}
+            {/* Inside Smith on iPhone and iPad only (shows nothing elsewhere) */}
+            {group.id === 'health' && <AppleHealthSettingsRow />}
           </Fragment>
         ))}
       </SettingsCard>

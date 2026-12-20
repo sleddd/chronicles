@@ -25,6 +25,8 @@ import { firstLoggedDay } from '../utils/habits.js';
 import { entryFields, entryCreatedDay, symptomNamesOf, inventoryFromEntries } from '../utils/healthEntries.js';
 import { stripHtml } from '../utils/stripHtml.js';
 import type { DecryptedFood, DecryptedMedicationLog, DecryptedExercise } from '../utils/correlationAnalysis.js';
+import { appleHealthDays, summarizeAppleHealth, withAppleWorkouts } from '../utils/appleHealthDays.js';
+import { AppleHealthReportPanel } from '../components/organisms/AppleHealthCard.js';
 
 /* ── Period filter ── */
 
@@ -236,12 +238,25 @@ export function HealthReportingView() {
     }];
   }), [entries, inTopic, inData]);
 
+  // Apple Health's day records (Smith on iPhone and iPad syncs them; read here like any entry)
+  const apple = useMemo(() => appleHealthDays(entries), [entries]);
+
+  // Exercise sessions: the person's own, and Apple's workouts on days they logged none
+  const sessions = useMemo(() => withAppleWorkouts(
+    exercises.map(x => ({ day: x.performedAt.slice(0, 10), minutes: x.duration, type: x.exerciseType })),
+    new Map([...apple].filter(([day]) => inData(day))),
+    (day, w) => ({ day, minutes: w.minutes, type: w.kind }),
+  ), [exercises, apple, inData]);
+
   /* What the delayed-effects check looks after: exercise, hard workouts and busy
      days (events and meetings, hours of tasks planned), and pressure drops once
      weather is on. Short nights and stress come from the inventory */
   const delayFactors: DelayFactor[] = useMemo(() => {
-    const exercised = new Set(exercises.map(x => x.performedAt.slice(0, 10)));
-    const hard = new Set(exercises.filter(x => x.intensity === 'high' || x.duration >= 45).map(x => x.performedAt.slice(0, 10)));
+    const exercised = new Set(sessions.map(x => x.day));
+    const hard = new Set([
+      ...exercises.filter(x => x.intensity === 'high' || x.duration >= 45).map(x => x.performedAt.slice(0, 10)),
+      ...sessions.filter(x => x.fromAppleHealth && x.minutes >= 45).map(x => x.day),
+    ]);
     const events = new Map<string, number>();
     for (const o of eventOccurrences(entries, allTopics, data.from, data.to)) {
       if (o.start !== undefined) events.set(o.day, (events.get(o.day) ?? 0) + 1);
@@ -267,7 +282,7 @@ export function HealthReportingView() {
     ];
     if (weatherOn && pressureDrops) out.push({ key: 'pressure', name: 'a drop in air pressure', days: pressureDrops });
     return out;
-  }, [exercises, entries, allTopics, data, topicIdMap, inData, weatherOn, pressureDrops]);
+  }, [exercises, sessions, entries, allTopics, data, topicIdMap, inData, weatherOn, pressureDrops]);
 
   // Flares (the symptom form's Flare switch) as something that can follow
   const delayOutcomes: DelayOutcome[] = useMemo(() => {
@@ -318,7 +333,8 @@ export function HealthReportingView() {
   })), [activeHabits, pausedHabits, habitCount, habitLog]);
 
   const events = useMemo(() => triggerEvents(foods, medLogs, exercises), [foods, medLogs, exercises]);
-  const sessions = useMemo(() => exercises.map(x => ({ day: x.performedAt.slice(0, 10), minutes: x.duration, type: x.exerciseType })), [exercises]);
+  // Steps and activity from Apple Health for the range (nothing shows without them)
+  const appleSummary = useMemo(() => summarizeAppleHealth(apple, range, today), [apple, range, today]);
 
   const rangeLabel = period === 'today' ? 'Today' : period === 'week' ? 'This week' : period === 'year' ? 'Last 12 months'
     : period === 'custom' && customFrom && customTo ? `${shortDay(range.from)} – ${shortDay(range.to)}`
@@ -396,6 +412,7 @@ export function HealthReportingView() {
             weather={weather}
             onDoctorReport={() => navigate('/health/doctor-report')}
             onOpenDay={day => navigate('/journal', { state: { newEntryDate: day, from: '/health/reporting' } })}
+            appleHealth={<AppleHealthReportPanel summary={appleSummary} />}
           />
         </Inner>
       </Page>

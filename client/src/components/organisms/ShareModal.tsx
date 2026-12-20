@@ -6,9 +6,11 @@ import { Icon } from '../atoms/core/Icon.jsx';
 import { Modal } from '../atoms/Modal.js';
 import { shares as sharesApi, type ShareRecord } from '../../services/api.js';
 import { stripMediaForShare } from '../../utils/shareContent.js';
+import { publicWebOrigin } from '../../services/publicOrigin.js';
+import { nativeShareAvailable, openShareSheet } from '../../services/nativeFeatures.js';
 
 function buildShareUrl(token: string): string {
-  return `${window.location.origin}/share/${token}`;
+  return `${publicWebOrigin()}/share/${token}`;
 }
 
 // =============================================================================
@@ -215,6 +217,12 @@ export function ShareModal({ entryId, entryContent, onClose }: ShareModalProps) 
             <Icon name={copied ? 'check' : 'repeat'} size={14} strokeWidth={2} />
             {copied ? 'Copied!' : 'Copy'}
           </CopyBtn>
+          {/* Inside Smith: the system share sheet (Messages, Mail, AirDrop…) */}
+          {nativeShareAvailable() && (
+            <CopyBtn type="button" onClick={() => { void openShareSheet({ url: shareUrl }).catch(() => setError('Couldn’t open the share sheet. Copy the link instead.')); }} aria-label="Share link">
+              Share
+            </CopyBtn>
+          )}
         </UrlRow>
       ) : (
         <CreateBtn onClick={handleCreate} disabled={isCreating}>

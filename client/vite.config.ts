@@ -32,11 +32,45 @@ const retireStaleServiceWorker = () => ({
   },
 });
 
-export default defineConfig({
+/*
+ * The app build for Smith, the native app (npm run build:app → client/dist-app/).
+ *
+ * `vite build --mode app` builds the same client for Smith's WKWebView, which
+ * serves it from the app bundle at its own scheme (smith://app/) — see
+ * docs/SMITH_REBUILD_PLAN.md. The differences from the web build:
+ * - no service worker and no PWA manifest: the code is signed into the app
+ *   bundle and is never cached or updated by a worker. `virtual:pwa-register`
+ *   becomes a no-op module, and main.tsx skips registering (so the "new version"
+ *   bar never shows);
+ * - `import.meta.env.VITE_TARGET` is 'app' (the web build leaves it undefined),
+ *   for the few places that differ at build time;
+ * - output in dist-app/, beside the web build's dist/.
+ * Asset paths stay absolute (/assets/…): Smith's scheme handler serves the
+ * bundle's root at /, answers every path without a file with index.html (the
+ * client's routes), and proxies /api/… to the Chronicles server, so API calls
+ * stay relative and same-origin. Everything else that differs inside Smith is
+ * decided at run time by the bridge (services/nativeBridge.ts), never by this flag.
+ */
+const NO_SERVICE_WORKER_MODULE = '\0no-service-worker';
+const noServiceWorkerInApp = () => ({
+  name: 'no-service-worker-in-app',
+  resolveId(id: string) { return id === 'virtual:pwa-register' ? NO_SERVICE_WORKER_MODULE : null; },
+  load(id: string) {
+    return id === NO_SERVICE_WORKER_MODULE ? 'export function registerSW() { return async () => {}; }' : null;
+  },
+});
+
+export default defineConfig(({ mode }) => {
+  const appBuild = mode === 'app';
+  return {
+  ...(appBuild ? {
+    build: { outDir: 'dist-app', emptyOutDir: true },
+    define: { 'import.meta.env.VITE_TARGET': JSON.stringify('app') },
+  } : {}),
   plugins: [
     react(),
     retireStaleServiceWorker(),
-    VitePWA({
+    appBuild ? noServiceWorkerInApp() : VitePWA({
       registerType: 'prompt',
       includeAssets: ['favicon.ico', 'icons/*.png'],
       manifest: {
@@ -104,4 +138,5 @@ export default defineConfig({
     port: 4173,
     strictPort: true,
   },
+  };
 });

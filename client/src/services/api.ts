@@ -747,6 +747,23 @@ function isOutdatedTopicAnswer(err: ApiError): boolean {
   return /update chronicles/i.test(err.message);
 }
 
+/**
+ * A few of the account's sealed topics, as the server holds them, for checking
+ * that a key opens this journal before it is installed (Face ID unlock inside
+ * Smith: a wrap kept on the device may hold a key the journal has since left).
+ * Nothing is decrypted here.
+ */
+export async function sealedTopicSamples(limit = 3): Promise<{ id: number; payload: string; iv: string }[]> {
+  const rows = await request<TopicWire[]>('/topics');
+  return (Array.isArray(rows) ? rows : [])
+    .filter(w => w && Number.isSafeInteger(w.id) && w.id > 0 && typeof w.payload === 'string' && typeof w.iv === 'string')
+    .slice(0, limit)
+    .map(w => ({ id: w.id, payload: w.payload as string, iv: w.iv as string }));
+}
+
+/** The AAD id topics were sealed under before the id binding (openTopic tries it second) */
+export const OLDER_TOPIC_AAD_ID = TOPIC_OLDER_AAD_ID;
+
 export const topics = {
   getAll: () => loadTopics(true),
 

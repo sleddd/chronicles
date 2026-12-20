@@ -5,6 +5,8 @@ import { withAuthSecret } from '../utils/passwordForms.js';
 import { announceLocalReset, announceSigningIn, onRemoteReset } from '../services/signOutBroadcast.js';
 import { setEgressAccount } from '../services/deviceConsent.js';
 import { wipeBrowserData } from '../services/browserData.js';
+import { isNativeApp } from '../services/nativeBridge.js';
+import { forgetThisDeviceInApp } from '../services/nativeSignOut.js';
 import { signInWithPasskey, type PasskeySignIn, type PasskeyPending2FA } from '../services/passkeys.js';
 import type { PasskeyWrap } from '../services/api.js';
 
@@ -242,6 +244,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     // End the session on the server; if that can't be reached, remember to end it on the next load
     const ended = await tryServerLogout(true);
+    // Inside Smith, the native app: Face ID unlock and the scheduled reminders go with the person
+    if (isNativeApp()) await forgetThisDeviceInApp();
     await resetLocal();
     if (!ended) { try { localStorage.setItem(PENDING_SIGN_OUT, '1'); } catch { /* storage blocked */ } }
   }, [resetLocal]);

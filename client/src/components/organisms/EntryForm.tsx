@@ -66,6 +66,7 @@ import { RecipeFields, type RecipeFieldValues } from '../molecules/fields/Recipe
 import { PrioritiesFields, type PrioritiesFieldValues } from '../molecules/fields/PrioritiesFields.js';
 import { WinsFields, type WinsFieldValues } from '../molecules/fields/WinsFields.js';
 import { WellnessFields, type WellnessFieldValues } from '../molecules/fields/WellnessFields.js';
+import { AppleHealthEntryCard } from './AppleHealthCard.js';
 import { UserFieldsForm, titleFieldOf } from '../molecules/fields/UserFieldsForm.js';
 import { useUIStore } from '../../stores/uiStore.js';
 import { EntryHeroBanner, EntryPhotos, EntryLightbox, focusPosition } from './EntryImageGallery.js';
@@ -1705,7 +1706,7 @@ export function EntryForm({
   // Wellness is fields only: its auto-save writes a summary ("3/8 glasses · …")
   // as the text, which must not bring the text area back
   const editorCollapsed = !notesExpanded && (
-    customType === 'wellness' || titleOnlyTopic ||
+    customType === 'wellness' || customType === 'apple_health' || titleOnlyTopic ||
     (!hasTextContent && !isJournalTopic && !nameKey
       && (customType !== null || fieldLedTopic))
   );
@@ -2028,6 +2029,7 @@ export function EntryForm({
               {customType === 'recipe' && <RecipeFields values={{ servings: '', prepTime: '', cookTime: '', cuisine: '', ingredients: [], instructions: '', linkedShoppingListIds: [], ...(customFields as Partial<RecipeFieldValues>) } as RecipeFieldValues} onChange={v => onCustomFieldsChange(v as unknown as Record<string, unknown>)} shoppingListOptions={shoppingListOptions} />}
               {customType === 'wins' && <WinsFields values={{ wins: [], ...(customFields as Partial<WinsFieldValues>) } as WinsFieldValues} onChange={v => onCustomFieldsChange(v as unknown as Record<string, unknown>)} />}
               {customType === 'priorities' && <PrioritiesFields values={{ priorities: [], ...(customFields as Partial<PrioritiesFieldValues>) } as PrioritiesFieldValues} onChange={v => onCustomFieldsChange(v as unknown as Record<string, unknown>)} />}
+              {customType === 'apple_health' && <AppleHealthEntryCard fields={customFields} entryId={entryId} />}
               {customType === 'wellness' && <WellnessFields values={{ date: '', waterGlasses: 0, waterGoal: 8, moodScore: 0, sleepHours: 0, sleepQuality: 0, ...customFields } as WellnessFieldValues} onChange={v => onCustomFieldsChange(v as unknown as Record<string, unknown>)} cycleTrackingEnabled={cycleTrackingEnabled} onAutoSave={onAutoSave} />}
               {customType === 'media' && <MediaFieldsWithTags values={{ ...MEDIA_DEFAULTS, ...customFields } as MediaFieldValues} onChange={v => onCustomFieldsChange(v as unknown as Record<string, unknown>)} onAiDetails={aiReady && !hiddenFromAi ? aiMediaDetails : undefined} allTags={mediaTagOptions} entryId={entryId}
                 photo={entryImageRef({ _images: images, _featuredKey: featuredKey })}

@@ -25,7 +25,8 @@ export function HealthPrivacyView() {
       <h2>The health data Chronicles handles</h2>
       <p>
         Consumer health data is information linked to you that describes your physical or mental health. You enter all
-        of it yourself. We do not buy health data or collect it from other companies.
+        of it yourself, or, in the iPhone and iPad app, choose to bring it in from Apple Health. We do not buy health data
+        or collect it from other companies.
       </p>
       <table>
         <thead><tr><th>Category</th><th>What it includes</th><th>Why we have it</th></tr></thead>
@@ -35,6 +36,7 @@ export function HealthPrivacyView() {
           <tr><td>Symptoms</td><td>What you felt, when, and how severe</td><td>To log symptoms and chart patterns over time</td></tr>
           <tr><td>Wellness check-ins</td><td>Sleep, water, mood and menstrual cycle</td><td>To track these and show reports</td></tr>
           <tr><td>Food and exercise</td><td>Meals, calories, nutrients and exercise</td><td>To total your day against the goals you set</td></tr>
+          <tr><td>Apple Health, if you connect it in the iPhone or iPad app</td><td>Each day’s steps, sleep, water, active energy, workouts, medication doses and the other figures you choose to share with the app, read on your device and stored encrypted as one entry a day. Nothing is ever written back to Apple Health</td><td>To show them beside what you log and in your reports</td></tr>
           <tr><td>Your own writing</td><td>Health details in journal entries, custom topics or AI notes</td><td>To store what you write</td></tr>
         </tbody>
       </table>

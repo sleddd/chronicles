@@ -9,6 +9,7 @@
 
 import { PUBLIC_SHELF_COVER_MAX, PUBLIC_SHELF_LINK_MAX, PUBLIC_SHELF_ITEMS_MAX, PUBLIC_SHELF_PAGE_SIZE, type PublicShelfItem } from '@shared/validation/schemas';
 import { clampRating, mediaLinkUrl, type MediaItem } from '../utils/media.js';
+import { publicWebOrigin } from './publicOrigin.js';
 
 /** The custom field a media entry carries while it's on the public shelf (never the journal's `_isFavorite`) */
 export const ON_PUBLIC_SHELF = 'onPublicShelf';
@@ -55,7 +56,7 @@ export function buildPublicShelfItems(items: MediaItem[]): PublicShelfItem[] {
   return out;
 }
 
-export function publicShelfUrl(token: string, origin = typeof location !== 'undefined' ? location.origin : ''): string {
+export function publicShelfUrl(token: string, origin = publicWebOrigin()): string {
   return `${origin}/public-shelf/${token}`;
 }
 

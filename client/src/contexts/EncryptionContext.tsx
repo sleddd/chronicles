@@ -47,6 +47,13 @@ import { resetAssistantStore } from '../stores/assistantStore.js';
 import { clearUsageQueue } from '../services/aiUsage.js';
 import { resetSharedSam } from '../services/sharedSam.js';
 import { dropAiStoreKey } from '../services/aiStoreKey.js';
+import { sealedTopicSamples, OLDER_TOPIC_AAD_ID } from '../services/api.js';
+import { biometricAvailable, biometricReadSecret, biometricSaveSecret } from '../services/nativeFeatures.js';
+import { isNativeApp } from '../services/nativeBridge.js';
+import {
+  DeviceUnlockError, decodeDeviceSecret, deviceAccountId, deviceUnlockReadyFor, deviceWrapCredentialId, deviceWrapFor,
+  forgetDeviceUnlock, newWrapId, pruneDeviceWraps, saveDeviceWrap, secretIsGone,
+} from '../services/deviceUnlock.js';
 export interface EncryptionParams {
   kekSalt: string;
   encryptedMasterKey: string;
@@ -126,6 +133,23 @@ interface EncryptionContextValue {
   commitRekey: (prepared: PreparedRekey, source: KeySource, send: (wrap: { newEncryptedMasterKey: string; newKekSalt: string; newKekWrapIv: string; rekey: RekeyCommit }) => Promise<unknown>) => Promise<void>;
   /** A re-encryption that stopped on an error: try it again */
   retryRekey: (opts?: { allowMissingPhotos?: boolean }) => void;
+  /**
+   * Inside Smith only: the session is live but the key is put away until Face ID /
+   * Touch ID opens it again (services/deviceUnlock.ts). Always false in a browser.
+   */
+  deviceLocked: boolean;
+  /** Open the key with Face ID / Touch ID (inside Smith). Throws when it didn't open. */
+  unlockWithDevice: () => Promise<void>;
+  /**
+   * Put the key away behind Face ID / Touch ID instead of ending the session (inside
+   * Smith, where this device has the unlock for the account). False when it can't:
+   * the caller ends the session as usual.
+   */
+  lockToDevice: () => boolean;
+  /** Turn on Face ID / Touch ID unlock here: the master key wrapped under Smith's device secret. */
+  enableDeviceUnlock: (source: KeySource) => Promise<void>;
+  /** Turn it off: the wrap and Smith's device secret are deleted. */
+  disableDeviceUnlock: () => Promise<void>;
 }
 
 /** A new master key and its wraps, made but not sent (prepareRekey) */
@@ -208,6 +232,25 @@ function dropDecryptedState(): void {
   forgetPlanningTypeFilter();
 }
 
+/**
+ * Does this key open the journal the server holds? Tried on a few sealed topics
+ * (their current AAD, then the form before the id binding). True when there are
+ * none to try: a new account has nothing sealed that could tell.
+ */
+async function keyOpensJournal(key: CryptoKey): Promise<boolean> {
+  const samples = await sealedTopicSamples();
+  if (!samples.length) return true;
+  for (const sample of samples) {
+    for (const aadId of [String(sample.id), OLDER_TOPIC_AAD_ID]) {
+      try {
+        await encryptionService.decryptRecord(key, 'topic', aadId, sample.payload, sample.iv);
+        return true;
+      } catch { /* not under this key, or not in this form */ }
+    }
+  }
+  return false;
+}
+
 export function EncryptionProvider({ children }: { children: ReactNode }) {
   const auth = useOptionalAuth();
   const [isUnlocked, setIsUnlocked] = useState(false);
@@ -223,6 +266,19 @@ export function EncryptionProvider({ children }: { children: ReactNode }) {
   // Whose key this is, for the tabs that ask for it
   const emailRef = useRef<string | null>(null);
   emailRef.current = auth?.user?.email ?? null;
+  // Inside Smith: the session is kept but the key is put away behind Face ID / Touch ID
+  const [deviceLocked, setDeviceLocked] = useState(false);
+  // The account's id for its Face ID wrap (services/deviceUnlock.ts), worked out when the account changes
+  const deviceAccountRef = useRef<string | null>(null);
+  const accountEmail = auth?.user?.email ?? null;
+  useEffect(() => {
+    let current = true;
+    deviceAccountRef.current = null;
+    if (accountEmail && isNativeApp()) void deviceAccountId(accountEmail).then(id => { if (current) deviceAccountRef.current = id; });
+    // Nobody signed in (the session ended, or another account's): nothing is locked
+    else setDeviceLocked(false);
+    return () => { current = false; };
+  }, [accountEmail]);
   // While this tab holds the key (or is signing in), other tabs can see that and ask for it
   const releaseHolderRef = useRef<(() => void) | null>(null);
   const claimKeyHolder = useCallback(() => {
@@ -259,6 +315,9 @@ export function EncryptionProvider({ children }: { children: ReactNode }) {
     setEgressAccount(tag);
     // This key's mark, as the browser now stores it (see getKey)
     ownMarkRef.current = await ownerMark(tag);
+    // Inside Smith: a Face ID wrap here for another account, or for a key the
+    // journal has left, is deleted (services/deviceUnlock.ts)
+    if (isNativeApp() && emailRef.current) pruneDeviceWraps(await deviceAccountId(emailRef.current), ownMarkRef.current);
     masterKeyRef.current = key;
     claimKeyHolder();
     // Topic names and dose records are sealed by the API layer itself
@@ -449,6 +508,7 @@ export function EncryptionProvider({ children }: { children: ReactNode }) {
     dropDecryptedState();
     setEgressAccount(null);
     setIsUnlocked(false);
+    setDeviceLocked(false);
   }, []);
 
   const setupEncryption = useCallback(async (password: string): Promise<SetupEncryptionResult> => {
@@ -662,6 +722,8 @@ export function EncryptionProvider({ children }: { children: ReactNode }) {
     clearRetagPending();
     // The server removed the passkeys (each held the old key)
     forgetPasskeysHere();
+    // …and this device's Face ID wrap holds the old key too (Smith)
+    if (isNativeApp()) void forgetDeviceUnlock();
     // And this device stops offering them, where the browser can tell it to:
     // an old passkey left beside the one added afterwards can only fail
     void syncPasskeysWithDevice();
@@ -703,6 +765,95 @@ export function EncryptionProvider({ children }: { children: ReactNode }) {
     };
   }, [install]);
 
+  // ── Face ID / Touch ID unlock inside Smith (services/deviceUnlock.ts) ─────
+
+  const enableDeviceUnlock = useCallback(async (source: KeySource) => {
+    const email = emailRef.current;
+    const installedMark = ownMarkRef.current;
+    if (!isNativeApp() || !biometricAvailable()) throw new DeviceUnlockError('Face ID and Touch ID unlock work only in the Chronicles app.');
+    if (!email || !installedMark || !masterKeyRef.current) throw new DeviceUnlockError('Your journal isn’t open.');
+    const keyToWrap = await extractable(source);
+    // The source must open the key this app holds: a wrap of any other would be deleted at the next unlock
+    if (await ownerMark(await encryptionService.accountTag(keyToWrap, 'egress')) !== installedMark) {
+      throw new DeviceUnlockError('That password opened a different key. Sign in again.');
+    }
+    const { secret } = await biometricSaveSecret();
+    const secretBytes = decodeDeviceSecret(secret);
+    try {
+      const wrapId = newWrapId();
+      const wrap = await encryptionService.wrapForPasskey(keyToWrap, secretBytes, deviceWrapCredentialId(wrapId));
+      saveDeviceWrap({
+        account: await deviceAccountId(email), keyMark: installedMark, wrapId,
+        wrappedMK: wrap.wrappedMK, wrapIv: wrap.wrapIv, createdAt: new Date().toISOString(),
+      });
+    } finally {
+      secretBytes.fill(0);
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const disableDeviceUnlock = useCallback(async () => {
+    await forgetDeviceUnlock();
+  }, []);
+
+  const unlockWithDevice = useCallback(async () => {
+    const email = emailRef.current;
+    if (!email) throw new DeviceUnlockError('Your session has ended. Sign in with your password.');
+    const account = await deviceAccountId(email);
+    const wrap = deviceWrapFor(account);
+    const stale = (message: string) => {
+      void forgetDeviceUnlock();
+      setDeviceLocked(false);
+      return new DeviceUnlockError(message);
+    };
+    if (!wrap) { setDeviceLocked(false); throw new DeviceUnlockError('Face ID unlock isn’t on for this account. Sign in with your password.'); }
+    // A re-encryption under way changes the key: the wrap will hold the old one
+    let rekeyPending: boolean;
+    try {
+      rekeyPending = (await authApi.rekeyStatus()).pending;
+    } catch (err) {
+      if ((err as { status?: unknown } | null)?.status === 401) { setDeviceLocked(false); throw new DeviceUnlockError('Your session has ended. Sign in with your password.'); }
+      throw new DeviceUnlockError('Couldn’t reach Chronicles. Check your connection and try again.');
+    }
+    if (rekeyPending) throw stale('Your journal is being re-encrypted. Sign in with your password.');
+    let secret: string;
+    try {
+      ({ secret } = await biometricReadSecret());
+    } catch (err) {
+      if (secretIsGone(err)) throw stale('Face ID unlock was turned off on this device. Sign in with your password.');
+      // Cancelled, or not recognised: the lock screen stays, with the password beside it
+      throw new DeviceUnlockError('Not unlocked. Try again, or use your password.');
+    }
+    const secretBytes = decodeDeviceSecret(secret);
+    let key: CryptoKey;
+    try {
+      key = await encryptionService.unwrapWithPasskey(secretBytes, wrap.wrappedMK, wrap.wrapIv, deviceWrapCredentialId(wrap.wrapId));
+    } catch {
+      throw stale('Face ID unlock no longer opens your journal. Sign in with your password.');
+    } finally {
+      secretBytes.fill(0);
+    }
+    // The key it held must still be this journal's: the mark it was saved with, the
+    // one this device holds, and the server's sealed records must all agree
+    const mark = await ownerMark(await encryptionService.accountTag(key, 'egress'));
+    if (mark !== wrap.keyMark || ownedByAnotherKey(mark) || !(await keyOpensJournal(key))) {
+      throw stale('Your journal has a new key since Face ID unlock was turned on. Sign in with your password.');
+    }
+    try {
+      await install(key);
+    } catch (err) {
+      throw stale(err instanceof Error && err.message ? err.message : 'Your journal couldn’t be opened. Sign in with your password.');
+    }
+    setDeviceLocked(false);
+  }, [install]);
+
+  const lockToDevice = useCallback((): boolean => {
+    const account = deviceAccountRef.current;
+    if (!isNativeApp() || !biometricAvailable() || !account || !masterKeyRef.current || !deviceWrapFor(account)) return false;
+    clearKey();
+    setDeviceLocked(true);
+    return true;
+  }, [clearKey]);
+
   // Page load with a session but no key (a new tab, a reload). The key is only
   // ever in a tab's memory, so: take it from a tab that has it — or, with no
   // such tab, the session is nobody's any more and it ends here, on to sign-in
@@ -729,6 +880,9 @@ export function EncryptionProvider({ children }: { children: ReactNode }) {
       // A sign-in may have finished here meanwhile
       if (!masterKeyRef.current) {
         if (key) await install(key, false);
+        // Inside Smith, with Face ID / Touch ID unlock for this account: the session
+        // stays and the app shows the unlock (services/deviceUnlock.ts)
+        else if (holder === false && await deviceUnlockReadyFor(email)) setDeviceLocked(true);
         // No tab holds the key: end the session on the server too (the cache stays)
         else if (holder === false) await auth.endSession();
         // A tab holds it but couldn't hand it over (or this browser can't say):
@@ -782,6 +936,11 @@ export function EncryptionProvider({ children }: { children: ReactNode }) {
       prepareRekey,
       commitRekey,
       retryRekey: (opts) => { if (retryCheckRef.current) retryCheckRef.current(); else retryRekey(opts); },
+      deviceLocked,
+      unlockWithDevice,
+      lockToDevice,
+      enableDeviceUnlock,
+      disableDeviceUnlock,
     }}>
       {children}
     </EncryptionContext.Provider>

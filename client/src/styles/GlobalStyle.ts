@@ -284,6 +284,16 @@ export const GlobalStyle = createGlobalStyle`
     }
   }
 
+  /* Inside Smith, the native app (services/nativePlatform.ts sets these; a browser never has them).
+     The top already clears the status bar: every template and the phone top bar pad by
+     env(safe-area-inset-top). Chronicles has no bottom navigation of its own to hide: its
+     phone navigation is the top bar's menu (MobileChrome), which stays, since it also holds
+     the page's actions, the bell and every page a tab bar has no room for */
+  html[data-native] { -webkit-tap-highlight-color: transparent; }
+  /* With Smith's tab bar the web view ends above it (the inset is then 0); where the view
+     reaches the screen's bottom edge, the page's last lines clear the home indicator */
+  html[data-native-tabs] body { padding-bottom: env(safe-area-inset-bottom, 0px); }
+
   /* Screen-reader only utility */
   .sr-only {
     position: absolute;

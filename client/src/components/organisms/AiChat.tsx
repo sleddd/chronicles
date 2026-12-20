@@ -29,6 +29,8 @@ import { CrisisCard } from '../molecules/CrisisCard.js';
 import { NAV_COMPACT } from '../../styles/breakpoints.js';
 import { useSpeechState, useVoiceSetting, useVoiceSettingEditor } from '../../hooks/useSpeech.js';
 import { getSpeechSetting, setSpeechSetting, speak, stop as stopSpeech, unlockAudio } from '../../services/speech.js';
+import { nativeSpeechAvailable, playHaptic } from '../../services/nativeFeatures.js';
+import { ChatMic } from './chat/ChatMic.js';
 import {
   conversationDate, conversationMessages, exchangeIds, latestExchange, messagesFromStoredTurns, newMessageId, spokenTurns, stopChatSpeech,
   type ChatMessage,
@@ -656,6 +658,8 @@ export function AiChat() {
   const send = async () => {
     const text = input.trim();
     if (!text || busy || paused || minorLocked) return;
+    // Inside Smith, the native app: a light tap as it goes (nothing in a browser)
+    playHaptic('light');
     setInput('');
     setPicker(null);
     followRef.current = true;
@@ -896,6 +900,10 @@ export function AiChat() {
             placeholder={chatOn ? `Message ${name}, or /save topic text` : '/save topic text'}
             aria-label="Message"
           />
+          {/* Audio first inside Smith, the native app: speak the message (never in a browser) */}
+          {voiceOn && nativeSpeechAvailable() && (
+            <ChatMic disabled={busy} onText={heard => setInput(current => (current.trim() ? `${current.trimEnd()} ${heard}` : heard))} />
+          )}
           <PillButton type="button" onClick={() => void send()} disabled={busy || !input.trim()} style={{ minWidth: 0, padding: '9px 16px' }}>
             Send
           </PillButton>

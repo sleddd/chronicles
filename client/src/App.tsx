@@ -13,6 +13,7 @@ import { ProtectedRoute } from './components/organisms/ProtectedRoute.js';
 import { RekeyOverlay } from './components/organisms/RekeyOverlay.js';
 import { usePublicShelfSync } from './hooks/usePublicShelfSync.js';
 import { useCalendarSync } from './hooks/useCalendarSync.js';
+import { useAppleHealthSync } from './hooks/useAppleHealthSync.js';
 import { useEntrySync } from './hooks/useEntrySync.js';
 import { LoginView } from './views/LoginView.js';
 import { NoticeBanner } from './components/organisms/NoticeBanner.js';
@@ -40,6 +41,10 @@ import { areaImageKeys, parseGoalCategories, EMPTY_GOAL_CATEGORIES, type GoalCat
 import { useTimeStore } from './stores/timeStore.js';
 import { RunningTimer } from './components/organisms/RunningTimer.js';
 import { NotificationBell } from './components/organisms/NotificationBell.js';
+import { NativeAppBridge } from './components/organisms/NativeAppBridge.js';
+import { isNativeApp } from './services/nativeBridge.js';
+import { remindersAvailable } from './services/nativeFeatures.js';
+import { useNativeReminderSync } from './hooks/useNativeReminderSync.js';
 
 /* The public home page is its own chunk, loaded only in a browser tab: the
    installed app (display-mode: standalone) goes straight to the dashboard and
@@ -95,7 +100,9 @@ const AiChat = lazy(() => import('./components/organisms/AiChat.js').then(m => (
 const AssistantView = lazy(() => import('./views/AssistantView.js').then(m => ({ default: m.AssistantView })));
 const AssistantSync = lazy(() => import('./components/organisms/AssistantSync.js').then(m => ({ default: m.AssistantSync })));
 
+/** The installed web app (display-mode: standalone), or Smith, the native app */
 function isInstalledApp(): boolean {
+  if (isNativeApp()) return true;
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
     && window.matchMedia('(display-mode: standalone)').matches;
 }
@@ -585,6 +592,19 @@ function ChatGate() {
 }
 
 /** The assistant's settings (name, look, mode) and, in Extended, the daily summary once a session — while unlocked */
+/** Inside Smith, with the journal open: reminders become local notifications (hooks/useNativeReminderSync.ts) */
+function NativeReminderGate() {
+  const { isAuthenticated } = useAuth();
+  const { isUnlocked } = useEncryption();
+  if (!isAuthenticated || !isUnlocked || !remindersAvailable()) return null;
+  return <NativeReminderSync />;
+}
+
+function NativeReminderSync() {
+  useNativeReminderSync();
+  return null;
+}
+
 function AssistantGate() {
   const { isAuthenticated } = useAuth();
   const { isUnlocked } = useEncryption();
@@ -693,6 +713,8 @@ const PAGE_LINKS = [
 
 function R({ children }: { children: React.ReactNode }) {
   useCalendarSync();
+  // Inside Smith (iPhone and iPad) only: Apple Health's days into the Apple Health topic
+  useAppleHealthSync();
   const { pathname } = useLocation();
   // One page failing to show (an entry holding something it didn't expect)
   // stays that page's problem: the rest of the app, and Settings, still open
@@ -805,6 +827,7 @@ export function App() {
         <EncryptionProvider>
           <BrowserRouter>
             <KeylessPageWatch />
+            <NativeAppBridge />
             <EntrySync />
             <PageTitle />
             {/* A page's chunk on its way: nothing for a moment, then the page (its own spinner once mounted) */}
@@ -891,6 +914,7 @@ export function App() {
             <TimeGate />
             <WallpaperGate />
             <NoticeGate />
+            <NativeReminderGate />
             <UpdatePrompt />
             <FlashNotice />
           </BrowserRouter>

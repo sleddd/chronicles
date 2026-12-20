@@ -7,7 +7,8 @@ import { toDateStr } from './dateUtils.js';
 import { splitSymptoms } from './symptomChips.js';
 import { foodRowsFrom } from './foodLog.js';
 import { sessionsFrom } from './training.js';
-import { inventoryDays, type InventoryDay } from './dailyInventory.js';
+import { inventoryDays, type InventoryAppleHealth, type InventoryDay } from './dailyInventory.js';
+import { appleHealthDays, sleepHoursOf, waterGlassesOf, workoutMinutesOf } from './appleHealthDays.js';
 
 /** An entry's own fields (`_customFields`), or none */
 export const entryFields = (e: { metadata?: unknown }): Record<string, unknown> =>
@@ -27,7 +28,8 @@ export function symptomNamesOf(e: { content: string; metadata?: unknown }, strip
 
 /** The daily inventory (the check-in, Meals and Exercise, scored per day) for a range, and the
     first day any of them was logged. One reading for Reports and the report for your doctor, so
-    the two always agree on which days were logged */
+    the two always agree on which days were logged. Apple Health's day records fill in sleep,
+    water and exercise only where the person's own are empty (utils/appleHealthDays) */
 export function inventoryFromEntries(
   entries: DecryptedPost[], topics: { meals?: number; exercise?: number },
   range: { from: string; to: string }, stripHtml: (html: string) => string,
@@ -49,8 +51,11 @@ export function inventoryFromEntries(
     .map(r => ({ day: r.day, mealType: r.mealType, healthiness: Number(r.cf.healthiness) || 0 }));
   const workouts = sessionsFrom(entries, topics.exercise, stripHtml).map(x => ({ day: x.date, minutes: x.minutes }));
   const firsts = [...wellnessDays.map(w => w.date), ...meals.map(m => m.day), ...workouts.map(w => w.day)];
+  const apple: InventoryAppleHealth[] = [...appleHealthDays(entries).values()].map(d => ({
+    date: d.date, sleepHours: sleepHoursOf(d), waterGlasses: waterGlassesOf(d), exerciseMinutes: workoutMinutesOf(d),
+  }));
   return {
-    inventory: inventoryDays(wellnessDays, meals, workouts, range),
+    inventory: inventoryDays(wellnessDays, meals, workouts, range, apple),
     firstDay: firsts.length ? firsts.reduce((a, b) => (b < a ? b : a)) : '',
   };
 }

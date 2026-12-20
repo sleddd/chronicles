@@ -7,6 +7,8 @@ import { App } from './App.js';
 import { PAGE_COLOR, resolveTheme, startingTheme, forcedThemeFor } from './utils/autoTheme.js';
 import { ErrorBoundary } from './components/atoms/ErrorBoundary.js';
 import { setUpdateAvailable } from './services/appUpdate.js';
+import { applyNativePlatformAttributes } from './services/nativePlatform.js';
+import { startNativeBridge } from './services/nativeBridge.js';
 
 // Start in the remembered theme (else light) before anything paints — the
 // app's own tokens follow in App's layout effect
@@ -50,6 +52,12 @@ window.addEventListener('vite:preloadError', event => {
   window.location.reload();
 });
 
+// Inside Smith, the native app: the bridge's receivers from the start (so a tab
+// tapped while the page loads isn't lost), and the platform on <html> for styling.
+// Neither does anything in a browser
+startNativeBridge();
+applyNativePlatformAttributes();
+
 // index.html carries the home page's SEO title; everywhere else the tab just says Chronicles
 if (window.location.pathname !== '/') document.title = 'Chronicles';
 
@@ -64,9 +72,12 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
 
 // Register service worker for PWA (shell caching only — no encrypted data cached).
 // A new version shows the in-app UpdatePrompt instead of window.confirm, which
-// iPad Safari blocks.
-const updateSW = registerSW({
-  onNeedRefresh() {
-    setUpdateAvailable(() => { void updateSW(true); });
-  },
-});
+// iPad Safari blocks. The app build for Smith has no service worker: its code is
+// signed into the app bundle (vite.config.ts)
+if (import.meta.env.VITE_TARGET !== 'app') {
+  const updateSW = registerSW({
+    onNeedRefresh() {
+      setUpdateAvailable(() => { void updateSW(true); });
+    },
+  });
+}

@@ -1,5 +1,7 @@
 node_modules/
 dist/
+# The client's build for Smith, the native app (npm run build:app -w client)
+dist-app/
 .env
 *.log
 .DS_Store

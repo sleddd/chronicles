@@ -11,8 +11,8 @@ describe('normalizeLayout', () => {
   it('drops hidden, unknown and repeated widgets and empty rows', () => {
     const saved = [['wellness', 'nope'], ['meds'], ['quickLog', 'quickLog', 'symptom'], []];
     const shown = all.filter(k => k !== 'meds');
-    // Habits, Log a change and the exercise schedule aren't in the saved layout: each joins at its default row
-    expect(normalizeLayout(saved, shown)).toEqual([['wellness'], ['quickLog', 'symptom'], ['habits'], ['change'], ['exercise']]);
+    // Habits, Log a change, the exercise schedule and Apple Health aren't in the saved layout: each joins at its default row
+    expect(normalizeLayout(saved, shown)).toEqual([['wellness'], ['appleHealth'], ['quickLog', 'symptom'], ['habits'], ['change'], ['exercise']]);
   });
 
   it('splits a row over two widgets', () => {

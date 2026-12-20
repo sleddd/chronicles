@@ -457,6 +457,9 @@ export function metricTiles(scope: ReportScope, symptom?: { key: string; name: s
   const mean = (key: MetricKey, days: string[]) => { const xs = vals(key, days); return xs.length ? avg(xs) : null; };
   const word = (words: string[], x: number | null) => (x === null ? '—' : words[Math.round(x) - 1]);
   const today = (key: MetricKey) => metricValue(scope, key, scope.today, symptom?.key);
+  // A figure Apple Health filled in on any day shown says so (the person's own come first)
+  const withApple = (key: InventoryKey, caption: string) =>
+    [...range, ...week].some(d => invByDay(scope).get(d)?.appleHealth?.includes(key)) ? `${caption} · with Apple Health` : caption;
   const tiles: MetricTile[] = [];
 
   if (symptom) {
@@ -478,7 +481,7 @@ export function metricTiles(scope: ReportScope, symptom?: { key: string; name: s
   const sleep = mean('sleep', range);
   const hours = (x: number | null) => (x === null ? '—' : `${half(x)} h`);
   tiles.push({ key: 'sleep', name: 'Sleep', value: sleep === null ? '—' : one(sleep), unit: sleep === null ? undefined : 'h',
-    caption: 'avg per night', progress: (sleep ?? 0) / 8, today: hours(today('sleep')), week: hours(mean('sleep', week)) });
+    caption: withApple('sleep', 'avg per night'), progress: (sleep ?? 0) / 8, today: hours(today('sleep')), week: hours(mean('sleep', week)) });
   const social = mean('social', range);
   tiles.push({ key: 'social', name: 'Social time', value: word(QUALITY_WORDS, social), caption: 'usual', progress: (social ?? 0) / 5,
     today: word(QUALITY_WORDS, today('social')), week: word(QUALITY_WORDS, mean('social', week)) });
@@ -486,7 +489,7 @@ export function metricTiles(scope: ReportScope, symptom?: { key: string; name: s
   const exWeek = mean('exercise', week);
   const exToday = today('exercise');
   tiles.push({ key: 'exercise', name: 'Exercise', value: ex === null ? '—' : String(Math.round(ex)), unit: ex === null ? undefined : 'min',
-    caption: 'avg a day', progress: Math.min(1, (ex ?? 0) / 30),
+    caption: withApple('exerciseMinutes', 'avg a day'), progress: Math.min(1, (ex ?? 0) / 30),
     today: exToday === null ? '—' : `${exToday} min`, week: exWeek === null ? '—' : `${Math.round(exWeek)} min/day` });
   const stress = mean('stress', range);
   tiles.push({ key: 'stress', name: 'Stress', value: word(STRESS_WORDS, stress), caption: 'usual', progress: (stress ?? 0) / 5,

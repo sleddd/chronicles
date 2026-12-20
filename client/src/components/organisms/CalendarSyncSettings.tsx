@@ -10,6 +10,7 @@ import { useEncryption } from '../../contexts/EncryptionContext.js';
 import { settings as settingsApi, calendar as calendarApi, ApiError, type CalendarStatus } from '../../services/api.js';
 import { usePrivateSettings } from '../../services/privateSettings.js';
 import { recordEgressChoice } from '../../services/deviceConsent.js';
+import { publicWebOrigin } from '../../services/publicOrigin.js';
 import {
   runCalendarSync,
   listWritableCalendars,
@@ -245,8 +246,10 @@ export function CalendarSyncSettings({ themeMode }: { themeMode: 'light' | 'dark
   };
 
   const feedPath = status?.icsToken ? `/api/calendar/feed/${status.icsToken}` : '';
-  const httpsUrl = feedPath ? `${window.location.origin}${feedPath}` : '';
-  const webcalUrl = feedPath ? `webcal://${window.location.host}${feedPath}` : '';
+  // The feed's address on the web (inside Smith the page's own origin is the app's private scheme)
+  const feedOrigin = new URL(publicWebOrigin());
+  const httpsUrl = feedPath ? `${feedOrigin.origin}${feedPath}` : '';
+  const webcalUrl = feedPath ? `webcal://${feedOrigin.host}${feedPath}` : '';
 
   const noteStyle = { fontSize: 12, color: 'var(--text-tertiary)', marginTop: 6 };
   const msgStyle = (error: boolean) => ({ fontSize: 13, marginTop: 8, color: error ? 'var(--color-danger, #c0392b)' : 'var(--text-secondary)' });

@@ -8,6 +8,7 @@
 
 import { addDays, dayList, severityBand, type SeverityBand } from './healthReport.js';
 import type { MedChange } from './healthChanges.js';
+import { fillDay, type AppleHealthDay } from './appleHealthDays.js';
 
 export interface DrSymptom {
   entryId: number;
@@ -51,6 +52,11 @@ export interface DrDay {
   sleepHours?: number;
   mood?: number;
   period?: boolean;
+  /** Steps that day (Apple Health) */
+  steps?: number;
+  /** The sleep figure is Apple Health's, filling in a day the person left empty: shown, labelled,
+      but it doesn't make the day a logged one */
+  sleepFromAppleHealth?: boolean;
 }
 
 export interface DrInput {
@@ -111,7 +117,9 @@ export interface DoctorReport {
   symptomEntries: number;
   findings: string[];
   symptoms: DrSymptomRow[];
-  sleep: { nights: number; average: number | null; short: number };
+  sleep: { nights: number; average: number | null; short: number; fromAppleHealth: number };
+  /** Steps a day (Apple Health); null without any */
+  steps: { days: number; average: number } | null;
   medications: DrMedRow[];
   impacts: { day: string; symptom: string; impact: string }[];
   flares: { day: string; symptom: string; severity: number | null; recovery: string; helped: string }[];
@@ -168,6 +176,30 @@ function takingOn(m: DrMedication): (day: string) => boolean {
   };
 }
 
+/** The days with Apple Health filling in: a day's own sleep stands (its last card, as the sheet
+    reads it); Apple's sleep only where it has none, marked as Apple's, and Apple's steps */
+export function withAppleHealthDays(days: DrDay[], apple: ReadonlyMap<string, AppleHealthDay>): DrDay[] {
+  const out = days.map(d => ({ ...d }));
+  const lastFor = new Map(out.map(d => [d.date, d]));
+  for (const day of apple.values()) {
+    const card = lastFor.get(day.date);
+    const filled = fillDay(day.date, card ? { sleepHours: card.sleepHours, steps: card.steps } : null, day);
+    const fromApple = filled.fromAppleHealth.includes('sleepHours');
+    if (!card) {
+      if (filled.sleepHours === null && filled.steps === null) continue;
+      const added: DrDay = { date: day.date };
+      if (filled.sleepHours !== null) { added.sleepHours = filled.sleepHours; added.sleepFromAppleHealth = true; }
+      if (filled.steps !== null) added.steps = filled.steps;
+      out.push(added);
+      lastFor.set(day.date, added);
+      continue;
+    }
+    if (fromApple && filled.sleepHours !== null) { card.sleepHours = filled.sleepHours; card.sleepFromAppleHealth = true; }
+    if (filled.steps !== null) card.steps = filled.steps;
+  }
+  return out;
+}
+
 /** The longest stretch one sheet covers (dayList stops there too) */
 export const MAX_REPORT_DAYS = 1000;
 
@@ -188,7 +220,7 @@ export function buildDoctorReport(input: DrInput): DoctorReport {
   const loggedSet = new Set<string>([
     ...symptoms.map(s => s.day),
     ...(input.answeredDays ?? []).filter(inRange),
-    ...[...dayInfo.values()].filter(d => d.sleepHours || d.mood).map(d => d.date),
+    ...[...dayInfo.values()].filter(d => (d.sleepHours && !d.sleepFromAppleHealth) || d.mood).map(d => d.date),
   ]);
 
   // Symptoms by name: days, average and worst severity
@@ -218,8 +250,14 @@ export function buildDoctorReport(input: DrInput): DoctorReport {
   }).sort((a, b) => b.days - a.days || (b.worst ?? 0) - (a.worst ?? 0) || a.name.localeCompare(b.name));
 
   // Sleep
-  const nights = [...dayInfo.values()].map(d => d.sleepHours).filter((h): h is number => typeof h === 'number' && h > 0);
-  const sleep = { nights: nights.length, average: nights.length ? avg(nights) : null, short: nights.filter(h => h < 6).length };
+  const slept = [...dayInfo.values()].filter(d => typeof d.sleepHours === 'number' && d.sleepHours > 0);
+  const nights = slept.map(d => d.sleepHours as number);
+  const sleep = {
+    nights: nights.length, average: nights.length ? avg(nights) : null, short: nights.filter(h => h < 6).length,
+    fromAppleHealth: slept.filter(d => d.sleepFromAppleHealth).length,
+  };
+  const stepDays = [...dayInfo.values()].map(d => d.steps).filter((n): n is number => typeof n === 'number' && n > 0);
+  const steps = stepDays.length ? { days: stepDays.length, average: avg(stepDays) } : null;
 
   // Medications: scheduled doses due, taken, skipped and missed; as-needed takes.
   // Without the dose records nothing here can be said, so they are left out
@@ -297,7 +335,12 @@ export function buildDoctorReport(input: DrInput): DoctorReport {
     if (m.adherence && m.adherence.missed > 0) findings.push(`${count(m.adherence.missed)} ${plural(m.adherence.missed, 'dose', 'doses')} of ${m.name} ${plural(m.adherence.missed, 'was', 'were')} not marked taken (${m.adherence.percent}% taken).`);
     if (m.takes) findings.push(`${m.name} was taken as needed ${m.takes} ${plural(m.takes, 'time', 'times')} on ${m.takeDays} ${plural(m.takeDays, 'day', 'days')}.`);
   }
-  if (sleep.average !== null) findings.push(`Sleep averaged ${one(sleep.average)} hours over ${sleep.nights} ${plural(sleep.nights, 'night', 'nights')}${sleep.short ? `, under 6 hours on ${sleep.short}` : ''}.`);
+  if (sleep.average !== null) {
+    const apple = sleep.fromAppleHealth === sleep.nights ? ' (from Apple Health)'
+      : sleep.fromAppleHealth ? ` (${sleep.fromAppleHealth} of them from Apple Health)` : '';
+    findings.push(`Sleep averaged ${one(sleep.average)} hours over ${sleep.nights} ${plural(sleep.nights, 'night', 'nights')}${sleep.short ? `, under 6 hours on ${sleep.short}` : ''}${apple}.`);
+  }
+  if (steps) findings.push(`Steps averaged ${Math.round(steps.average).toLocaleString('en-US')} a day over ${steps.days} ${plural(steps.days, 'day', 'days')} (from Apple Health).`);
 
   // The daily log, newest first
   const lines = new Map<string, { at: string; text: string }[]>();
@@ -319,7 +362,7 @@ export function buildDoctorReport(input: DrInput): DoctorReport {
   for (const c of changes) add(c.date, '', `Changed · ${c.text}`);
   for (const d of dayInfo.values()) {
     const bits: string[] = [];
-    if (d.sleepHours) bits.push(`Slept ${one(d.sleepHours)} h`);
+    if (d.sleepHours) bits.push(`Slept ${one(d.sleepHours)} h${d.sleepFromAppleHealth ? ' (Apple Health)' : ''}`);
     if (d.period) bits.push('Period');
     if (bits.length) add(d.date, '', bits.join(' · '));
   }
@@ -328,6 +371,6 @@ export function buildDoctorReport(input: DrInput): DoctorReport {
 
   return {
     from, to: end, days, unit, columns, logged: days.filter(d => loggedSet.has(d)).length, symptomEntries: symptoms.length,
-    findings, symptoms: symptomRows, sleep, medications: medRows, impacts, flares, changes, log,
+    findings, symptoms: symptomRows, sleep, steps, medications: medRows, impacts, flares, changes, log,
   };
 }

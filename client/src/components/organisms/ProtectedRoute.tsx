@@ -4,6 +4,7 @@ import { useAuth } from '../../contexts/AuthContext.js';
 import { useEncryption } from '../../contexts/EncryptionContext.js';
 import { Spinner } from '../atoms/Spinner.js';
 import { ConsentGate } from './ConsentGate.js';
+import { DeviceUnlockScreen } from './DeviceUnlockScreen.js';
 import styled from 'styled-components';
 
 const LoadingWrapper = styled.div`
@@ -19,13 +20,17 @@ interface ProtectedRouteProps {
 
 export function ProtectedRoute({ children }: ProtectedRouteProps) {
   const { isAuthenticated, isLoading, user, dropUser } = useAuth();
-  const { isUnlocked, isRestoring } = useEncryption();
+  const { isUnlocked, isRestoring, deviceLocked } = useEncryption();
 
   // Signed in and holding the key are one state. Should a tab ever be left
   // signed in without it (nothing should cause that), it goes to sign-in
-  // rather than sitting behind a spinner with a live session and no journal
-  const keyless = isAuthenticated && !isLoading && !isRestoring && !isUnlocked;
+  // rather than sitting behind a spinner with a live session and no journal.
+  // The one exception is inside Smith, the native app: there the session can be
+  // locked behind Face ID / Touch ID (services/deviceUnlock.ts)
+  const keyless = isAuthenticated && !isLoading && !isRestoring && !isUnlocked && !deviceLocked;
   useEffect(() => { if (keyless) dropUser(); }, [keyless, dropUser]);
+
+  if (isAuthenticated && !isLoading && deviceLocked) return <DeviceUnlockScreen />;
 
   // Still finding out who is signed in, or whether another tab can hand over the key
   if (isLoading || isRestoring || keyless) {

@@ -67,6 +67,8 @@ export interface InventoryWellness {
 
 export interface InventoryMeal { day: string; mealType: string; healthiness?: number }
 export interface InventoryExercise { day: string; minutes: number }
+/** A day's figures from Apple Health (utils/appleHealthDays): they fill in only what the person left empty */
+export interface InventoryAppleHealth { date: string; sleepHours?: number | null; waterGlasses?: number | null; exerciseMinutes?: number | null }
 
 /** One day's answers (raw) and scores (0–100) */
 export interface InventoryDay {
@@ -75,6 +77,8 @@ export interface InventoryDay {
   scores: Partial<Record<InventoryKey, number>>;
   /** The average of the scores, or null when nothing was answered */
   score: number | null;
+  /** Answers filled in from Apple Health (the person left them empty) */
+  appleHealth?: InventoryKey[];
 }
 
 const rating = (v: unknown) => (typeof v === 'number' && v >= 1 && v <= 5 ? v : null);
@@ -84,6 +88,7 @@ const capped = (v: number, target: number) => Math.min(100, Math.round(v / targe
 export function inventoryDays(
   wellness: InventoryWellness[], meals: InventoryMeal[], exercise: InventoryExercise[],
   range: { from: string; to: string },
+  appleHealth: InventoryAppleHealth[] = [],
 ): InventoryDay[] {
   const inRange = (d: string) => d >= range.from && d <= range.to;
   const days = new Map<string, InventoryDay>();
@@ -149,6 +154,28 @@ export function inventoryDays(
     const d = day(date);
     answer(d, 'exercised', m > 0, m > 0 ? 100 : 0);
     answer(d, 'exerciseMinutes', m, capped(m, EXERCISE_TARGET));
+  }
+
+  // Apple Health fills in only what the person left empty: sleep, water and exercise. Its
+  // figures count toward a day's score only on a day the person logged themselves; a day with
+  // Apple's figures alone shows them but isn't a logged day (a symptom's absence says nothing)
+  for (const a of appleHealth) {
+    if (!inRange(a.date)) continue;
+    const existing = days.get(a.date);
+    const logged = Object.keys(existing?.scores ?? {}).length > 0;
+    const has = (key: InventoryKey) => existing?.answers[key];
+    const fill = (key: InventoryKey, raw: number | boolean, score: number) => {
+      const d = day(a.date);
+      d.answers[key] = raw;
+      if (logged) d.scores[key] = score;
+      d.appleHealth = [...(d.appleHealth ?? []), key];
+    };
+    if (a.sleepHours && a.sleepHours > 0 && has('sleep') === undefined) fill('sleep', a.sleepHours, capped(a.sleepHours, SLEEP_TARGET));
+    if (a.waterGlasses && a.waterGlasses > 0 && has('water') === undefined) fill('water', a.waterGlasses, capped(a.waterGlasses, WATER_TARGET));
+    if (a.exerciseMinutes && a.exerciseMinutes > 0 && !((has('exerciseMinutes') as number) > 0)) {
+      fill('exercised', true, 100);
+      fill('exerciseMinutes', a.exerciseMinutes, capped(a.exerciseMinutes, EXERCISE_TARGET));
+    }
   }
 
   const out = [...days.values()].sort((a, b) => a.date.localeCompare(b.date));
