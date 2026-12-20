@@ -191,11 +191,32 @@ describe('the assistant’s page', () => {
   });
 });
 
+/** Turning Extended on: the switch, then agreeing to the consent dialog */
+async function turnOnWithConsent() {
+  fireEvent.click(screen.getByRole('switch', { name: 'Extended Juniper' }));
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'I understand, turn it on' })); });
+}
+
 describe('the Standard / Extended switch', () => {
+  it('turning it on asks for consent first, and Cancel turns nothing on', () => {
+    setMode('standard');
+    view(<AssistantModeSwitch />);
+    fireEvent.click(screen.getByRole('switch', { name: 'Extended Juniper' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('Turn on Extended Juniper?');
+    expect(dialog).toHaveTextContent('experimental, and your privacy cannot be guaranteed');
+    expect(dialog).toHaveTextContent('Hide from AI');
+    expect(dialog).toHaveTextContent('hide just that entry');
+    expect(sam.store.enable).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(sam.store.enable).not.toHaveBeenCalled();
+    expect(settings.save).not.toHaveBeenCalled();
+  });
+
   it('turning it on makes the AI tables first, then saves Extended', async () => {
     setMode('standard');
     view(<AssistantModeSwitch />);
-    await act(async () => { fireEvent.click(screen.getByRole('switch', { name: 'Extended Juniper' })); });
+    await turnOnWithConsent();
     await waitFor(() => expect(order).toEqual(['enable', 'save:extended']));
     expect(settings.save).toHaveBeenCalledWith(expect.objectContaining({ mode: 'extended', extendedSince: expect.any(String) }));
   });
@@ -204,7 +225,7 @@ describe('the Standard / Extended switch', () => {
     setMode('standard');
     (sam.store.enable as any).mockRejectedValue(new Error('offline'));
     view(<AssistantModeSwitch />);
-    await act(async () => { fireEvent.click(screen.getByRole('switch', { name: 'Extended Juniper' })); });
+    await turnOnWithConsent();
     expect(await screen.findByRole('alert')).toHaveTextContent('offline');
     expect(settings.save).not.toHaveBeenCalled();
   });
@@ -317,7 +338,7 @@ describe('the Chronicles AI app comes with Extended', () => {
     auth.assistantAvailable = true;
     setMode('standard');
     view(<AssistantModeSwitch />);
-    await act(async () => { fireEvent.click(screen.getByRole('switch', { name: 'Extended Juniper' })); });
+    await turnOnWithConsent();
     await waitFor(() => expect(order).toEqual(['enable', 'save:extended', 'app:true']));
     expect(getAiPrivacy().appEnabled).toBe(true);
   });
@@ -325,7 +346,7 @@ describe('the Chronicles AI app comes with Extended', () => {
   it('turning Extended on leaves the app off for an account it isn’t offered to', async () => {
     setMode('standard');
     view(<AssistantModeSwitch />);
-    await act(async () => { fireEvent.click(screen.getByRole('switch', { name: 'Extended Juniper' })); });
+    await turnOnWithConsent();
     await waitFor(() => expect(order).toEqual(['enable', 'save:extended']));
     expect(updateAiPrivacy).not.toHaveBeenCalled();
     expect(getAiPrivacy().appEnabled).toBe(false);
@@ -336,7 +357,7 @@ describe('the Chronicles AI app comes with Extended', () => {
     setMode('standard');
     (sam.store.enable as any).mockRejectedValue(new Error('offline'));
     view(<AssistantModeSwitch />);
-    await act(async () => { fireEvent.click(screen.getByRole('switch', { name: 'Extended Juniper' })); });
+    await turnOnWithConsent();
     expect(await screen.findByRole('alert')).toHaveTextContent('offline');
     expect(updateAiPrivacy).not.toHaveBeenCalled();
   });
@@ -465,7 +486,7 @@ describe('switching Extended on from the page', () => {
       if (change.mode === 'extended') setMode('extended');
     });
     view(<AssistantView />);
-    await act(async () => { fireEvent.click(screen.getByRole('switch', { name: 'Extended Juniper' })); });
+    await turnOnWithConsent();
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Settings' })).toHaveAttribute('aria-selected', 'true'));
     expect(screen.getByRole('switch', { name: 'Extended Juniper' })).toBeChecked();
   });

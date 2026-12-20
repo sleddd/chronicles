@@ -15,7 +15,8 @@ import { aiPrivacyLoaded, getAiPrivacy, updateAiPrivacy } from '../../services/a
  * Off (Standard) unless the person turns it on. The Chronicles AI app (Mac and iPad) comes with it:
  * there is no switch of its own, but the server still enforces the readable `aiPrivacy.appEnabled`
  * for the app's sign-in, so the switch sets that too.
- *  - On: the account's AI tables are made first (sam.store.enable), then the mode is saved, and
+ *  - On: a consent dialog first (Extended is experimental; privacy can't be guaranteed; where
+ *    Hide from AI is), and nothing happens until they agree. Then the account's AI tables are made first (sam.store.enable), then the mode is saved, and
  *    last — for an account the app is offered to (`assistantAvailable`) — the app may sign in
  *    (appEnabled on). Letting it in comes last, so a failure before never leaves it in.
  *  - Off: a dialog asks whether to keep the AI data for later (the default — turning Extended on
@@ -58,9 +59,11 @@ export function AssistantModeSwitch() {
   const [busy, setBusy] = useState<false | 'on' | 'off'>(false);
   const [problem, setProblem] = useState('');
   const [confirming, setConfirming] = useState(false);
+  const [consenting, setConsenting] = useState(false);
   const [keep, setKeep] = useState(true);
 
   const turnOn = async () => {
+    setConsenting(false);
     setBusy('on');
     setProblem('');
     try {
@@ -123,7 +126,7 @@ export function AssistantModeSwitch() {
 
   const onChange = (next: boolean) => {
     if (!loaded || busy) return;
-    if (next) void turnOn();
+    if (next) setConsenting(true);
     else { setKeep(true); setConfirming(true); }
   };
 
@@ -136,6 +139,15 @@ export function AssistantModeSwitch() {
       >
         {problem && <Problem role="alert">{problem}</Problem>}
       </SettingsActionRow>
+      <Modal open={consenting} onClose={() => setConsenting(false)} title={`Turn on Extended ${name}?`} size="sm"
+        footer={<>
+          <PillButton type="button" $variant="neutral" onClick={() => setConsenting(false)}>Cancel</PillButton>
+          <PillButton type="button" onClick={() => void turnOn()}>I understand, turn it on</PillButton>
+        </>}>
+        <p style={{ margin: '0 0 8px' }}>Extended {name} is experimental, and your privacy cannot be guaranteed.</p>
+        <p style={{ margin: '0 0 8px' }}>To keep topics confidential, check the Hide from AI settings and turn on any topics you want hidden from AI.</p>
+        <p style={{ margin: 0 }}>Individual entries also show an AI icon in their bottom toolbar that you can click to hide just that entry.</p>
+      </Modal>
       <Modal open={confirming} onClose={() => setConfirming(false)} title={`Turn off Extended ${name}?`} size="sm"
         footer={<>
           <PillButton type="button" $variant="neutral" onClick={() => setConfirming(false)}>Cancel</PillButton>
