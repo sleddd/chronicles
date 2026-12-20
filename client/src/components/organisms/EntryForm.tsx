@@ -264,7 +264,7 @@ const EditorArea = styled.div<{ $hidden?: boolean; $quick?: boolean; $titled?: b
   /* Plain text on the card, only as tall as what's written (it grows as you type) */
   .tiptap { min-height: 0; padding: 0; font-size: 16px; line-height: 1.6; color: var(--text-primary); }
   /* The Quick entry with nothing but text (Journal, a topic with no fields): room to write */
-  ${({ $roomy }) => ($roomy ? '.tiptap { min-height: 76px; }' : '')}
+  ${({ $roomy }) => ($roomy ? '.tiptap { min-height: 160px; }' : '')}
 `;
 
 /* The formatted recipe page, inset like the card's rows (36px a side, 20px on a narrow card) */
@@ -564,9 +564,9 @@ const TextRow = styled.div`
    its tools in the foot's left beside Delete */
 const PlainText = styled.div<{ $quick?: boolean }>`
   padding: 18px ${CARD_X} 6px;
-  /* The Quick entry: about two and a half lines of room when empty, growing as you type; a little
+  /* The Quick entry: about six lines of room when empty, growing as you type; a little
      room between the topic picker and the first line */
-  ${({ $quick }) => ($quick ? `padding-top: 16px; && .tiptap { min-height: 64px; }
+  ${({ $quick }) => ($quick ? `padding-top: 16px; && .tiptap { min-height: 160px; }
     /* Its question (the placeholder) in italics */
     &&&&& .tiptap p.is-editor-empty:first-child::before { font-style: italic; }` : '')}
   @container entrycard (max-width: 600px) { padding: 14px 20px 4px; }
