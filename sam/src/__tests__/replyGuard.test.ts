@@ -20,8 +20,8 @@ describe('Extended reply guard', () => {
     }
   });
 
-  it('takes Chronicles’ banned words out where they stand alone or lead a sentence, and keeps one emoji at most', () => {
-    expect(run(['Got it, the shed is done. ', 'Lovely work 😊🎉 really.'])).toBe('The shed is done. Lovely work 😊 really.');
+  it('takes Chronicles’ banned words out where they stand alone or lead a sentence, and leaves emojis as written', () => {
+    expect(run(['Got it, the shed is done. ', 'Lovely work 😊🎉 really.'])).toBe('The shed is done. Lovely work 😊🎉 really.');
     expect(run(['Fair. ', 'Understood. ', 'I know. ', 'The plan holds.'])).toBe('The plan holds.');
     expect(run(['Fair enough, ', 'let’s start Monday.'])).toBe('Let’s start Monday.');
     // In the middle of a sentence they are words like any other

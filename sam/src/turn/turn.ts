@@ -303,7 +303,7 @@ async function* extendedTurn(host: SamHost, input: TurnInput, info: ProviderInfo
   if (!built) return;
   const assistantTurnId = newId();
   const outcome = yield* inferStep(host, {
-    // Presence announcements dropped, banned words out where they stand alone, one emoji at most (the owner, 19 December 2026)
+    // Presence announcements dropped, banned words out where they stand alone (the owner, 19 December 2026); emojis allowed
     replyGuard: new ReplyGuard(names.companion),
     host, info, request: built.request, tools: built.tools, toolContext: built.toolContext, turnId: assistantTurnId, signal: input.signal,
   });

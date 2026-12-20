@@ -117,7 +117,7 @@ export async function* inferWithTools(options: {
   /** The assistant turn these calls make (usage is recorded under it, purpose chat). */
   turnId: string;
   signal?: AbortSignal;
-  /** Extended: presence announcements dropped, banned words taken out, one emoji at most (util/replyGuard.ts). */
+  /** Extended: presence announcements dropped, banned words taken out (util/replyGuard.ts). */
   replyGuard?: ReplyGuard;
 }): AsyncGenerator<TurnEvent, InferOutcome> {
   const { host, info, tools, toolContext, signal } = options;

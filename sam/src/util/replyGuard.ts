@@ -8,11 +8,11 @@
  *  - Chronicles' banned words (shared/src/ai/chatStyle.ts, the list in the owner's card) come out
  *    only where they stand as their own sentence ("Fair." "Understood.") or lead one ("Fair enough,
  *    …", "Got it, …"); in the middle of a sentence ("the county fair") they are words like any other;
- *  - the reply keeps at most one emoji (limitEmojis).
+ * Emojis are left as written (the owner allowed them in Extended, 19 December 2026).
  * A sentence is held until it ends (or the reply does), so the reply still streams sentence by
  * sentence. Text is capitalised only where something was taken out of a sentence's start.
  */
-import { BANNED_PHRASES, limitEmojis, MAX_EMOJIS } from '@chronicles/shared';
+import { BANNED_PHRASES } from '@chronicles/shared';
 import { capitalisedStart } from './text.js';
 
 const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -113,7 +113,6 @@ function sentenceEnd(text: string): number {
 
 export class ReplyGuard {
   private held = '';
-  private emojis = 0;
   private started = false;
 
   constructor(private readonly assistantName: string) {}
@@ -159,9 +158,6 @@ export class ReplyGuard {
       text = banned.text;
       removedAtStart = true;
     }
-    // At most MAX_EMOJIS across the whole reply
-    text = limitEmojis(text, Math.max(0, MAX_EMOJIS - this.emojis));
-    this.emojis += countEmojis(text);
     if (!text.trim()) return this.dropped(sentence);
     if (removedAtStart) text = capitalisedStart(text);
     if (!this.started) {
@@ -172,7 +168,3 @@ export class ReplyGuard {
   }
 }
 
-const EMOJI = /\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|\p{Emoji_Modifier})*/gu;
-function countEmojis(text: string): number {
-  return (text.match(EMOJI) ?? []).length;
-}
