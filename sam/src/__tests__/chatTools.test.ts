@@ -11,7 +11,7 @@ describe('Chat tools: delete, edit, reactions', () => {
     const test = scenario();
     test.replies = [
       { text: 'Morning!' },
-      { text: `Noted.\n${memoryNote([{ op: 'add', kind: 'fact', text: 'They have a cat named Pip.', said: 'my cat Pip' }])}` },
+      { text: `Pip is a great name.\n${memoryNote([{ op: 'add', kind: 'fact', text: 'They have a cat named Pip.', said: 'my cat Pip' }])}` },
       { text: 'Sounds lovely.' },
     ];
     const first = doneOf(await test.turn({ message: 'Good morning' }));
@@ -23,7 +23,7 @@ describe('Chat tools: delete, edit, reactions', () => {
     expect(await test.sam.store.memories()).toHaveLength(0);
     // Stored still (turns are never rewritten), with the marker after
     const stored = storedContents(test, id);
-    expect(stored.map(turn => turn.content)).toEqual(['Good morning', 'Morning!', 'I adopted my cat Pip.', 'Noted.', '']);
+    expect(stored.map(turn => turn.content)).toEqual(['Good morning', 'Morning!', 'I adopted my cat Pip.', 'Pip is a great name.', '']);
     expect(stored[4].withdrawsLast).toBe(true);
     // Gone from the conversation view and from what the next turn sends
     expect((await test.sam.conversation(id))!.turns.map(turn => turn.content)).toEqual(['Good morning', 'Morning!']);

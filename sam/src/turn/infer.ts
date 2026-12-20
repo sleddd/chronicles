@@ -5,6 +5,7 @@
  * and is shielded (providers/index.ts).
  */
 import { NeverSayFilter } from '../util/neverSay.js';
+import type { ReplyGuard } from '../util/replyGuard.js';
 import type { ModelCallUsage } from '@chronicles/shared';
 import type { PrivacyShield, ProviderInfo, SamHost, TurnEvent, WriteProposal } from '../contract.js';
 import { HiddenNoteFilter } from '../memory/memoryNote.js';
@@ -76,6 +77,8 @@ export async function* inferWithTools(options: {
   /** The assistant turn these calls make (usage is recorded under it, purpose chat). */
   turnId: string;
   signal?: AbortSignal;
+  /** Extended: presence announcements dropped, banned words taken out, one emoji at most (util/replyGuard.ts). */
+  replyGuard?: ReplyGuard;
 }): AsyncGenerator<TurnEvent, InferOutcome> {
   const { host, info, tools, toolContext, signal } = options;
   const shield = host.shield;
@@ -111,7 +114,8 @@ export async function* inferWithTools(options: {
     let tokens = { ...NO_TOKENS };
     for await (const event of call.run(signal)) {
       if (event.type === 'text') {
-        const text = withSeparator(neverSay.push(restorer.push(filter.push(event.text))));
+        const said = neverSay.push(restorer.push(filter.push(event.text)));
+        const text = withSeparator(options.replyGuard ? options.replyGuard.push(said) : said);
         if (text) yield { type: 'text', text };
       } else {
         content = event.result.content;
@@ -125,8 +129,9 @@ export async function* inferWithTools(options: {
     usage.push(recorded.call);
     yield { type: 'usage', call: recorded.call };
     if (recorded.problem) yield { type: 'step', step: 'infer', ok: false, ms: 0, detail: recorded.problem };
-    const tail = withSeparator(neverSay.push(restorer.push(filter.finish())));
-    const flushed = withSeparator(neverSay.push(restorer.flush()) + neverSay.finish());
+    const guard = (text: string) => (options.replyGuard ? options.replyGuard.push(text) : text);
+    const tail = withSeparator(guard(neverSay.push(restorer.push(filter.finish()))));
+    const flushed = withSeparator(guard(neverSay.push(restorer.flush()) + neverSay.finish()) + (options.replyGuard?.finish() ?? ''));
     if (tail + flushed) yield { type: 'text', text: tail + flushed };
     shown += segmentShown;
     hiddenRaw += filter.hidden;

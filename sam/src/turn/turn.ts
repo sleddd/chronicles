@@ -19,6 +19,7 @@
  */
 import { findBanned, limitEmojis, rewriteInstruction, scrubBanned } from '@chronicles/shared';
 import { withoutBanned } from '../util/neverSay.js';
+import { ReplyGuard } from '../util/replyGuard.js';
 import { aboutThemFrom, isAboutThemEmpty, type AboutThem, type AiTurnRow, type AssistantSettings } from '@chronicles/shared';
 import type { ApprovalOutcome, ProviderInfo, SamHost, TurnEvent, TurnInput, TurnResult, TurnStep, WriteProposal } from '../contract.js';
 import { applyMemoryOperations, revertMemoryChanges } from '../memory/applyMemory.js';
@@ -381,7 +382,10 @@ async function* extendedTurn(host: SamHost, input: TurnInput, info: ProviderInfo
     },
   };
   const assistantTurnId = newId();
+  const replyGuard = new ReplyGuard(names.companion);
   const outcome = yield* inferStep(host, {
+    // Presence announcements dropped, banned words out, one emoji at most (the owner, 19 December 2026)
+    replyGuard,
     host, info, request: replyRequest(info, system, messages), tools, toolContext, turnId: assistantTurnId, signal: input.signal,
   });
   if (!outcome) return;

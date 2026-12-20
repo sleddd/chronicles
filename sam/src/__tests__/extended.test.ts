@@ -133,7 +133,7 @@ describe('Extended: memory notes', () => {
   it('a regenerated reply undoes the last reply\'s memory changes first', async () => {
     const test = scenario();
     test.replies = [
-      { text: `Got it.\n${memoryNote([{ op: 'add', kind: 'event', text: 'They ran 10k on Saturday.', said: 'I ran 10k' }])}` },
+      { text: `Ten kilometres, nice.\n${memoryNote([{ op: 'add', kind: 'event', text: 'They ran 10k on Saturday.', said: 'I ran 10k' }])}` },
       { text: 'Ten kilometres! How did it feel?' },
     ];
     const first = doneOf(await test.turn({ message: 'I ran 10k on Saturday.' }));
@@ -147,7 +147,7 @@ describe('Extended: memory notes', () => {
     // The person's message is answered again, without the old reply
     expect(messagesOf(test.host.providerBodies[1])).toEqual([{ role: 'user', text: 'I ran 10k on Saturday.' }]);
     // Turns are never rewritten: the new reply follows the old
-    expect((await storedTurns(test, first.conversationId!)).map(turn => turn.content)).toEqual(['I ran 10k on Saturday.', 'Got it.', 'Ten kilometres! How did it feel?']);
+    expect((await storedTurns(test, first.conversationId!)).map(turn => turn.content)).toEqual(['I ran 10k on Saturday.', 'Ten kilometres, nice.', 'Ten kilometres! How did it feel?']);
     // And the next turn sends only the reply that stands
     await test.turn({ message: 'Great, thanks.' });
     expect(messagesOf(test.host.providerBodies[2]).map(message => message.text)).toEqual(['I ran 10k on Saturday.', 'Ten kilometres! How did it feel?', 'Great, thanks.']);
