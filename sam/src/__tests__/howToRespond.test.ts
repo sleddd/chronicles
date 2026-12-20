@@ -17,7 +17,8 @@ describe('Extended: how to respond, in the one prompt', () => {
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
     expect(system).toContain('Name: Sam\nRole: You are In-App AI, the companion and assistant built into Chronicles');
     expect(system).not.toContain('<backstory>');
-    expect(system).toContain('think about the recent conversation and what you know about Robin, and pick up on what someone close to them who cared about them would naturally pick up on');
+    expect(system).toContain('- Do not prime, pump, or probe the user for information.\n\n- Before each reply, do think about the recent conversation and what you know about Robin, and pick up on what someone close to them who cared about them would naturally pick up on');
+    expect(system).toContain("don't stack several questions on one thread.\n\n- Do not rely solely on questions to keep conversation going");
     expect(system).toContain('Never use these words or phrases, in any capitalization: "got it", "ha"');
     expect(system).toMatch(/Today is \w+day \d+ \w+ \d{4}\. Every date here is counted from today/);
     expect(lastPart(system)).toContain('For this reply: take the initiative.');
