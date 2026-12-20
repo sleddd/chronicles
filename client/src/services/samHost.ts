@@ -134,6 +134,8 @@ const CHRONICLES_PREFIX = '/api/ai/';
 const ANTHROPIC_ORIGIN = 'https://api.anthropic.com';
 const OPENAI_ORIGIN = 'https://api.openai.com';
 const ANTHROPIC_VERSION = '2023-06-01';
+/** The beta that lets a request carry `fallbacks` (the server-side refusal fallback, as aiAssistant.ts sends it) */
+const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 
 /** The provider paths Sam may use (inference only — no files, batches, fine-tuning or account routes) */
 const PROVIDER_PATHS: Record<AiConfig['provider'], RegExp> = {
@@ -433,6 +435,8 @@ export function createBrowserHost(deps: BrowserHostDeps): SamHost {
       // The SDK's beta list goes in a header (Sam's body can't set headers)
       const betas = cfg.provider === 'anthropic' && Array.isArray(body.betas) ? (body.betas as unknown[]).filter((b): b is string => typeof b === 'string') : [];
       delete body.betas;
+      // `fallbacks` is a beta field: without its header Anthropic refuses the request (400 "Extra inputs are not permitted")
+      if (cfg.provider === 'anthropic' && 'fallbacks' in body && !betas.includes(FALLBACK_BETA)) betas.push(FALLBACK_BETA);
       bodyText = JSON.stringify(body);
       target = url.toString();
       headers = cfg.provider === 'anthropic'

@@ -104,6 +104,11 @@ describe('destinations', () => {
     const body = JSON.parse(String(init.body));
     expect(body.metadata.user_id).toBe(USER_ID);
     expect(body.betas).toBeUndefined();
+
+    // A body with `fallbacks` gets its beta header, or Anthropic answers 400 "Extra inputs are not permitted"
+    await host.request({ destination: 'provider', method: 'POST', path: '/v1/messages', body: { model: 'claude-opus-5-5', fallbacks: 'default' } });
+    const fallbackHeaders = (fetchImpl.mock.calls[1] as unknown as [string, RequestInit])[1].headers as Record<string, string>;
+    expect(fallbackHeaders['anthropic-beta']).toBe('server-side-fallback-2026-07-01');
   });
 
   it('provider: nothing is sent while In-App AI is paused', async () => {
