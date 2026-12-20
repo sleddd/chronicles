@@ -1,10 +1,10 @@
 /* Health → Apple Health, worked out from the Apple Health day records (utils/appleHealthDays.ts).
    Pure: the page (views/AppleHealthView.tsx) only lays these out.
 
-   - The tiles: the latest synced day's steps, sleep, water, exercise and active energy; then
+   - The tiles: the latest synced day's (or the day picked on the page's) steps, sleep, water, exercise and active energy; then
      resting heart rate, heart rate variability and weight from the latest day that has each
      among its other figures (`metrics`), since Apple doesn't record those every day
-   - The last 7 days: steps and hours asleep, one value a day (0 where nothing came in)
+   - The last 7 days (ending on the day picked): steps and hours asleep, one value a day (0 where nothing came in)
    - Workouts in the last 14 days, newest first
    - The latest day's other figures, less the three the tiles show */
 
@@ -107,22 +107,32 @@ export function dayWord(day: string, today: string): string {
 }
 
 /** The figure tile for a metric: its number and unit, and the day when it isn't the latest synced day's */
-function metricTile(name: string, reading: MetricReading | null, latestDate: string | null, today: string): AppleTile {
+function metricTile(name: string, reading: MetricReading | null, latestDate: string | null, today: string, sameDay: string | undefined = 'latest'): AppleTile {
   const figure = reading ? splitFigure(reading.text) : null;
   if (!reading || !figure) return { name, value: UNKNOWN };
   return {
     name,
     value: String(figure.value),
     unit: figure.unit || undefined,
-    caption: reading.date === latestDate ? 'latest' : dayWord(reading.date, today),
+    caption: reading.date === latestDate ? sameDay : dayWord(reading.date, today),
   };
 }
 
-/** The page's eight tiles, in order; "—" for what isn't known */
-export function appleHealthTiles(days: Iterable<AppleHealthDay>, today: string, inPounds: boolean): AppleTile[] {
+/** The day record for one date; null when nothing came in that day */
+export function dayOn(days: Iterable<AppleHealthDay>, date: string): AppleHealthDay | null {
+  for (const day of days) if (day.date === date) return day;
+  return null;
+}
+
+/** The page's eight tiles, in order; "—" for what isn't known. With `on` (a day picked on the page)
+    the first five are that day's own, and the heart and weight tiles the latest on or before it */
+export function appleHealthTiles(days: Iterable<AppleHealthDay>, today: string, inPounds: boolean, on?: string): AppleTile[] {
   const list = [...days];
-  const day = latestDay(list, today);
-  const latestDate = day?.date ?? null;
+  const day = on ? dayOn(list, on) : latestDay(list, today);
+  const latestDate = on ?? day?.date ?? null;
+  const asOf = on ?? today;
+  // A figure from the picked day itself needs no note; from the latest synced day it says "latest"
+  const sameDay = on ? undefined : 'latest';
 
   const steps: AppleTile = day?.steps ? { name: 'Steps', value: wholeNumber(day.steps) } : { name: 'Steps', value: UNKNOWN };
 
@@ -148,24 +158,24 @@ export function appleHealthTiles(days: Iterable<AppleHealthDay>, today: string, 
     ? { name: 'Active energy', value: wholeNumber(day.activeEnergyKcal), unit: 'kcal' }
     : { name: 'Active energy', value: UNKNOWN };
 
-  const restingHeartRate = metricTile('Resting heart rate', latestMetric(list, today, RESTING_HEART_RATE), latestDate, today);
-  const variability = metricTile('Heart rate variability', latestMetric(list, today, HEART_RATE_VARIABILITY), latestDate, today);
+  const restingHeartRate = metricTile('Resting heart rate', latestMetric(list, asOf, RESTING_HEART_RATE), latestDate, today, sameDay);
+  const variability = metricTile('Heart rate variability', latestMetric(list, asOf, HEART_RATE_VARIABILITY), latestDate, today, sameDay);
 
-  const weightReading = latestMetric(list, today, WEIGHT);
+  const weightReading = latestMetric(list, asOf, WEIGHT);
   const kilograms = weightReading ? kilogramsFrom(weightReading.text) : null;
   const weight: AppleTile = weightReading && kilograms !== null
     ? {
       name: 'Weight',
       value: inPounds ? String(Math.round(kilograms * 2.20462262)) : (Math.round(kilograms * 10) / 10).toFixed(1),
       unit: inPounds ? 'lb' : 'kg',
-      caption: weightReading.date === latestDate ? 'latest' : dayWord(weightReading.date, today),
+      caption: weightReading.date === latestDate ? sameDay : dayWord(weightReading.date, today),
     }
     : { name: 'Weight', value: UNKNOWN };
 
   return [steps, sleep, water, exercise, energy, restingHeartRate, variability, weight];
 }
 
-/** The 7 days ending today: each day's short name, steps and hours asleep (0 where none came in) */
+/** The 7 days ending `today` (or the day picked): each day's short name, steps and hours asleep (0 where none came in) */
 export function lastSevenDays(days: Iterable<AppleHealthDay>, today: string): { labels: string[]; steps: number[]; sleepHours: number[]; dates: string[] } {
   const byDate = new Map([...days].map(day => [day.date, day]));
   const dates = Array.from({ length: 7 }, (_, index) => addDays(today, index - 6));
@@ -184,7 +194,7 @@ export interface RecentWorkout extends AppleWorkout {
   date: string;
 }
 
-/** Workouts in the 14 days ending today, newest first (a day's own in the order they started) */
+/** Workouts in the 14 days ending `today` (or the day picked), newest first (a day's own in the order they started) */
 export function recentWorkouts(days: Iterable<AppleHealthDay>, today: string, span = 14): RecentWorkout[] {
   const from = addDays(today, -(span - 1));
   return newestFirst(days)

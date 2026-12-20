@@ -53,6 +53,20 @@ describe('the Apple Health page’s tiles', () => {
     }
   });
 
+  it('a picked day shows its own figures, “—” where it has none, and the heart and weight from on or before it', () => {
+    const on = (name: string, day: string) => appleHealthTiles(days(), TODAY, false, day).find(t => t.name === name)!;
+    expect(on('Steps', '2026-12-16')).toMatchObject({ value: '4,000' });
+    expect(on('Exercise', '2026-12-16')).toMatchObject({ value: '30', unit: 'min' });
+    // Its own day's figure needs no note
+    expect(on('Weight', '2026-12-16')).toMatchObject({ value: '72.5', caption: undefined });
+    // Nothing on the 17th: its own figures are unknown, the heart and weight come from the 16th
+    expect(on('Steps', '2026-12-17').value).toBe('—');
+    expect(on('Water', '2026-12-17').value).toBe('—');
+    expect(on('Weight', '2026-12-17')).toMatchObject({ value: '72.5', caption: 'Dec 16' });
+    // Never from a later day: the 18th's resting heart rate isn't known on the 16th
+    expect(on('Resting heart rate', '2026-12-16').value).toBe('—');
+  });
+
   it('never reads a day after today', () => {
     const list = [...appleHealthDays([record(9, { date: '2026-12-20', steps: 99 }), record(10, { date: '2026-12-19', steps: 10 })]).values()];
     expect(tile('Steps', false, list).value).toBe('10');

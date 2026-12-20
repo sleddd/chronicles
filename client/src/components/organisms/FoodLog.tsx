@@ -313,6 +313,8 @@ const NavIcon = styled.button`
   border-radius: 50%;
   cursor: pointer;
   &:hover { color: var(--text-primary); }
+  &:disabled { opacity: 0.35; cursor: default; }
+  &:disabled:hover { color: var(--text-muted); }
 `;
 
 const DayPick = styled.label`
@@ -335,16 +337,24 @@ const DayPick = styled.label`
   }
 `;
 
-export function DayNavigator({ day, onChange }: { day: string; onChange: (day: string) => void }) {
+/** ‹ Today ›: `max` (a 'YYYY-MM-DD' day) stops Next there, e.g. today where nothing lies ahead */
+export function DayNavigator({ day, onChange, max }: { day: string; onChange: (day: string) => void; max?: string }) {
   const isToday = day === toDateStr(new Date());
+  const atEnd = !!max && day >= max;
   return (
     <DayNav>
       <NavIcon type="button" onClick={() => onChange(shiftDay(day, -1))} aria-label="Previous day">‹</NavIcon>
       <DayPick>
         {isToday ? 'Today' : parseDay(day).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-        <input type="date" value={day} onChange={e => e.target.value && onChange(e.target.value)} aria-label="Day to show" />
+        <input
+          type="date"
+          value={day}
+          max={max}
+          onChange={e => e.target.value && onChange(max && e.target.value > max ? max : e.target.value)}
+          aria-label="Day to show"
+        />
       </DayPick>
-      <NavIcon type="button" onClick={() => onChange(shiftDay(day, 1))} aria-label="Next day">›</NavIcon>
+      <NavIcon type="button" onClick={() => onChange(shiftDay(day, 1))} disabled={atEnd} aria-label="Next day">›</NavIcon>
     </DayNav>
   );
 }

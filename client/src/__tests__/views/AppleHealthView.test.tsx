@@ -25,8 +25,11 @@ const withData = () => setEntries([record(1, {
   appleHealth: { 'Resting heart rate': '58 bpm', 'Respiratory rate': '14 count/min' },
 })]);
 
+const longDate = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+const daysBefore = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return toDateStr(d); };
+
 const tileValue = (name: string) => {
-  const tiles = screen.getByRole('region', { name: 'Latest day' });
+  const tiles = screen.getByRole('region', { name: 'Day' });
   const label = within(tiles).getByText(name);
   return label.closest('div')?.textContent ?? '';
 };
@@ -76,7 +79,7 @@ describe('Health → Apple Health inside Smith', () => {
 
     expect(await screen.findByText('Synced 5 minutes ago')).toBeInTheDocument();
     expect(screen.queryByText('Bring Apple Health into Chronicles')).toBeNull();
-    expect(screen.getByRole('heading', { name: 'Today' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: longDate(today) })).toBeInTheDocument();
     expect(tileValue('Steps')).toContain('8,412');
     expect(tileValue('Resting heart rate')).toContain('58');
     expect(tileValue('Weight')).toContain('—');
@@ -107,11 +110,39 @@ describe('Health → Apple Health in a browser (or on a Mac)', () => {
     expect(screen.queryByRole('button', { name: /Connect|Sync now/ })).toBeNull();
   });
 
+  it('‹ › step through the days: the tiles, charts and other figures follow the day shown, never past today', () => {
+    const yesterday = daysBefore(1);
+    setEntries([
+      record(1, { date: today, steps: 8412, appleHealth: { 'Respiratory rate': '14 count/min' } }),
+      record(2, { date: yesterday, steps: 5120, workouts: [{ kind: 'other', name: 'Yoga', minutes: 30 }], appleHealth: { 'Blood oxygen': '97 %' } }),
+    ]);
+    renderWithRouter(<AppleHealthView />, { route: '/health/apple' });
+    expect(tileValue('Steps')).toContain('8,412');
+    expect(screen.getByRole('button', { name: 'Next day' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Previous day' }));
+    expect(screen.getByRole('heading', { name: longDate(yesterday) })).toBeInTheDocument();
+    expect(tileValue('Steps')).toContain('5,120');
+    expect(within(screen.getByRole('region', { name: 'Other figures' })).getByText('Blood oxygen')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Steps, 7 days to yesterday' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next day' })).not.toBeDisabled();
+
+    // A day with nothing synced says so, its tiles all unknown
+    fireEvent.click(screen.getByRole('button', { name: 'Previous day' }));
+    expect(screen.getByText('Nothing came in from Apple Health this day.')).toBeInTheDocument();
+    expect(tileValue('Steps')).toContain('—');
+    expect(screen.queryByRole('region', { name: 'Other figures' })).toBeNull();
+
+    // The date box picks any day too
+    fireEvent.change(screen.getByLabelText('Day to show'), { target: { value: today } });
+    expect(tileValue('Steps')).toContain('8,412');
+  });
+
   it('without data: a plain empty state pointing to the Smith app', () => {
     renderWithRouter(<AppleHealthView />, { route: '/health/apple' });
     expect(screen.getByText('Nothing has come in from Apple Health yet.')).toBeInTheDocument();
     expect(screen.getByText(/syncs from the Smith app on iPhone or iPad/)).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Latest day' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Day' })).toBeNull();
   });
 
   it('on a Mac (Smith without Apple Health) it reads like a browser', () => {
