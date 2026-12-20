@@ -60,6 +60,9 @@ function useNativeDictation({ onFinalResult }: UseDictationOptions): UseDictatio
   const [interimText, setInterimText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const isListeningRef = useRef(false);
+  // Between speech.stop and its answer: Smith sends the words said just before the
+  // stop as a last speech.final, and they are kept rather than lost
+  const isStoppingRef = useRef(false);
   const onFinalResultRef = useRef(onFinalResult);
   onFinalResultRef.current = onFinalResult;
 
@@ -71,7 +74,7 @@ function useNativeDictation({ onFinalResult }: UseDictationOptions): UseDictatio
         setInterimText(text);
       },
       final: text => {
-        if (!isListeningRef.current) return;
+        if (!isListeningRef.current && !isStoppingRef.current) return;
         noteActivity();
         setInterimText('');
         const trimmed = text.trim();
@@ -104,9 +107,10 @@ function useNativeDictation({ onFinalResult }: UseDictationOptions): UseDictatio
 
   const stopListening = useCallback(() => {
     isListeningRef.current = false;
+    isStoppingRef.current = true;
     setIsListening(false);
     setInterimText('');
-    void stopNativeSpeech().catch(() => {});
+    void stopNativeSpeech().catch(() => {}).finally(() => { isStoppingRef.current = false; });
   }, []);
 
   return { isSupported: true, isListening, interimText, error, startListening, stopListening };

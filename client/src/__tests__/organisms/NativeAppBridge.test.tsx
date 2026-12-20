@@ -100,6 +100,19 @@ describe('dictation inside Smith', () => {
     expect(heard).toEqual(['log my walk']);
   });
 
+  it('keeps the words said just before the stop (Smith sends them as a last final before it answers)', async () => {
+    smith = installFakeSmith({
+      handlers: { 'speech.stop': () => { smith!.emit('speech.final', { text: 'and the last words' }); return { text: 'and the last words' }; } },
+    });
+    const heard: string[] = [];
+    const { result } = renderHook(() => useDictation({ onFinalResult: text => heard.push(text) }));
+    act(() => result.current.startListening());
+    await flush();
+    act(() => result.current.stopListening());
+    await flush();
+    expect(heard).toEqual(['and the last words']);
+  });
+
   it('shows Smith’s error and stops', () => {
     smith = installFakeSmith();
     const { result } = renderHook(() => useDictation({ onFinalResult: () => {} }));
