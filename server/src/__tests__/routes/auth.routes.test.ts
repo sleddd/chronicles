@@ -176,7 +176,7 @@ describe('Auth Routes', () => {
     it('returns 201 on successful registration', async () => {
       (prisma.account.findFirst as any).mockResolvedValue(null);
       (registerTenant as any).mockResolvedValue({
-        account: { id: 1, email: 'test@example.com', username: 'testuser' },
+        account: { id: 1, userId: '5b0e6f0a-3c2d-4e1f-8a9b-1c2d3e4f5a6b', email: 'test@example.com', username: 'testuser' },
         schemaName: 'usr_1_a1b2c3',
       });
 
@@ -185,7 +185,8 @@ describe('Auth Routes', () => {
         .send(validRegisterBody);
 
       expect(res.status).toBe(201);
-      expect(res.body.user).toEqual({ email: 'test@example.com', username: 'testuser' });
+      // The same user as /me and every sign-in: the account's uuid included (the assistant seals its records to it)
+      expect(res.body.user).toEqual({ email: 'test@example.com', username: 'testuser', totpEnabled: false, userId: '5b0e6f0a-3c2d-4e1f-8a9b-1c2d3e4f5a6b' });
       expect(createSession).toHaveBeenCalledWith(1, 'usr_1_a1b2c3', expect.any(Object));
     });
 
@@ -396,6 +397,7 @@ describe('Auth Routes', () => {
   describe('POST /api/auth/login', () => {
     const mockAccount = {
       id: 1,
+      userId: '5b0e6f0a-3c2d-4e1f-8a9b-1c2d3e4f5a6b',
       email: 'test@example.com',
       username: 'testuser',
       passwordHash: AUTH_HASH,
@@ -434,7 +436,7 @@ describe('Auth Routes', () => {
         .send(validLoginBody);
 
       expect(res.status).toBe(200);
-      expect(res.body.user).toEqual({ email: 'test@example.com', username: 'testuser' });
+      expect(res.body.user).toEqual({ email: 'test@example.com', username: 'testuser', userId: '5b0e6f0a-3c2d-4e1f-8a9b-1c2d3e4f5a6b' });
       expect(res.body.encryption).toBeDefined();
       expect(res.body.encryption.encryptionEnabled).toBe(true);
       expect(res.body.encryption.kekSalt).toBe(Buffer.from('salt').toString('base64'));
@@ -1043,8 +1045,10 @@ describe('Auth Routes', () => {
 
       (prisma.account.findUnique as any).mockResolvedValue({
         id: 1,
+        userId: '5b0e6f0a-3c2d-4e1f-8a9b-1c2d3e4f5a6b',
         email: 'test@example.com',
         username: 'testuser',
+        totpEnabled: false,
         recoveryKeyHash: correctHash,
         recoveryKeySalt: 'd'.repeat(32),
         tenantSchemaName: 'usr_1_a1b2c3',
@@ -1077,7 +1081,7 @@ describe('Auth Routes', () => {
         where: { accountId: 1, revokedAt: null },
         data: { revokedAt: expect.any(Date), revokedReason: 'recovery' },
       });
-      expect(res.body.user).toEqual({ email: 'test@example.com', username: 'testuser' });
+      expect(res.body.user).toEqual({ email: 'test@example.com', username: 'testuser', totpEnabled: false, userId: '5b0e6f0a-3c2d-4e1f-8a9b-1c2d3e4f5a6b' });
       expect(res.body.encryption).toBeDefined();
       expect(res.body.encryption.recoveryWrappedMK).toBeUndefined();
     });

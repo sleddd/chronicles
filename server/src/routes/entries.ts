@@ -506,8 +506,8 @@ router.delete('/:id', async (req, res) => {
     // for the owner to put back (and for the app to undo for a short while)
     if (req.auth!.assistant && !(await assistantMayDelete(req.auth!.tenantSchemaName, id))) {
       const accountId = req.auth!.accountId;
-      // The day's budget, room in the list, the copy, the public links and the
-      // delete, all under one lock: a refused delete removes nothing
+      // Room in the list, the copy, the public links and the delete, all
+      // under one lock: a refused delete removes nothing
       const kept = await assistantDeletePost(req.auth!.tenantSchemaName, id, req.auth!.sessionId,
         () => deleteSharesForEntry(accountId, id));
       if (kept === 'unseen') {

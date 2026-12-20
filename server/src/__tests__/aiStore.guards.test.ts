@@ -1,7 +1,7 @@
 /**
  * What holds the assistant's AI store apart, checked without a database:
  *  - which AI store routes a Chronicles AI app (assistant) session may call —
- *    never turning the store off, nor deleting a conversation;
+ *    never turning the store on or off, nor deleting a conversation;
  *  - no account gets the store at sign-up or from `migrate:tenants`: only
  *    POST /api/ai/enable makes it;
  *  - the share and public-shelf routes can't reach it: they read only their
@@ -24,7 +24,7 @@ const source = (path: string) => readFileSync(new URL(path, import.meta.url), 'u
 
 describe('An assistant session and the AI store', () => {
   const allowed: [string, string][] = [
-    ['GET', '/api/ai/enable'], ['POST', '/api/ai/enable'],
+    ['GET', '/api/ai/enable'],
     ['GET', '/api/ai/memories'], ['PUT', `/api/ai/memories/${ID}`], ['DELETE', `/api/ai/memories/${ID}`],
     ['GET', '/api/ai/letters'], ['PUT', `/api/ai/letters/${ID}`], ['DELETE', `/api/ai/letters/${ID}`],
     ['GET', '/api/ai/conversations'], ['PUT', `/api/ai/conversations/${ID}`],
@@ -36,8 +36,8 @@ describe('An assistant session and the AI store', () => {
   });
 
   const refused: [string, string][] = [
-    // The person's choices, made in Chronicles itself
-    ['DELETE', '/api/ai/enable'],
+    // The person's choices, made in Chronicles itself (turning it on follows the consent dialog there)
+    ['POST', '/api/ai/enable'], ['DELETE', '/api/ai/enable'],
     ['DELETE', `/api/ai/conversations/${ID}`],
     // Turns are never changed, by anyone
     ['PUT', `/api/ai/conversations/${ID}/turns`], ['DELETE', `/api/ai/conversations/${ID}/turns`],
@@ -56,7 +56,7 @@ describe('An assistant session and the AI store', () => {
 
   it('the AI store rules are exactly these', () => {
     const rules = ASSISTANT_RULES.filter(r => /api\\?\/ai\\?\//.test(r.path.source)).map(r => r.method);
-    expect(rules.sort()).toEqual(['DELETE', 'GET', 'GET', 'GET', 'GET', 'POST', 'POST', 'PUT', 'PUT']);
+    expect(rules.sort()).toEqual(['DELETE', 'GET', 'GET', 'GET', 'GET', 'POST', 'PUT', 'PUT']);
   });
 });
 

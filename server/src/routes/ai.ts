@@ -5,8 +5,9 @@
  * checked against the contract in shared/src/ai/wire.ts.
  *
  * An account has the store only once Extended is turned on (POST /enable).
- * Until then, and after DELETE /enable with keep=false, every route here but
- * /enable answers 404 { error: AI_STORE_NOT_ENABLED }.
+ * Until then, while it is switched off (DELETE /enable with keep=true, the
+ * data kept) and after DELETE /enable with keep=false (the data deleted),
+ * every route here but /enable answers 404 { error: AI_STORE_NOT_ENABLED }.
  *
  * Nothing here logs a body or a ciphertext: errors are logged by their codes.
  */
@@ -17,8 +18,8 @@ import {
   putAiConversationSchema, putAiLetterSchema, putAiMemorySchema, putAiUserSummarySchema,
 } from '@chronicles/shared';
 import {
-  AI_USER_SUMMARY_ID, aiStoreTablesExist, appendAiTurn, deleteAiConversation, dropAiStoreTables, ensureAiStoreTables,
-  forgetAiStore, getAiUserSummary, isMissingAiTable, listAiRecords, listAiTurns, putAiRecord, tombstoneAiRecord,
+  AI_USER_SUMMARY_ID, aiStoreEnabled, appendAiTurn, deleteAiConversation, dropAiStoreTables, ensureAiStoreTables,
+  getAiUserSummary, isMissingAiTable, listAiRecords, listAiTurns, putAiRecord, switchOffAiStore, tombstoneAiRecord,
   type AiListedTable, type PutAiRecordResult, type StoredAiRow, type StoredAiTurn,
 } from '../db/aiStoreQueries.js';
 import { AI_STORE_LIMIT_BYTES } from '../utils/storageLimits.js';
@@ -37,28 +38,29 @@ const AI_PAGE_BYTES = 16 * 1024 * 1024;
 const AI_PAGE_ROWS = 5000;
 const TURNS_DEFAULT = 200;
 const TURNS_MAX = 1000;
+// Versions and seqs are INTEGER columns: past these, refused (400) rather than failing the cast
+const MAX_VERSION = 2_147_483_647;
 const MAX_SEQ = 2_147_483_647;
 // Lists running at once per account, in this process (each holds a page in memory)
 const listGate = readGate('ai', 3);
 
 // The contract's own field schemas, so ids and times are checked exactly as the device's
 const idSchema = aiMemoryRowSchema.shape.id;
-const isoSchema = aiMemoryRowSchema.shape.updatedAt;
+const isoTimeSchema = aiMemoryRowSchema.shape.updatedAt;
 
 /** Logged by code only: a database error's message can carry values from the statement. */
-function logError(where: string, err: unknown): void {
-  const e = err as { name?: string; code?: string; meta?: { code?: string } } | null;
-  console.error(`AI store ${where} error:`, [e?.name, e?.code, e?.meta?.code].filter(Boolean).join(' ') || 'Unknown error');
+function logError(where: string, error: unknown): void {
+  const failure = error as { name?: string; code?: string; meta?: { code?: string } } | null;
+  console.error(`AI store ${where} error:`, [failure?.name, failure?.code, failure?.meta?.code].filter(Boolean).join(' ') || 'Unknown error');
 }
 
-/** An error answer: a table found missing means the store was turned off (maybe on another instance). */
-function fail(res: Response, req: Request, where: string, err: unknown, message: string): void {
-  if (isMissingAiTable(err)) {
-    forgetAiStore(req.auth!.tenantSchemaName);
+/** An error answer: a table found missing means the store was dropped (maybe on another instance). */
+function fail(res: Response, where: string, error: unknown, message: string): void {
+  if (isMissingAiTable(error)) {
     res.status(404).json(NOT_ENABLED);
     return;
   }
-  logError(where, err);
+  logError(where, error);
   res.status(500).json({ error: message });
 }
 
@@ -68,18 +70,18 @@ function decodeSealed(value: string): Buffer | null {
   return bytes.toString('base64') === value ? bytes : null;
 }
 
-const iso = (d: unknown): string | null => (d instanceof Date ? d.toISOString() : d == null ? null : String(d));
-const b64 = (b: unknown): string | null => (b == null ? null : Buffer.from(b as Uint8Array).toString('base64'));
+const toIsoTime = (value: unknown): string | null => (value instanceof Date ? value.toISOString() : value == null ? null : String(value));
+const toBase64 = (bytes: unknown): string | null => (bytes == null ? null : Buffer.from(bytes as Uint8Array).toString('base64'));
 
 /** A stored record as the wire carries it (wire.ts row schemas). */
 function serializeRow(row: StoredAiRow): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
+  const serialized: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(row)) {
-    if (key === 'ciphertext' || key === 'iv') out[key] = b64(value);
-    else if (value instanceof Date) out[key] = value.toISOString();
-    else out[key] = typeof value === 'bigint' ? Number(value) : value;
+    if (key === 'ciphertext' || key === 'iv') serialized[key] = toBase64(value);
+    else if (value instanceof Date) serialized[key] = value.toISOString();
+    else serialized[key] = typeof value === 'bigint' ? Number(value) : value;
   }
-  return out;
+  return serialized;
 }
 
 function serializeTurn(row: StoredAiTurn) {
@@ -87,9 +89,9 @@ function serializeTurn(row: StoredAiTurn) {
     id: row.id,
     conversationId: row.conversationId,
     seq: Number(row.seq),
-    ciphertext: b64(row.ciphertext),
-    iv: b64(row.iv),
-    createdAt: iso(row.createdAt),
+    ciphertext: toBase64(row.ciphertext),
+    iv: toBase64(row.iv),
+    createdAt: toIsoTime(row.createdAt),
   };
 }
 
@@ -106,7 +108,7 @@ function parseId(req: Request, res: Response, param = 'id'): string | null {
 function parseSince(req: Request, res: Response): string | null | undefined {
   const raw = req.query.since;
   if (raw === undefined || raw === '') return null;
-  const since = isoSchema.safeParse(raw);
+  const since = isoTimeSchema.safeParse(raw);
   if (!since.success) {
     res.status(400).json({ error: 'Invalid since' });
     return undefined;
@@ -116,18 +118,20 @@ function parseSince(req: Request, res: Response): string | null | undefined {
 
 /** The sealed value of a PUT or POST body, decoded; null (answered 400) when it isn't exact base64. */
 function sealedBytes(res: Response, ciphertext: string, iv: string): { ciphertext: Buffer; iv: Buffer } | null {
-  const c = decodeSealed(ciphertext);
-  const i = decodeSealed(iv);
-  if (!c || !i) {
+  const ciphertextBytes = decodeSealed(ciphertext);
+  const ivBytes = decodeSealed(iv);
+  if (!ciphertextBytes || !ivBytes) {
     res.status(400).json({ error: 'Invalid ciphertext' });
     return null;
   }
-  return { ciphertext: c, iv: i };
+  return { ciphertext: ciphertextBytes, iv: ivBytes };
 }
 
-/** Versions and seqs are int columns: past the largest, refused (400) rather than failing the cast. */
-function tooBig(res: Response, ...numbers: number[]): boolean {
-  if (numbers.every(n => n < MAX_SEQ)) return false;
+/** A version or seq past its column's largest value: refused (400). */
+function refuseIfTooLarge(res: Response, numbers: { versions?: number[]; seqs?: number[] }): boolean {
+  const versionsFit = (numbers.versions ?? []).every(version => version <= MAX_VERSION);
+  const seqsFit = (numbers.seqs ?? []).every(seq => seq <= MAX_SEQ);
+  if (versionsFit && seqsFit) return false;
   res.status(400).json({ error: 'Number too large' });
   return true;
 }
@@ -135,36 +139,40 @@ function tooBig(res: Response, ...numbers: number[]): boolean {
 function answerPut(res: Response, result: PutAiRecordResult): void {
   if (result === 'conflict') { res.status(409).json(VERSION_CONFLICT); return; }
   if (result === 'full') { res.status(413).json(STORE_FULL); return; }
+  if (result === 'not-enabled') { res.status(404).json(NOT_ENABLED); return; }
+  // Written now, or already stored exactly as sent (a retry whose answer was lost): the same answer
   res.json({ row: serializeRow(result.row) });
 }
 
 // =============================================================================
-// Turning the store on and off (the only routes for an account without one)
+// Turning the store on and off (the only routes while it is off)
 // =============================================================================
 
-// GET /api/ai/enable — whether the account has its AI store (the server's only view of "Extended")
+// GET /api/ai/enable — whether the account's store is there and switched on (the server's only view of "Extended")
 router.get('/enable', async (req, res) => {
   try {
-    res.json({ enabled: await aiStoreTablesExist(req.auth!.tenantSchemaName) });
-  } catch (err) {
-    logError('status', err);
+    res.json({ enabled: await aiStoreEnabled(req.auth!.tenantSchemaName) });
+  } catch (error) {
+    logError('status', error);
     res.status(500).json({ error: 'Failed to load the assistant’s storage' });
   }
 });
 
-// POST /api/ai/enable — make the AI store (idempotent: an existing one is kept as it is)
+// POST /api/ai/enable — make the AI store if it isn't there and switch it on
+// (idempotent: records kept while it was off are there again as they were)
 router.post('/enable', aiStoreSwitchLimiter, async (req, res) => {
   try {
     await ensureAiStoreTables(req.auth!.tenantSchemaName);
     res.json({ enabled: true });
-  } catch (err) {
-    logError('enable', err);
+  } catch (error) {
+    logError('enable', error);
     res.status(500).json({ error: 'Failed to turn on the assistant’s storage' });
   }
 });
 
-// DELETE /api/ai/enable { keep } — turn Extended off. keep=true deletes nothing
-// (the client stops using the store; it is there if Extended comes back);
+// DELETE /api/ai/enable { keep } — turn Extended off. keep=true switches the
+// store off and deletes nothing: every route but this one answers "not
+// enabled" until POST /enable, which brings the data back as it was.
 // keep=false drops every AI table, and the data with them
 router.delete('/enable', aiStoreSwitchLimiter, async (req, res) => {
   const parsed = disableAiStoreSchema.safeParse(req.body);
@@ -173,29 +181,27 @@ router.delete('/enable', aiStoreSwitchLimiter, async (req, res) => {
     return;
   }
   try {
-    const schema = req.auth!.tenantSchemaName;
-    if (parsed.data.keep) {
-      res.json({ enabled: await aiStoreTablesExist(schema) });
-      return;
-    }
-    await dropAiStoreTables(schema);
+    const schemaName = req.auth!.tenantSchemaName;
+    if (parsed.data.keep) await switchOffAiStore(schemaName);
+    else await dropAiStoreTables(schemaName);
     res.json({ enabled: false });
-  } catch (err) {
-    logError('disable', err);
+  } catch (error) {
+    logError('disable', error);
     res.status(500).json({ error: 'Failed to turn off the assistant’s storage' });
   }
 });
 
-// Everything below needs the store
+// Everything below needs the store, switched on. Asked on every request: a
+// switch made on another instance counts at once
 router.use(async (req: Request, res: Response, next: NextFunction) => {
   try {
-    if (!(await aiStoreTablesExist(req.auth!.tenantSchemaName))) {
+    if (!(await aiStoreEnabled(req.auth!.tenantSchemaName))) {
       res.status(404).json(NOT_ENABLED);
       return;
     }
     next();
-  } catch (err) {
-    logError('lookup', err);
+  } catch (error) {
+    logError('lookup', error);
     res.status(500).json({ error: 'Failed to load the assistant’s storage' });
   }
 });
@@ -210,9 +216,14 @@ function listRoute(table: AiListedTable) {
     if (since === undefined) return;
     try {
       const page = await listAiRecords(req.auth!.tenantSchemaName, table, since, { maxBytes: AI_PAGE_BYTES, maxRows: AI_PAGE_ROWS });
-      res.json({ rows: page.rows.map(serializeRow), more: page.more });
-    } catch (err) {
-      fail(res, req, `list ${table}`, err, 'Failed to load the assistant’s storage');
+      res.json({
+        rows: page.rows.map(serializeRow),
+        more: page.more,
+        // Memories and letters: when the newest tombstone removed for good was last changed (wire.ts AiRowsResponse)
+        ...(page.prunedThrough !== undefined && { prunedThrough: toIsoTime(page.prunedThrough) }),
+      });
+    } catch (error) {
+      fail(res, `list ${table}`, error, 'Failed to load the assistant’s storage');
     }
   };
 }
@@ -233,13 +244,13 @@ for (const [path, table, schema] of [
       res.status(400).json({ error: body.error.issues[0].message });
       return;
     }
-    if (tooBig(res, body.data.version)) return;
+    if (refuseIfTooLarge(res, { versions: [body.data.version] })) return;
     const sealed = sealedBytes(res, body.data.ciphertext, body.data.iv);
     if (!sealed) return;
     try {
       answerPut(res, await putAiRecord(req.auth!.tenantSchemaName, table, { id, ...sealed, version: body.data.version }, AI_STORE_LIMIT_BYTES));
-    } catch (err) {
-      fail(res, req, `save ${table}`, err, 'Failed to save');
+    } catch (error) {
+      fail(res, `save ${table}`, error, 'Failed to save');
     }
   });
 
@@ -249,13 +260,17 @@ for (const [path, table, schema] of [
     if (!id) return;
     try {
       const row = await tombstoneAiRecord(req.auth!.tenantSchemaName, table, id);
+      if (row === 'not-enabled') {
+        res.status(404).json(NOT_ENABLED);
+        return;
+      }
       if (!row) {
         res.status(404).json({ error: 'Not found' });
         return;
       }
       res.json({ row: serializeRow(row) });
-    } catch (err) {
-      fail(res, req, `delete ${table}`, err, 'Failed to delete');
+    } catch (error) {
+      fail(res, `delete ${table}`, error, 'Failed to delete');
     }
   });
 }
@@ -276,7 +291,7 @@ router.put('/conversations/:id', async (req, res) => {
     res.status(400).json({ error: body.error.issues[0].message });
     return;
   }
-  if (tooBig(res, body.data.version, body.data.summarizedThroughSeq)) return;
+  if (refuseIfTooLarge(res, { versions: [body.data.version], seqs: [body.data.summarizedThroughSeq] })) return;
   const sealed = sealedBytes(res, body.data.ciphertext, body.data.iv);
   if (!sealed) return;
   try {
@@ -289,23 +304,29 @@ router.put('/conversations/:id', async (req, res) => {
         { column: 'summary_updated_at', value: body.data.summaryUpdatedAt, cast: 'timestamptz' },
       ],
     }, AI_STORE_LIMIT_BYTES));
-  } catch (err) {
-    fail(res, req, 'save conversation', err, 'Failed to save');
+  } catch (error) {
+    fail(res, 'save conversation', error, 'Failed to save');
   }
 });
 
-// DELETE /api/ai/conversations/:id — the conversation and all its turns, for good
+// DELETE /api/ai/conversations/:id — the conversation and all its turns, for
+// good: its id is retired, so it can't be created again
 router.delete('/conversations/:id', async (req, res) => {
   const id = parseId(req, res);
   if (!id) return;
   try {
-    if (!(await deleteAiConversation(req.auth!.tenantSchemaName, id))) {
+    const outcome = await deleteAiConversation(req.auth!.tenantSchemaName, id);
+    if (outcome === 'not-enabled') {
+      res.status(404).json(NOT_ENABLED);
+      return;
+    }
+    if (outcome === 'not-found') {
       res.status(404).json({ error: 'Not found' });
       return;
     }
     res.json({ deleted: true });
-  } catch (err) {
-    fail(res, req, 'delete conversation', err, 'Failed to delete');
+  } catch (error) {
+    fail(res, 'delete conversation', error, 'Failed to delete');
   }
 });
 
@@ -313,10 +334,10 @@ router.delete('/conversations/:id', async (req, res) => {
 router.get('/conversations/:id/turns', listGate, async (req, res) => {
   const id = parseId(req, res);
   if (!id) return;
-  const afterRaw = req.query.afterSeq;
-  const limitRaw = req.query.limit;
-  const afterSeq = afterRaw === undefined ? 0 : Number(afterRaw);
-  const limit = limitRaw === undefined ? TURNS_DEFAULT : Number(limitRaw);
+  const afterSeqParam = req.query.afterSeq;
+  const limitParam = req.query.limit;
+  const afterSeq = afterSeqParam === undefined ? 0 : Number(afterSeqParam);
+  const limit = limitParam === undefined ? TURNS_DEFAULT : Number(limitParam);
   if (!Number.isInteger(afterSeq) || afterSeq < 0 || afterSeq > MAX_SEQ || !Number.isInteger(limit) || limit < 1 || limit > TURNS_MAX) {
     res.status(400).json({ error: 'Invalid afterSeq or limit' });
     return;
@@ -328,13 +349,14 @@ router.get('/conversations/:id/turns', listGate, async (req, res) => {
       return;
     }
     res.json({ rows: page.rows.map(serializeTurn), more: page.more });
-  } catch (err) {
-    fail(res, req, 'list turns', err, 'Failed to load the conversation');
+  } catch (error) {
+    fail(res, 'list turns', error, 'Failed to load the conversation');
   }
 });
 
 // POST /api/ai/conversations/:id/turns — append one turn: seq exactly one past
-// the last. Turns are never changed (there is no route to)
+// the last (201). The same turn sent again, its first answer lost, is answered
+// with the stored one (200). Turns are never changed (there is no route to)
 router.post('/conversations/:id/turns', async (req, res) => {
   const conversationId = parseId(req, res);
   if (!conversationId) return;
@@ -343,19 +365,20 @@ router.post('/conversations/:id/turns', async (req, res) => {
     res.status(400).json({ error: body.error.issues[0].message });
     return;
   }
-  if (tooBig(res, body.data.seq)) return;
+  if (refuseIfTooLarge(res, { seqs: [body.data.seq] })) return;
   const sealed = sealedBytes(res, body.data.ciphertext, body.data.iv);
   if (!sealed) return;
   try {
     const result = await appendAiTurn(req.auth!.tenantSchemaName,
       { conversationId, id: body.data.id, seq: body.data.seq, ...sealed }, AI_STORE_LIMIT_BYTES);
+    if (result === 'not-enabled') { res.status(404).json(NOT_ENABLED); return; }
     if (result === 'no-conversation') { res.status(404).json({ error: 'Conversation not found' }); return; }
     if (result === 'out-of-order') { res.status(409).json({ error: AI_TURN_OUT_OF_ORDER }); return; }
     if (result === 'id-taken') { res.status(409).json({ error: 'That turn id is taken' }); return; }
     if (result === 'full') { res.status(413).json(STORE_FULL); return; }
-    res.status(201).json({ row: serializeTurn(result.row) });
-  } catch (err) {
-    fail(res, req, 'append turn', err, 'Failed to save the turn');
+    res.status(result.repeated ? 200 : 201).json({ row: serializeTurn(result.row) });
+  } catch (error) {
+    fail(res, 'append turn', error, 'Failed to save the turn');
   }
 });
 
@@ -368,8 +391,8 @@ router.get('/user-summary', async (req, res) => {
   try {
     const row = await getAiUserSummary(req.auth!.tenantSchemaName);
     res.json({ row: row ? serializeRow(row) : null });
-  } catch (err) {
-    fail(res, req, 'load user summary', err, 'Failed to load the summary');
+  } catch (error) {
+    fail(res, 'load user summary', error, 'Failed to load the summary');
   }
 });
 
@@ -380,7 +403,7 @@ router.put('/user-summary', async (req, res) => {
     res.status(400).json({ error: body.error.issues[0].message });
     return;
   }
-  if (tooBig(res, body.data.version)) return;
+  if (refuseIfTooLarge(res, { versions: [body.data.version] })) return;
   const sealed = sealedBytes(res, body.data.ciphertext, body.data.iv);
   if (!sealed) return;
   try {
@@ -388,8 +411,8 @@ router.put('/user-summary', async (req, res) => {
       id: AI_USER_SUMMARY_ID, ...sealed, version: body.data.version,
       readable: [{ column: 'compiled_at', value: body.data.compiledAt, cast: 'timestamptz' }],
     }, AI_STORE_LIMIT_BYTES));
-  } catch (err) {
-    fail(res, req, 'save user summary', err, 'Failed to save the summary');
+  } catch (error) {
+    fail(res, 'save user summary', error, 'Failed to save the summary');
   }
 });
 

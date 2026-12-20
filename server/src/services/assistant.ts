@@ -18,12 +18,12 @@
  *   It may also delete any other entry it can see (not hidden from AI), but
  *   only with a copy kept first in the list of changes, until the owner puts
  *   it back under the same id or removes it (it never expires)
- *   (assistantDeletePost, db/assistantHistory.ts). No daily limit; none
- *   while that list is full. The
- *   server can't tell a task from a journal entry, so keeping these deletes to
- *   tasks is the app's own rule. It may undo such a delete itself, within
- *   ASSISTANT_UNDO_MS, and only one its own session made (checked in the
- *   route); everything else in the list of changes is the owner's.
+ *   (assistantDeletePost, db/assistantHistory.ts). There is no daily limit,
+ *   but none while that list is full. The server can't tell a task from a
+ *   journal entry, so keeping these deletes to tasks is the app's own rule.
+ *   It may undo such a delete itself, within ASSISTANT_UNDO_MS, and only one
+ *   its own session made (checked in the route); everything else in the list
+ *   of changes is the owner's.
  *   It may create a few topics for its data (ASSISTANT_TOPICS_PER_DAY), never
  *   rename, reorder or delete one.
  * - Limited reading: entries hidden from AI are left out (routes/entries.ts),
@@ -37,11 +37,12 @@
  *   keeps it from the model, which is the app's own rule: Smith's sync leaves
  *   bills out of what its companion reads while it's kept. A change keeps the
  *   version it replaces and a delete the whole record (assistantDeleteFinance),
- *   for the owner to put back; new records and deletes have their day's budgets.
+ *   for the owner to put back; new records have their day's budget (deletes have none).
  * - The assistant's AI store (Extended only, routes/ai.ts): its own sealed
- *   memories, letters, conversations, turns and user summary. It may turn the
- *   store on, read and write it and tombstone a memory or letter; never turn
- *   it off or delete a conversation (the person's choices, made in Chronicles).
+ *   memories, letters, conversations, turns and user summary. It may ask
+ *   whether the store is on, read and write it and tombstone a memory or
+ *   letter; never turn it on or off nor delete a conversation (the person's
+ *   choices, made in Chronicles: turning it on follows the consent dialog there).
  *   These are the assistant's own records, not the journal's: the version rule
  *   on each write (routes/ai.ts) is what keeps a stale write out, and nothing
  *   is kept for the owner to put back.
@@ -134,7 +135,7 @@ export const ASSISTANT_RULES: Rule[] = [
   { method: 'PUT', path: new RegExp(`^/api/entries/${ID}$`) },
   // Its own creation within the undo window, or its own data (assistantOwned)
   // at any age, deleted outright. Any other entry it can see only with a copy
-  // kept first for the owner to put back, a few a day (checked in the route)
+  // kept first for the owner to put back (checked in the route; no daily limit)
   { method: 'DELETE', path: new RegExp(`^/api/entries/${ID}$`) },
   // Its own undo: putting back an entry its own session deleted, within the
   // undo window (checked in the route). The rest of the list is the owner's
@@ -165,11 +166,11 @@ export const ASSISTANT_RULES: Rule[] = [
 
   // The assistant's AI store (Extended only; routes/ai.ts): its own memories,
   // letters, conversations, turns and user summary, all sealed on the device.
-  // Turning the store on, reading and writing it, tombstoning a memory or
-  // letter. Never turning it off (DELETE /api/ai/enable) nor deleting a
-  // conversation and its turns: those are the person's choices, made in Chronicles
+  // Asking whether the store is on, reading and writing it, tombstoning a
+  // memory or letter. Never turning it on (POST /api/ai/enable: the person
+  // does, after the consent dialog in Chronicles) or off (DELETE), nor deleting
+  // a conversation and its turns: those are the person's choices, made in Chronicles
   { method: 'GET', path: /^\/api\/ai\/enable$/ },
-  { method: 'POST', path: /^\/api\/ai\/enable$/ },
   { method: 'GET', path: /^\/api\/ai\/(memories|letters|conversations)$/ },
   { method: 'PUT', path: new RegExp(`^/api/ai/(memories|letters|conversations)/${UUID}$`) },
   { method: 'DELETE', path: new RegExp(`^/api/ai/(memories|letters)/${UUID}$`) },

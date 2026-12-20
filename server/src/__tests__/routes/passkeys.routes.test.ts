@@ -8,7 +8,7 @@ delete process.env.CLIENT_URL;
 delete process.env.WEBAUTHN_RP_ID;
 
 const ACCOUNT = {
-  id: 1, email: 'olivia@example.com', username: 'olivia', tenantSchemaName: 'usr_1_a1b2c3',
+  id: 1, userId: '5b0e6f0a-3c2d-4e1f-8a9b-1c2d3e4f5a6b', email: 'olivia@example.com', username: 'olivia', tenantSchemaName: 'usr_1_a1b2c3',
   passwordHash: 'auth1$hash', totpEnabled: false, totpSecret: null, totpBackupCodes: [] as string[],
 };
 let selector = 'aabbccddee11';
@@ -231,6 +231,8 @@ describe('passkeys', () => {
       const res = await request(app).post('/api/auth/passkey/verify').send({ response: key.assertion(body.options.challenge) });
       expect(res.status).toBe(200);
       expect(res.body.user.email).toBe('olivia@example.com');
+      // The same user as /me and every sign-in: the account's uuid included (the assistant seals its records to it)
+      expect(res.body.user).toMatchObject({ userId: ACCOUNT.userId, totpEnabled: false });
       expect(res.body.passkey).toEqual({ credentialId: key.credentialId, ...WRAP });
       // Never the password wrap
       expect(res.body.encryption).toBeUndefined();

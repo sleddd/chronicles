@@ -527,14 +527,9 @@ describe.skipIf(!local)('AI app change history and hidden list (real Postgres)',
       expect(await contentOf(id)).toBe('keep me');
       await h.clearAssistantChanges(SCHEMA);
 
-      // However many it deleted today (the owner, 18 December 2026: no limit), the delete goes through
+      // With room in the list the delete goes through: there is no daily limit (the owner, 18 December 2026)
       keptId(await h.assistantDeletePost(SCHEMA, id, 77));
-      // Owner clearing the list doesn't give the budget back
       await h.clearAssistantChanges(SCHEMA);
-      const counted = await db.$queryRawUnsafe<{ n: bigint }[]>(
-        `SELECT COUNT(*) AS n FROM ${SCHEMA}.assistant_new_records WHERE kind = 'entry-deletion' AND created_at > NOW() - interval '1 day'`);
-      expect(Number(counted[0].n)).toBe(1);
-      await db.$executeRawUnsafe(`DELETE FROM ${SCHEMA}.assistant_new_records WHERE kind = 'entry-deletion'`);
     });
 
     it('the app’s own undo: only its session’s delete, only within the window, only a deletion', async () => {

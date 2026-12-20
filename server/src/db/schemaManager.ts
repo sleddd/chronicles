@@ -3,7 +3,6 @@ import { prisma } from './prisma.js';
 import { escapeSchema } from './escapeSchema.js';
 import { MAIN_SHARD, shardClient, shardForNewAccount, tenantDb, forgetTenant } from './shards.js';
 import { financeTableStatements, doseRecordStatements, postSyncStatements, postReservationStatements, taxonomyReservationStatements } from './tenantQueries.js';
-import { forgetAiStore } from './aiStoreQueries.js';
 
 // =============================================================================
 // Tenant Schema Manager
@@ -120,7 +119,6 @@ async function dropTenantSchema(schemaName: string, shardId?: number): Promise<v
   const escaped = escapeSchema(schemaName);
   const db = shardId === undefined ? await tenantDb(escaped) : shardClient(shardId);
   await db.$executeRawUnsafe(`DROP SCHEMA IF EXISTS ${escaped} CASCADE`);
-  forgetAiStore(escaped);
   forgetTenant(escaped);
 }
 

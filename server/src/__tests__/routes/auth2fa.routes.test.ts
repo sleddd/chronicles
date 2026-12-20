@@ -108,6 +108,7 @@ let nextAccountId = 100;
 function twoFAAccount(secret: string, backupCodes: string[] = []) {
   return {
     id: nextAccountId++,
+    userId: '5b0e6f0a-3c2d-4e1f-8a9b-1c2d3e4f5a6b',
     email: 'test@example.com',
     username: 'testuser',
     passwordHash: AUTH_HASH,
@@ -264,6 +265,8 @@ describe('2FA hardening', () => {
       const first = await request(app).post('/api/auth/login/2fa')
         .send({ pendingToken: await pendingTokenFor(app, account), code });
       expect(first.status).toBe(200);
+      // The same user as /me and every sign-in: the account's uuid included
+      expect(first.body.user).toMatchObject({ userId: account.userId, email: account.email });
 
       const replay = await request(app).post('/api/auth/login/2fa')
         .send({ pendingToken: await pendingTokenFor(app, account), code });

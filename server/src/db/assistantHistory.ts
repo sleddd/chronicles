@@ -450,7 +450,6 @@ export async function assistantDeletePost(
                 'hiddenTopics', to_jsonb($3::int[]))
        FROM ${s}.posts p WHERE p.id = $1
        RETURNING id::int AS id`, id, sessionId, hiddenTopics);
-    // Counted for the day's budget, by the copy's id (each delete once)
     // Old rows have no further use
     await tx.$executeRawUnsafe(`DELETE FROM ${s}.assistant_new_records WHERE created_at < NOW() - interval '2 days'`);
     await tx.$executeRawUnsafe(`DELETE FROM ${s}.assistant_wrote WHERE kind = 'entry' AND ref = $1`, String(id));

@@ -19,9 +19,8 @@ import { sharedState } from '../services/sharedState.js';
 import { issueConfirmToken } from '../services/confirmTokens.js';
 import { passkeyUserHandle, webauthnConfig } from '../services/webauthn.js';
 import { logSecurityEvent } from '../utils/securityLogger.js';
-import { beginPending2FA, confirmGate, confirmIdentity, countConfirmFailure, rememberKnownDevice, rememberSignInNetwork, secondFactorGate, sendIfHasherBusy, setSessionCookie, trustedForSignIn } from './auth.js';
+import { beginPending2FA, confirmGate, confirmIdentity, countConfirmFailure, rememberKnownDevice, rememberSignInNetwork, secondFactorGate, sendIfHasherBusy, setSessionCookie, signedInUser, trustedForSignIn } from './auth.js';
 import { beginSignIn, cancelSignIns, endSignIn, signInStillWanted } from './authState.js';
-import { previewField } from '../services/previews.js';
 
 /*
  * Passkeys: sign in and open the journal with one touch.
@@ -219,7 +218,7 @@ router.post('/passkey/verify', authLimiter, async (req, res) => {
     rememberKnownDevice(res, account);
     setSessionCookie(res, token);
     res.json({
-      user: { ...previewField(account.id), email: account.email, username: account.username, totpEnabled: account.totpEnabled },
+      user: signedInUser(account),
       passkey: wrapOf(passkey),
     });
   } catch (err) {

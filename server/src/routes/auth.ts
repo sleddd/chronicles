@@ -1026,9 +1026,7 @@ router.post('/register', registerLimiter, authLimiter, async (req, res) => {
     logSecurityEvent('register_success', { accountId: account.id, ip: req.ip });
     rememberKnownDevice(res, { id: account.id, email, passwordHash, totpEnabled: false, totpSecret: null });
     setSessionCookie(res, token);
-    res.status(201).json({
-      user: { ...previewField(account.id), email: account.email, username: account.username },
-    });
+    res.status(201).json({ user: signedInUser({ ...account, totpEnabled: false }) });
   } catch (err) {
     if (sendIfHasherBusy(err, res)) return;
     console.error('Registration error:', err instanceof Error ? err.message : 'Unknown error');
@@ -1084,8 +1082,8 @@ async function changeSignInAndSignOutOthers(
   ]);
 }
 
-/** The signed-in user as /me and the sign-in answers give it. */
-function signedInUser(account: { id: number; userId: string; email: string; username: string; totpEnabled: boolean }) {
+/** The signed-in user as /me and every sign-in answer give it (password, 2FA, passkey, recovery, registration). */
+export function signedInUser(account: { id: number; userId: string; email: string; username: string; totpEnabled: boolean }) {
   return {
     ...previewField(account.id), email: account.email, username: account.username, totpEnabled: account.totpEnabled,
     // The account's own uuid: the assistant binds each sealed AI-store record to it (aiRecordAad)
@@ -1727,7 +1725,7 @@ router.post('/recover', strictLimiter, async (req, res) => {
 
     setSessionCookie(res, token);
     res.json({
-      user: { ...previewField(account.id), email: account.email, username: account.username },
+      user: signedInUser(account),
       encryption: {
         encryptionEnabled: account.encryptionEnabled,
         kekSalt: newKekSalt,

@@ -6,6 +6,7 @@
  */
 import { z } from 'zod';
 import { tokenCountsSchema } from './usage.js';
+import { AI_SEALED_MAX } from './wire.js';
 
 const ISO_DATE = z.string().datetime({ offset: true });
 const UUID = z.string().uuid();
@@ -66,13 +67,48 @@ export const aiMemoryChangeSchema = z.object({
 });
 export type AiMemoryChange = z.infer<typeof aiMemoryChangeSchema>;
 
+/** The most memory changes one turn may record. */
+export const AI_TURN_MAX_MEMORY_CHANGES = 50;
+
+/**
+ * The most a turn may take once written out, in UTF-8 bytes of its JSON — what the server takes sealed:
+ *
+ *   AI_SEALED_MAX.turns base64 characters       1,500,000
+ *   hold 3 bytes for every 4 characters     →   1,125,000 bytes of ciphertext
+ *   less AES-GCM's 16-byte tag              →   1,124,984 bytes of JSON
+ *
+ * The field caps below count characters, and a character is up to 3 bytes in UTF-8 (up to 6 in JSON for
+ * a control character written as \u0000), so a turn within every field cap can still be too big sealed:
+ * content (200,000) + sent (400,000) + 50 memory changes (each two memories of about 5,000 characters)
+ * is about 1.1 million characters, which in Chinese or Japanese text is over 3 million bytes. The whole
+ * turn is checked against this too, so a turn the schema accepts always fits the server's limit.
+ */
+export const AI_TURN_MAX_BYTES = Math.floor(AI_SEALED_MAX.turns / 4) * 3 - 16;
+
+/** The length in UTF-8 bytes of a string (counted without encoding it). */
+export function utf8ByteLength(text: string): number {
+  let bytes = 0;
+  for (let index = 0; index < text.length; index++) {
+    const codeUnit = text.charCodeAt(index);
+    if (codeUnit < 0x80) bytes += 1;
+    else if (codeUnit < 0x800) bytes += 2;
+    else if (codeUnit >= 0xd800 && codeUnit <= 0xdbff && index + 1 < text.length
+      && text.charCodeAt(index + 1) >= 0xdc00 && text.charCodeAt(index + 1) <= 0xdfff) {
+      // A surrogate pair: one character outside the Basic Multilingual Plane, 4 bytes
+      bytes += 4;
+      index++;
+    } else bytes += 3;
+  }
+  return bytes;
+}
+
 /** A turn: the record, verbatim and never rewritten. */
 export const aiTurnSchema = z.object({
   role: z.enum(['person', 'assistant']),
   content: z.string().max(200_000),
   /** The model that wrote an assistant turn. */
   model: z.string().max(120).optional(),
-  memoryChanges: z.array(aiMemoryChangeSchema).default([]),
+  memoryChanges: z.array(aiMemoryChangeSchema).max(AI_TURN_MAX_MEMORY_CHANGES).default([]),
   /** Tokens and estimated cost of the model calls that made an assistant turn. */
   usage: z.object({ tokens: tokenCountsSchema, costUsd: z.number().nullable(), provider: z.string(), model: z.string() }).optional(),
   /** Exactly what was sent for an assistant turn (the developer panel and "what was sent"). */
@@ -82,6 +118,11 @@ export const aiTurnSchema = z.object({
   withdrawsLast: z.boolean().optional(),
   /** SHA-256 (base64) of the previous turn's ciphertext; "" for the first. A missing or reordered turn breaks the chain. */
   previousTurnHash: z.string().max(64),
+}).superRefine((turn, context) => {
+  // The whole turn, as it is sealed (JSON, UTF-8): within what the server takes (AI_TURN_MAX_BYTES)
+  if (utf8ByteLength(JSON.stringify(turn)) > AI_TURN_MAX_BYTES) {
+    context.addIssue({ code: 'custom', message: 'This turn is too large to save' });
+  }
 });
 export type AiTurn = z.infer<typeof aiTurnSchema>;
 

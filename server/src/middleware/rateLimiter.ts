@@ -206,9 +206,10 @@ export const aiRefusalLimiter = rateLimit({
 
 /**
  * Turning the assistant's AI store on or off (POST / DELETE /api/ai/enable):
- * each one creates or drops five tables, so an account can't churn the
+ * each one may create or drop its tables, so an account can't churn the
  * database's catalog with it. A person flips Extended a few times at most.
- * Per account (its browsers and the AI app together), in this instance's memory.
+ * Per account, in this instance's memory (only the person's own sessions may
+ * call these: the AI app can't, services/assistant.ts).
  */
 export const aiStoreSwitchLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
