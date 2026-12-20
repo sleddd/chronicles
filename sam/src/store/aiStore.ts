@@ -1,11 +1,13 @@
 /**
  * The AI store over the host: rows go to and from the "chronicles" destination as ciphertext;
- * every record is sealed and opened by the host with associated data binding it to the account,
+ * every record is sealed and opened by the host (the AI data key; records from before it, the
+ * master key, until moveToAiKey moves them) with associated data binding it to the account,
  * its table, its id and its version (`aiRecordAad`), so a row swapped between records or
  * accounts, or an older version passed off as current, fails to open.
  *  - Memories, letters, conversations and the user summary: saved with version + 1 (1 creates),
  *    opened with the row's own version.
- *  - Turns: append-only, never updated; sealed with `aiTurnAad`, which binds each to its
+ *  - Turns: append-only, never otherwise updated (sealed again in place only by the move to the
+ *    AI data key, store/moveToAiKey.ts); sealed with `aiTurnAad`, which binds each to its
  *    conversation and seq as well (turns sealed before that, with `aiRecordAad` at version 1, still
  *    open); each carries the SHA-256 of the previous turn's ciphertext (`previousTurnHash`),
  *    checked when turns are read.
@@ -24,7 +26,8 @@ import {
   type AiConversation, type AiConversationRow, type AiLetter, type AiLetterRow, type AiMemory, type AiMemoryRow, type AiTable,
   type AiTurn, type AiTurnRow, type AiUserSummary, type AiUserSummaryRow,
 } from '@chronicles/shared';
-import type { SamHost, Sealed, Stored } from '../contract.js';
+import type { AiStoreStatus } from '@chronicles/shared';
+import type { Sealed, StoreHost, Stored } from '../contract.js';
 import { AI_ROUTES } from './routes.js';
 import { errorMessage, isPlainObject } from '../util/text.js';
 
@@ -106,7 +109,7 @@ function integrityOf(plain: unknown): ConversationIntegrity | undefined {
 }
 
 export class AiStore {
-  constructor(private readonly host: SamHost) {}
+  constructor(private readonly host: StoreHost) {}
 
   // ---- the wire ----
 
@@ -177,9 +180,10 @@ export class AiStore {
 
   // ---- status ----
 
-  async status(): Promise<{ enabled: boolean }> {
+  async status(): Promise<AiStoreStatus> {
     const data = await this.call('GET', AI_ROUTES.enable);
-    return { enabled: isPlainObject(data) && data.enabled === true };
+    const record = isPlainObject(data) ? data : {};
+    return { enabled: record.enabled === true, ...(typeof record.exists === 'boolean' ? { exists: record.exists } : {}) };
   }
 
   // ---- memories ----
@@ -427,6 +431,14 @@ export class AiStore {
   /** Appends a turn: sealed, chained to the previous turn's ciphertext, at exactly the next seq. Returns its ciphertext (the next turn's link). */
   async appendTurn(conversationId: string, id: string, seq: number, turn: Omit<TurnRecord, 'previousTurnHash'>, previousCiphertext: string | null): Promise<string> {
     return (await this.appendTurnRow(conversationId, id, seq, turn, previousCiphertext)).ciphertext;
+  }
+
+  /**
+   * A turn's sealed value replaced in place (the move to the AI data key): the same id, conversation and seq. The
+   * server refuses (404) a turn that isn't there at exactly those, so this never makes or moves one.
+   */
+  async resealTurn(conversationId: string, id: string, seq: number, sealed: Sealed): Promise<void> {
+    await this.call('PUT', AI_ROUTES.turn(conversationId, id), { seq, ...sealed });
   }
 
   /** appendTurn, also answering the stored row (its createdAt is the server's time for the turn). */

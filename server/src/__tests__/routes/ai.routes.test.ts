@@ -14,6 +14,7 @@ import { errorHandler } from '../../middleware/errorHandler.js';
 vi.mock('../../db/aiStoreQueries.js', () => ({
   AI_USER_SUMMARY_ID: '00000000-0000-0000-0000-000000000000',
   aiStoreEnabled: vi.fn(),
+  aiStoreStatus: vi.fn(),
   ensureAiStoreTables: vi.fn().mockResolvedValue(undefined),
   switchOffAiStore: vi.fn().mockResolvedValue(undefined),
   dropAiStoreTables: vi.fn().mockResolvedValue(undefined),
@@ -24,6 +25,7 @@ vi.mock('../../db/aiStoreQueries.js', () => ({
   deleteAiConversation: vi.fn(),
   listAiTurns: vi.fn(),
   appendAiTurn: vi.fn(),
+  resealAiTurn: vi.fn(),
   getAiUserSummary: vi.fn(),
 }));
 vi.mock('../../middleware/rateLimiter.js', () => ({
@@ -32,8 +34,8 @@ vi.mock('../../middleware/rateLimiter.js', () => ({
 
 import aiRouter, { AI_BODY_LIMIT_BYTES } from '../../routes/ai.js';
 import {
-  aiStoreEnabled, ensureAiStoreTables, switchOffAiStore, dropAiStoreTables, listAiRecords, putAiRecord,
-  tombstoneAiRecord, deleteAiConversation, listAiTurns, appendAiTurn, getAiUserSummary,
+  aiStoreEnabled, aiStoreStatus, ensureAiStoreTables, switchOffAiStore, dropAiStoreTables, listAiRecords, putAiRecord,
+  tombstoneAiRecord, deleteAiConversation, listAiTurns, appendAiTurn, resealAiTurn, getAiUserSummary,
 } from '../../db/aiStoreQueries.js';
 import { AI_STORE_LIMIT_BYTES } from '../../utils/storageLimits.js';
 
@@ -70,6 +72,7 @@ const STORE_ROUTES: [string, string, unknown?][] = [
   ['delete', `/api/ai/conversations/${ID}`],
   ['get', `/api/ai/conversations/${ID}/turns`],
   ['post', `/api/ai/conversations/${ID}/turns`, { id: TURN_ID, seq: 1, ciphertext: CIPHER, iv: IV }],
+  ['put', `/api/ai/conversations/${ID}/turns/${TURN_ID}`, { seq: 1, ciphertext: CIPHER, iv: IV }],
   ['get', '/api/ai/user-summary'],
   ['put', '/api/ai/user-summary', { ...putBody(), compiledAt: T0.toISOString() }],
 ];
@@ -92,14 +95,17 @@ describe('AI store routes', () => {
       const res = await send(method, path, body);
       expect(res.status).toBe(404);
       expect(res.body).toEqual({ error: AI_STORE_NOT_ENABLED });
-      for (const query of [listAiRecords, putAiRecord, tombstoneAiRecord, deleteAiConversation, listAiTurns, appendAiTurn, getAiUserSummary, ensureAiStoreTables]) {
+      for (const query of [listAiRecords, putAiRecord, tombstoneAiRecord, deleteAiConversation, listAiTurns, appendAiTurn, resealAiTurn, getAiUserSummary, ensureAiStoreTables]) {
         expect(query).not.toHaveBeenCalled();
       }
     });
 
-    it('GET /enable says it is off, and makes nothing', async () => {
+    it('GET /enable says it is off (and whether its data is kept), and makes nothing', async () => {
+      (aiStoreStatus as any).mockResolvedValueOnce({ enabled: false, exists: false });
       const res = await request(app).get('/api/ai/enable');
-      expect(res.body).toEqual({ enabled: false });
+      expect(res.body).toEqual({ enabled: false, exists: false });
+      (aiStoreStatus as any).mockResolvedValueOnce({ enabled: false, exists: true });
+      expect((await request(app).get('/api/ai/enable')).body).toEqual({ enabled: false, exists: true });
       expect(ensureAiStoreTables).not.toHaveBeenCalled();
     });
 
@@ -134,10 +140,10 @@ describe('AI store routes', () => {
     });
 
     it('GET answers what the database says, every time (nothing remembered between requests)', async () => {
-      (aiStoreEnabled as any).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-      expect((await request(app).get('/api/ai/enable')).body).toEqual({ enabled: true });
-      expect((await request(app).get('/api/ai/enable')).body).toEqual({ enabled: false });
-      expect(aiStoreEnabled).toHaveBeenCalledTimes(2);
+      (aiStoreStatus as any).mockResolvedValueOnce({ enabled: true, exists: true }).mockResolvedValueOnce({ enabled: false, exists: true });
+      expect((await request(app).get('/api/ai/enable')).body).toEqual({ enabled: true, exists: true });
+      expect((await request(app).get('/api/ai/enable')).body).toEqual({ enabled: false, exists: true });
+      expect(aiStoreStatus).toHaveBeenCalledTimes(2);
     });
 
     it('a write that finds the store switched off under the lock answers AI_STORE_NOT_ENABLED', async () => {
@@ -145,12 +151,13 @@ describe('AI store routes', () => {
       (tombstoneAiRecord as any).mockResolvedValue('not-enabled');
       (deleteAiConversation as any).mockResolvedValue('not-enabled');
       (appendAiTurn as any).mockResolvedValue('not-enabled');
+      (resealAiTurn as any).mockResolvedValue('not-enabled');
       for (const [method, path, body] of STORE_ROUTES.filter(([method]) => method !== 'get')) {
         const res = await send(method, path, body);
         expect(res.status, `${method} ${path}`).toBe(404);
         expect(res.body).toEqual({ error: AI_STORE_NOT_ENABLED });
       }
-      for (const query of [putAiRecord, tombstoneAiRecord, deleteAiConversation, appendAiTurn]) (query as any).mockReset();
+      for (const query of [putAiRecord, tombstoneAiRecord, deleteAiConversation, appendAiTurn, resealAiTurn]) (query as any).mockReset();
     });
 
     it('DELETE keep=false drops the store', async () => {
@@ -354,12 +361,50 @@ describe('AI store routes', () => {
       expect(res.status).toBe(201);
     });
 
-    it('there is no route that changes a turn', async () => {
-      for (const method of ['put', 'patch', 'delete'] as const) {
-        const res = await request(app)[method](`/api/ai/conversations/${ID}/turns/${TURN_ID}`).send({ ciphertext: CIPHER, iv: IV });
+    it('a turn is never deleted or patched; the one change is its sealed value, replaced in place', async () => {
+      for (const method of ['patch', 'delete'] as const) {
+        const res = await request(app)[method](`/api/ai/conversations/${ID}/turns/${TURN_ID}`).send({ seq: 1, ciphertext: CIPHER, iv: IV });
         expect(res.status).toBe(404);
       }
       expect(appendAiTurn).not.toHaveBeenCalled();
+      expect(resealAiTurn).not.toHaveBeenCalled();
+    });
+
+    it('PUT turn (sealed again): the id and conversation from the path, the seq from the body, under the store cap', async () => {
+      (resealAiTurn as any).mockResolvedValueOnce({ row: { id: TURN_ID, conversationId: ID, seq: 2, ciphertext: CIPHER_BYTES, iv: IV_BYTES, createdAt: T0 } });
+      const ok = await request(app).put(`/api/ai/conversations/${ID}/turns/${TURN_ID}`).send({ seq: 2, ciphertext: CIPHER, iv: IV });
+      expect(ok.status).toBe(200);
+      expect(ok.body.row).toEqual({ id: TURN_ID, conversationId: ID, seq: 2, ciphertext: CIPHER, iv: IV, createdAt: T0.toISOString() });
+      const [schema, input, cap] = (resealAiTurn as any).mock.calls[0];
+      expect([schema, cap]).toEqual([SCHEMA, AI_STORE_LIMIT_BYTES]);
+      expect(input).toEqual({ conversationId: ID, id: TURN_ID, seq: 2, ciphertext: CIPHER_BYTES, iv: IV_BYTES });
+
+      // No such turn at that id, conversation and seq: nothing is made (404); a full store is 413
+      (resealAiTurn as any).mockResolvedValueOnce('not-found');
+      const missing = await request(app).put(`/api/ai/conversations/${ID}/turns/${TURN_ID}`).send({ seq: 2, ciphertext: CIPHER, iv: IV });
+      expect(missing.status).toBe(404);
+      expect(missing.body).toEqual({ error: 'Turn not found' });
+      (resealAiTurn as any).mockResolvedValueOnce('full');
+      expect((await request(app).put(`/api/ai/conversations/${ID}/turns/${TURN_ID}`).send({ seq: 2, ciphertext: CIPHER, iv: IV })).status).toBe(413);
+    });
+
+    it('PUT turn refuses before the database: oversized, seq 0, a missing seq, bad ids', async () => {
+      const base = { seq: 1, ciphertext: CIPHER, iv: IV };
+      for (const body of [{ ...base, ciphertext: 'A'.repeat(AI_SEALED_MAX.turns + 4) }, { ...base, seq: 0 }, { ...base, seq: undefined }, { ...base, seq: 2 ** 31 }, { ...base, iv: 'short' }]) {
+        expect((await request(app).put(`/api/ai/conversations/${ID}/turns/${TURN_ID}`).send(body)).status).toBe(400);
+      }
+      expect((await request(app).put(`/api/ai/conversations/${ID}/turns/42`).send(base)).status).toBe(400);
+      expect((await request(app).put(`/api/ai/conversations/42/turns/${TURN_ID}`).send(base)).status).toBe(400);
+      expect(resealAiTurn).not.toHaveBeenCalled();
+    });
+
+    it('PUT turn is refused to the Chronicles AI app’s session, whatever its allowlist says', async () => {
+      const assistantApp = express();
+      assistantApp.use((req, _res, next) => { req.auth = { ...TEST_AUTH, assistant: true } as typeof req.auth; next(); });
+      assistantApp.use('/api/ai', express.json({ limit: AI_BODY_LIMIT_BYTES, inflate: false }), aiRouter);
+      const res = await request(assistantApp).put(`/api/ai/conversations/${ID}/turns/${TURN_ID}`).send({ seq: 1, ciphertext: CIPHER, iv: IV });
+      expect(res.status).toBe(403);
+      expect(resealAiTurn).not.toHaveBeenCalled();
     });
   });
 

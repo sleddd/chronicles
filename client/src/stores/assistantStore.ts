@@ -11,7 +11,9 @@ import type { OrbExpression, OrbMode } from '../components/atoms/ChatOrb.js';
  *  - the last daily summary run of this session (Extended), shown quietly in the assistant's view;
  *  - the minor lock: the writer seemed to be under 18 (in the chat or a letter request), so the chat
  *    and letters stay paused until the owner signs in again (it goes with the session);
- *  - the AI data deleted (all of it, or one conversation), so the open chat lets go of what is gone.
+ *  - the AI data deleted (all of it, or one conversation), so the open chat lets go of what is gone;
+ *  - a reply the chat's urgent pause holds back that is stored (Extended), so turning Extended off
+ *    withdraws it first, while Sam still can (AssistantModeSwitch).
  * Memory only: dropped with the session (resetAssistantStore).
  */
 
@@ -33,6 +35,8 @@ interface AssistantState {
   minorLocked: boolean;
   /** The last deletion of AI data in this session: one conversation (its id), or everything (null) */
   aiDataDeleted: { conversationId: string | null; at: number } | null;
+  /** The stored conversation whose last reply the urgent pause holds back (it must be withdrawn unless Keep talking replaces it), or null */
+  heldReplyIn: string | null;
   setSettings: (settings: AssistantSettings, loaded: boolean) => void;
   setChatOpen: (open: boolean) => void;
   toggleChat: () => void;
@@ -42,6 +46,9 @@ interface AssistantState {
   setDailySummary: (run: DailySummaryRun | null) => void;
   lockForMinor: () => void;
   noteAiDataDeleted: (conversationId?: string) => void;
+  setHeldReplyIn: (conversationId: string | null) => void;
+  /** The held reply's conversation, taken (so only one caller withdraws it) */
+  takeHeldReply: () => string | null;
 }
 
 const initial = {
@@ -54,9 +61,10 @@ const initial = {
   dailySummary: null,
   minorLocked: false,
   aiDataDeleted: null,
+  heldReplyIn: null,
 };
 
-export const useAssistantStore = create<AssistantState>(set => ({
+export const useAssistantStore = create<AssistantState>((set, get) => ({
   ...initial,
   setSettings: (settings, loaded) => set({ settings, loaded }),
   setChatOpen: chatOpen => set({ chatOpen }),
@@ -67,6 +75,12 @@ export const useAssistantStore = create<AssistantState>(set => ({
   setDailySummary: dailySummary => set({ dailySummary }),
   lockForMinor: () => set({ minorLocked: true }),
   noteAiDataDeleted: conversationId => set({ aiDataDeleted: { conversationId: conversationId ?? null, at: Date.now() } }),
+  setHeldReplyIn: heldReplyIn => set({ heldReplyIn }),
+  takeHeldReply: () => {
+    const held = get().heldReplyIn;
+    if (held) set({ heldReplyIn: null });
+    return held;
+  },
 }));
 
 /** Sign-out / lock: nothing about the assistant stays in memory. */

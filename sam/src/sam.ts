@@ -2,15 +2,18 @@
  * Sam, the assistant: stateless turn-in/turn-out. `createSam(host)` returns the assistant for one
  * app; every call reads what it needs through the host (the mode included, on every call: nothing
  * is cached between calls). Plan: docs/SAM_HARNESS_PLAN.md.
- * The one thing an instance holds is the daily summary run in progress: calls made while one runs
- * (the automatic run, "Update now") share it instead of running it twice at once. Another tab or
- * window is another instance: the app keeps those to one run (a Web Lock), and the summary's
- * version check keeps a second save from losing the person's edits.
+ * What an instance holds: the daily summary run in progress — calls made while one runs
+ * (the automatic run, "Update now") share it instead of running it twice at once (another tab or
+ * window is another instance: the app keeps those to one run with a Web Lock, and the summary's
+ * version check keeps a second save from losing the person's edits) — and which of turns and the
+ * move to the AI data key is writing turns (`storeGate`), so a turn never chains to a turn the move
+ * is sealing again.
  */
-import type { ConversationDetail, ConversationListItem, DailySummaryResult, Sam, SamHost } from './contract.js';
+import type { ConversationDetail, ConversationListItem, DailySummaryResult, Sam, SamHost, TurnEvent, TurnInput } from './contract.js';
 import { writeLetter } from './letters.js';
 import { namesFor } from './prompts/systemPrompt.js';
 import { AiStore } from './store/aiStore.js';
+import { moveToAiKey } from './store/moveToAiKey.js';
 import { createStoreApi } from './store/storeApi.js';
 import { recapConversation, standingTurns } from './summary/recap.js';
 import { withdrawLastExchange } from './turn/withdraw.js';
@@ -20,8 +23,67 @@ import { systemPromptReadout } from './turn/promptReadout.js';
 
 const isExtended = async (host: SamHost): Promise<boolean> => (await host.assistant()).mode === 'extended';
 
+/**
+ * Turns (and withdrawals) and the move to the AI data key take turns writing turns in one instance: a turn waits
+ * while a conversation is being moved, and the move waits for the turns under way to end (a turn that reads a
+ * conversation, then a model's reply later appends to it, must not chain to a turn the move sealed again in
+ * between). Another tab is another instance: the move reads each conversation's turns again until none are new,
+ * and moves those too. (Sam has no timers: a turn always ends, with its reply, an error or its AbortSignal.)
+ */
+export function createStoreGate() {
+  let turnsUnderWay = 0;
+  let idleListeners: (() => void)[] = [];
+  let moveStep: Promise<void> | null = null;
+  const settledStep = async () => { while (moveStep) await moveStep; };
+  return {
+    /** A turn or withdrawal starts (after any conversation being moved); call what it answers when it ends. */
+    async enter(): Promise<() => void> {
+      await settledStep();
+      turnsUnderWay++;
+      let left = false;
+      return () => {
+        if (left) return;
+        left = true;
+        turnsUnderWay--;
+        if (turnsUnderWay > 0) return;
+        const listeners = idleListeners;
+        idleListeners = [];
+        for (const listener of listeners) listener();
+      };
+    },
+    /** One step of the move, once no turn is under way. */
+    async exclusive<Result>(work: () => Promise<Result>): Promise<Result> {
+      await settledStep();
+      while (turnsUnderWay > 0) {
+        await new Promise<void>(resolve => { idleListeners.push(resolve); });
+        await settledStep();
+      }
+      // (Set before anything awaits, so a turn starting now waits for this step)
+      const step = work();
+      const settled = step.then(() => undefined, () => undefined);
+      moveStep = settled;
+      try {
+        return await step;
+      } finally {
+        if (moveStep === settled) moveStep = null;
+      }
+    },
+  };
+}
+
 export function createSam(host: SamHost): Sam {
   const store = new AiStore(host);
+  const storeGate = createStoreGate();
+
+  /** A turn, once no conversation is being moved; the move waits for it in turn. */
+  async function* gatedTurn(input: TurnInput): AsyncGenerator<TurnEvent> {
+    const leave = await storeGate.enter();
+    try {
+      yield* runTurn(host, input);
+    } finally {
+      leave();
+    }
+  }
 
   // The daily summary run in progress, and whether it was forced
   let summaryRun: { promise: Promise<DailySummaryResult>; force: boolean } | null = null;
@@ -112,7 +174,7 @@ export function createSam(host: SamHost): Sam {
   return {
     store: createStoreApi(host),
     writeLetter: request => writeLetter(host, request),
-    turn: input => runTurn(host, input),
+    turn: input => gatedTurn(input),
     conversations,
     conversation,
     dailySummary,
@@ -121,7 +183,13 @@ export function createSam(host: SamHost): Sam {
     systemPrompt: options => systemPromptReadout(host, options),
     deleteLastExchange: async conversationId => {
       if (!(await isExtended(host))) return;
-      await withdrawLastExchange(host, conversationId, store);
+      const leave = await storeGate.enter();
+      try {
+        await withdrawLastExchange(host, conversationId, store);
+      } finally {
+        leave();
+      }
     },
+    moveToAiKey: options => moveToAiKey(host, { ...options, exclusive: work => storeGate.exclusive(work) }),
   };
 }

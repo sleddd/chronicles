@@ -6,12 +6,14 @@
  *  - it asks for a *destination* ("chronicles" or "provider"); the host adds the address and the
  *    credentials, so the only two places Sam can reach are the ones the host maps (the allowlist
  *    holds by construction);
- *  - it asks the host to seal and open records; the key stays with the host.
+ *  - it asks the host to seal and open records; the key stays with the host. The AI store is sealed
+ *    with the AI data key (made on the device, kept sealed with the master key: a password change
+ *    re-encrypting the journal re-wraps that one key); Sam never sees either key.
  * Hosts: the browser (chronicles/client), Node (tests, synthetic accounts only), Swift (later).
  * Plan: docs/SAM_HARNESS_PLAN.md.
  */
 import type {
-  AiApp, AiConversation, AiLetter, AiMemory, AiMemoryChange, AiTable, AiUserSummary, AssistantSettings, ModelCallUsage, ModelPrice,
+  AiApp, AiConversation, AiLetter, AiMemory, AiMemoryChange, AiStoreStatus, AiTable, AiUserSummary, AssistantSettings, ModelCallUsage, ModelPrice,
   AboutYouAnswers, LetterWriter, SaveTargets, TokenCounts, UserSummarySection,
 } from '@chronicles/shared';
 
@@ -57,8 +59,11 @@ export interface PrivacyShield {
   restore(text: string): string;
 }
 
-/** A record sealed by the host (AES-GCM, master key, with `aad`). */
+/** A record sealed by the host (AES-GCM with `aad`: the AI data key, or the master key for a record sealed before that key existed). */
 export interface Sealed { ciphertext: string; iv: string }
+
+/** A record opened, and whether it was under the AI data key (false: still under the master key, from before that key). */
+export interface OpenedWithKey { plaintext: string; underAiKey: boolean }
 
 /** Why the AI may not be used right now (no consent, paused after declined requests, blocked), or null. */
 export type AiHold = string | null;
@@ -108,9 +113,16 @@ export interface SamHost {
   aiHold(): Promise<AiHold>;
   provider(): Promise<ProviderInfo>;
   request(request: HostRequest): Promise<HostResponse>;
-  /** Seal / open a record with the account key and the given associated data (`aiRecordAad`). */
+  /**
+   * Seal a record of the AI store with the AI data key and the given associated data (`aiRecordAad`, `aiTurnAad`).
+   * The key is the host's own (it makes it the first time it is needed) and never enters Sam. Sam seals and opens
+   * nothing but AI store records with these.
+   */
   seal(plaintext: string, aad: string): Promise<Sealed>;
+  /** Open a record of the AI store: with the AI data key, else (a record sealed before that key existed) the master key. Rejects as WebCrypto does (OperationError) when neither opens it. */
   open(sealed: Sealed, aad: string): Promise<string>;
+  /** As open, also saying which key the record was under: for the one-time move to the AI data key (`moveToAiKey`). A host without it has nothing to move. */
+  openWithKeyKind?(sealed: Sealed, aad: string): Promise<OpenedWithKey>;
   /** SHA-256 of a string, base64 (turn hash chain). */
   sha256(text: string): Promise<string>;
   shield: PrivacyShield;
@@ -124,9 +136,27 @@ export interface SamHost {
   recordUsage(call: ModelCallUsage): Promise<void>;
 }
 
+/** What the AI store itself uses of the host: the move to the AI data key runs on just this (a re-encryption has no full host). */
+export type StoreHost = Pick<SamHost, 'request' | 'now' | 'accountUserId' | 'seal' | 'open' | 'openWithKeyKind' | 'sha256'>;
+
 // ---------------------------------------------------------------------------------------------
 // What Sam gives back
 // ---------------------------------------------------------------------------------------------
+
+/** How far the move to the AI data key has got: records looked at, of all there are. */
+export interface AiKeyMoveProgress { done: number; total: number }
+
+/** What the move to the AI data key did. */
+export interface AiKeyMoveResult {
+  /** Every record that opens is under the AI data key now: the host can note the move done. */
+  complete: boolean;
+  /** Records sealed again with the AI data key, by table. */
+  moved: Record<AiTable, number>;
+  /** Records neither key opens (they didn't open before the move either): left as they are, never a reason the move is incomplete. */
+  unreadable: number;
+  /** What it found or left: a record that kept changing while it moved (then `complete` is false), a turn whose chain was already broken (kept broken, so it is still reported). */
+  problems: string[];
+}
 
 export type TurnStep = 'conversation' | 'load' | 'build' | 'infer' | 'remember' | 'save' | 'recap' | 'title';
 
@@ -167,6 +197,8 @@ export interface TurnInput {
   eatingConcern?: boolean;
   /** Standard mode: the open chat so far (nothing is stored in Standard). */
   openChat?: { role: 'person' | 'assistant'; content: string }[];
+  /** Cancels the turn. Extended: aborted before its reply is saved, the reply isn't stored (nor its memory changes); the person's
+   *  message is, and the turn ends without `done`. */
   signal?: AbortSignal;
 }
 
@@ -235,7 +267,8 @@ export interface Stored<Value> {
  * seals with the associated data; an edit made here is marked editedByPerson.
  */
 export interface AiStoreApi {
-  status(): Promise<{ enabled: boolean }>;
+  /** `enabled`: there and switched on; `exists`: there at all, on or off (where the server says). */
+  status(): Promise<AiStoreStatus>;
   /** Turning Extended on: creates the account's AI tables (the server's POST /api/ai/enable). */
   enable(): Promise<void>;
   /** Turning Extended off: keep the data for later, or delete every AI table now. */
@@ -326,6 +359,17 @@ export interface Sam {
   endConversation(conversationId: string): Promise<void>;
   /** Delete the last exchange of a stored conversation (Extended): withdrawn by a marker turn, its memories undone. */
   deleteLastExchange(conversationId: string): Promise<void>;
+  /**
+   * The one-time move to the AI data key: every record of the AI store still sealed with the master key (from before
+   * the key existed) sealed again with it — memories, letters, conversations and the user summary saved as their next
+   * version; turns sealed again in place, in order, each one's previous-turn hash worked out afresh from the turn
+   * before as now sealed, and then the conversation's sealed head. Associated data as ever. The host runs it while its
+   * key says the move isn't done (and before a re-encryption), and notes it done when `complete`. Safe to stop part way
+   * and run again: what is already under the AI data key is left as it is. Works in either mode (it is upkeep of what
+   * is stored, never a model call). While it moves a conversation, a turn or withdrawal in this instance waits, and the
+   * move waits (briefly) for one under way.
+   */
+  moveToAiKey(options?: { onProgress?: (progress: AiKeyMoveProgress) => void }): Promise<AiKeyMoveResult>;
   /** "Output the full system prompt" (Extended): what the next message would send (system prompt in its two parts, and the tools), built by the
    *  same functions a turn uses. `message`: the message it would answer, when known (who leads the reply depends on it). No model call,
    *  nothing saved. Standard sends the app's own prompt (standardSystemPrompt): the app shows that itself. */

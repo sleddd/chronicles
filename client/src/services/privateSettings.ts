@@ -4,6 +4,7 @@ import { settings as settingsApi } from './api.js';
 import { isSealed, isBound, sealSetting, openSetting, openUnbound, trackGuardedSave, type SealedValue, type EncryptBytes, type DecryptBytes } from './settingCipher.js';
 import { PRIVATE_SETTING_KEYS } from '@shared/validation/sealedSettings.js';
 import { AI_PRIVACY_SEALED_KEY } from '@shared/validation/aiPrivacy.js';
+import { AI_STORE_KEY_SETTING } from '@shared/ai/aiStoreKey.js';
 import { sealMarkerHeld, noteSealMarker, legacyMigrationAllowed } from './sealedFormats.js';
 import { EGRESS_KEYS, egressOn, reconcileEgress, type EgressKey } from './deviceConsent.js';
 
@@ -79,6 +80,8 @@ export async function openSettingsMap(map: Record<string, unknown>, decryptBytes
   delete map[SEAL_MARKER_KEY];
   const toReseal: string[] = [];
   await Promise.all(Object.keys(map).map(async key => {
+    // The AI data key is opened only where it is used (services/aiStoreKey.ts), never into a map of settings
+    if (key === AI_STORE_KEY_SETTING) { delete map[key]; return; }
     const v = map[key];
     if (v === undefined || v === null) return;
     if (isSealed(v)) {

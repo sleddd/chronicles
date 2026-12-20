@@ -11,8 +11,13 @@
  * - **Sam never holds a credential.** The session cookie is httpOnly; the provider key (or the
  *   Bedrock signature) is attached here, per request, from the sealed `aiConfig` in memory; the
  *   anonymous `aiUserId` is set on every provider request here too, whatever Sam put there.
- * - **The key never leaves the encryption context.** `seal` / `open` go through its
- *   encryptBytes / decryptBytes (AES-GCM with the master key, bound to the given associated data).
+ * - **Sam never holds a key.** `seal` / `open` are for the AI store's records only, and use the
+ *   AI data key (services/aiStoreKey.ts: made once on the device, kept sealed with the master key,
+ *   held here non-extractable): sealing always with it, opening with it first and then — a record
+ *   from before the key existed — with the master key through the encryption context's
+ *   decryptBytes (the master key never leaves it). `openWithKeyKind` says which, for the move of
+ *   those older records to the AI data key. Everything else the host reads or writes (settings,
+ *   usage) stays on the master key, through the encryption context.
  * - **Standard or Extended** is read from the assistant's settings: `chronicles` is null in
  *   Standard, and a reader handed out earlier refuses every read once the mode is Standard.
  * - Usage (tokens, estimated cost) of every model call is counted in the sealed `aiUsage` setting
@@ -23,10 +28,12 @@
 import { ABOUT_YOU_SETTING_KEY, parseAboutYou } from '@chronicles/shared';
 import { readSealedSetting } from '../hooks/useEncryptedSetting.js';
 import type {
-  ChroniclesReader, HostRequest, HostResponse, PrivacyShield, ProviderInfo, SamHost, Sealed,
+  ChroniclesReader, HostRequest, HostResponse, OpenedWithKey, PrivacyShield, ProviderInfo, SamHost, Sealed,
 } from '@chronicles/sam';
 import type { AiApp, AssistantSettings } from '@chronicles/shared';
 import { arrayBufferToBase64, base64ToArrayBuffer } from '@shared/crypto/encoding.js';
+import { encryptionService } from '@shared/crypto/encryptionService.js';
+import { sessionAiStoreKey } from './aiStoreKey.js';
 import { isBedrockRegion } from '@shared/validation/awsRegions.js';
 import { AI_MODEL_PRESETS, bedrockCreds, getAiConfigValue, isAiReady, missingCredentials, type AiConfig } from './aiAssistant.js';
 import { aiChosenHere } from './deviceConsent.js';
@@ -51,10 +58,67 @@ export interface BrowserHostDeps {
   accountUserId: () => string | null;
   /** The assistant's settings (defaults to the app-wide copy, waiting for it to be read) */
   assistant?: () => Promise<AssistantSettings>;
+  /** The AI data key (defaults to this session's, services/aiStoreKey.ts, read and opened with the cipher above) */
+  aiRecordKeys?: Omit<AiRecordKeys, 'openWithMaster'>;
   /** For tests */
   fetch?: typeof fetch;
   now?: () => Date;
   origin?: string;
+}
+
+/** Where the AI store's records are opened and sealed (aiRecordSealing). */
+export interface AiRecordKeys {
+  /** The AI data key, made when the account has none yet (sealing always uses it). */
+  sealingKey(): Promise<CryptoKey>;
+  /** The AI data key if the account has one (opening tries it first). `fresh`: none was found before, look again. */
+  openingKey(fresh: boolean): Promise<CryptoKey | null>;
+  /** Opens with the master key: a record sealed before the AI data key existed. */
+  openWithMaster: DecryptBytes;
+}
+
+/** WebCrypto's answer when a key doesn't open a ciphertext (another key's, or tampered) */
+const isCipherRefusal = (error: unknown): boolean => (error as { name?: unknown } | null)?.name === 'OperationError';
+
+/**
+ * seal / open / openWithKeyKind for the AI store's records: sealed with the AI data key; opened with it, else
+ * with the master key (a record from before the key). With no key known here yet and the master key refusing, the
+ * key is looked for again once (another device may have just made it). Associated data is used exactly as given.
+ */
+export function aiRecordSealing(keys: AiRecordKeys): Pick<SamHost, 'seal' | 'open'> & Required<Pick<SamHost, 'openWithKeyKind'>> {
+  const openWithKeyKind = async (sealed: Sealed, aad: string): Promise<OpenedWithKey> => {
+    const ciphertext = base64ToArrayBuffer(sealed.ciphertext);
+    const withAiKey = async (key: CryptoKey | null): Promise<string | null> => {
+      if (!key) return null;
+      try {
+        return decoder.decode(await encryptionService.decryptFile(key, ciphertext, sealed.iv, aad));
+      } catch (error) {
+        if (isCipherRefusal(error)) return null;
+        throw error;
+      }
+    };
+    const aiKey = await keys.openingKey(false);
+    const underAiKey = await withAiKey(aiKey);
+    if (underAiKey !== null) return { plaintext: underAiKey, underAiKey: true };
+    try {
+      return { plaintext: decoder.decode(await keys.openWithMaster(ciphertext, sealed.iv, aad)), underAiKey: false };
+    } catch (masterRefusal) {
+      if (!aiKey && isCipherRefusal(masterRefusal)) {
+        const madeElsewhere = await withAiKey(await keys.openingKey(true));
+        if (madeElsewhere !== null) return { plaintext: madeElsewhere, underAiKey: true };
+      }
+      throw masterRefusal;
+    }
+  };
+  return {
+    async seal(plaintext: string, aad: string): Promise<Sealed> {
+      const { ciphertext, iv } = await encryptionService.encryptFile(await keys.sealingKey(), utf8(plaintext), aad);
+      return { ciphertext: arrayBufferToBase64(ciphertext), iv };
+    },
+    async open(sealed: Sealed, aad: string): Promise<string> {
+      return (await openWithKeyKind(sealed, aad)).plaintext;
+    },
+    openWithKeyKind,
+  };
 }
 
 /** A request the host won't make. */
@@ -289,12 +353,12 @@ function browserShield(): PrivacyShield {
   };
 }
 
-export function createBrowserHost(deps: BrowserHostDeps): SamHost {
-  const send = deps.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
-  const origin = deps.origin ?? (typeof window !== 'undefined' ? window.location.origin : 'http://localhost');
-  const reader = guardedReader(createChroniclesReader({ readSetting: key => readSealedSetting(key, deps.decryptBytes) }), extendedNow);
-
-  const chroniclesRequest = async (request: HostRequest): Promise<HostResponse> => {
+/**
+ * Requests to the "chronicles" destination: this app's own AI store routes (`/api/ai/…`, same origin), with the
+ * session cookie and the CSRF header as services/api.ts sends them. Any other path is refused.
+ */
+export function chroniclesRequester(send: typeof fetch, origin: string): (request: HostRequest) => Promise<HostResponse> {
+  return async (request: HostRequest): Promise<HostResponse> => {
     let url: URL;
     try { url = new URL(request.path, origin); } catch { throw new HostRefusal('Sam asked for a Chronicles address that isn’t one.'); }
     // Parsed first: "..", encoded dots and a second "//" are resolved before the check
@@ -312,6 +376,26 @@ export function createBrowserHost(deps: BrowserHostDeps): SamHost {
     });
     return wrap(res);
   };
+}
+
+export function createBrowserHost(deps: BrowserHostDeps): SamHost {
+  const send = deps.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
+  const origin = deps.origin ?? (typeof window !== 'undefined' ? window.location.origin : 'http://localhost');
+  const reader = guardedReader(createChroniclesReader({ readSetting: key => readSealedSetting(key, deps.decryptBytes) }), extendedNow);
+  const chroniclesRequest = chroniclesRequester(send, origin);
+  // The AI data key: this session's, read and opened (or made) with the master key's cipher
+  const masterCipher = { encryptBytes: deps.encryptBytes, decryptBytes: deps.decryptBytes };
+  const sessionKeys: Omit<AiRecordKeys, 'openWithMaster'> = {
+    async sealingKey() {
+      const held = await sessionAiStoreKey(masterCipher, { create: true });
+      if (!held) throw new Error('The assistant’s data key couldn’t be made.');
+      return held.key;
+    },
+    async openingKey(fresh: boolean) {
+      return (await sessionAiStoreKey(masterCipher, { create: false, fresh }))?.key ?? null;
+    },
+  };
+  const sealing = aiRecordSealing({ ...(deps.aiRecordKeys ?? sessionKeys), openWithMaster: deps.decryptBytes });
 
   const providerRequest = async (request: HostRequest): Promise<HostResponse> => {
     const hold = await currentAiHold();
@@ -403,13 +487,10 @@ export function createBrowserHost(deps: BrowserHostDeps): SamHost {
       if (request.destination === 'provider') return providerRequest(request);
       throw new HostRefusal('Sam may only reach Chronicles and the AI provider.');
     },
-    async seal(plaintext: string, aad: string): Promise<Sealed> {
-      const { ciphertext, iv } = await deps.encryptBytes(utf8(plaintext), aad);
-      return { ciphertext: arrayBufferToBase64(ciphertext), iv };
-    },
-    async open(sealed: Sealed, aad: string): Promise<string> {
-      return decoder.decode(await deps.decryptBytes(base64ToArrayBuffer(sealed.ciphertext), sealed.iv, aad));
-    },
+    // The AI store's records only: the AI data key (older records open with the master key)
+    seal: sealing.seal,
+    open: sealing.open,
+    openWithKeyKind: sealing.openWithKeyKind,
     async sha256(text: string): Promise<string> {
       return arrayBufferToBase64(await crypto.subtle.digest('SHA-256', utf8(text)));
     },

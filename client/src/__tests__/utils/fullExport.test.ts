@@ -27,6 +27,16 @@ describe('fullExport', () => {
     expect(unreadable).toEqual(['broken']);
   });
 
+  it('leaves the AI data key out altogether (a key has no place in a plain file)', async () => {
+    const rows = [
+      { key: 'aiStoreKey', value: enc({ v: 1, key: 'A'.repeat(43) + '=', moved: true }) },
+      { key: 'themeMode', value: 'dark' },
+    ];
+    const { settings, unreadable } = await openAllSettings(rows, decrypt);
+    expect(settings).toEqual({ themeMode: 'dark' });
+    expect(unreadable).toEqual([]);
+  });
+
   it('bundles every part', () => {
     const out = buildFullExport({ entries: [1], topics: [2], doseLogs: [3], settings: { a: 1 }, finance: { f: 1 }, now: new Date('2026-10-18T00:00:00Z') });
     expect(out).toMatchObject({ kind: 'full-export', exportedAt: '2026-10-18T00:00:00.000Z', entries: [1], topics: [2], medicationDoseLogs: [3], settings: { a: 1 }, finance: { f: 1 } });

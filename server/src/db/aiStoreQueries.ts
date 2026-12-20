@@ -7,6 +7,8 @@
  * account, table, id and version — `aiRecordAad`, and for a turn to its
  * conversation and seq — `aiTurnAad`, both in shared/src/ai/wire.ts). The
  * server stores and returns the ciphertext as sent and never looks inside.
+ * (The key is the AI data key, shared/src/ai/aiStoreKey.ts; records from
+ * before it are under the master key until the device moves them.)
  *
  * The tables exist only for accounts that turned Extended on: made by
  * POST /api/ai/enable (`ensureAiStoreTables`), never at sign-up and never by
@@ -33,7 +35,10 @@
  *    ai_retired_ids: ids are never reused, so replaying the first version of
  *    a record deleted for good can't bring it back;
  *  - turns are append-only: each one's seq is exactly one past the
- *    conversation's last, and none is ever changed (`appendAiTurn`);
+ *    conversation's last (`appendAiTurn`). The one change a turn ever has is
+ *    its sealed value replaced in place — same id, conversation and seq —
+ *    when the store moves from the master key to the AI data key
+ *    (`resealAiTurn`; the person's own session only, never the AI app's);
  *  - a write sent again because its answer was lost (the same id and version,
  *    or for a turn the same id, conversation and seq, with the identical
  *    ciphertext and IV) is answered with the stored row, not refused;
@@ -198,19 +203,28 @@ async function completeOlderAiStore(transaction: TenantClient, schema: string): 
  * was in use, so it is on).
  */
 export async function aiStoreEnabled(schemaName: string): Promise<boolean> {
+  return (await aiStoreStatus(schemaName)).enabled;
+}
+
+/**
+ * Whether the account's AI store `exists` (its tables are there, switched on
+ * or off — kept while Extended is off) and whether it is `enabled` (there and
+ * switched on). Read as aiStoreEnabled.
+ */
+export async function aiStoreStatus(schemaName: string): Promise<{ enabled: boolean; exists: boolean }> {
   const db = await tenantDb(schemaName);
   const schema = escapeSchema(schemaName);
   const present = await aiStoreTablesPresent(db, schema);
-  if (!AI_RECORD_TABLES.every(table => present.has(table))) return false;
+  if (!AI_RECORD_TABLES.every(table => present.has(table))) return { enabled: false, exists: false };
   if (!present.has('ai_store_state') || !present.has('ai_retired_ids')) {
     await withTenantLock(schemaName, transaction => completeOlderAiStore(transaction, schema), { keepUsage: true });
   }
   try {
     const [state] = await db.$queryRawUnsafe<{ enabled: boolean }[]>(`SELECT enabled FROM ${schema}.ai_store_state WHERE id = 1`);
-    return state?.enabled === true;
+    return { enabled: state?.enabled === true, exists: true };
   } catch (error) {
     // Dropped between the looks
-    if (isMissingAiTable(error)) return false;
+    if (isMissingAiTable(error)) return { enabled: false, exists: false };
     throw error;
   }
 }
@@ -706,4 +720,55 @@ export async function appendAiTurn(schemaName: string, input: AppendAiTurnInput,
   if (counted) { forgetUsage(schemaName, 'ai'); return 'full'; }
   // Written by another request between the two looks: it's no longer next
   return 'out-of-order';
+}
+
+export interface ResealAiTurnInput {
+  conversationId: string;
+  id: string;
+  seq: number;
+  ciphertext: Buffer;
+  iv: Buffer;
+}
+
+/** `row`: the turn as now stored (also when it already held exactly this). */
+export type ResealAiTurnResult = { row: StoredAiTurn } | 'not-found' | 'full' | 'not-enabled';
+
+/**
+ * Replace the sealed value of a turn that is already there — the same id, in
+ * the same conversation, at the same seq — and nothing else about it: its
+ * time, its place and every other turn stay as they were. It never makes a
+ * turn (`not-found` when there is no turn with that id, conversation and seq,
+ * so it can't move one either). For the move from the master key to the AI
+ * data key, which seals every turn again in order. Switch, lock, the storage
+ * cap (counting the new value in place of the old; a value no bigger than the
+ * old one always fits) and the write in one statement.
+ */
+export async function resealAiTurn(schemaName: string, input: ResealAiTurnInput, capBytes: number): Promise<ResealAiTurnResult> {
+  const schema = escapeSchema(schemaName);
+  const size = input.ciphertext.length + ROW_OVERHEAD_BYTES;
+  const statement = `WITH used AS (${usedBytesSql(schema, { table: 'ai_turns', idParam: '$2' })})
+    UPDATE ${schema}.ai_turns AS turn SET ciphertext = $4, iv = $5
+    WHERE turn.id = $2 AND turn.conversation_id = $1 AND turn.seq = $3::int
+      AND ${switchedOnSql(schema)}
+      -- Within the cap, or no bigger than the value it replaces (a store already
+      -- over its cap can still be moved: the move doesn't grow it)
+      AND ((SELECT bytes FROM used) + $6::bigint <= $7::bigint OR octet_length($4::bytea) <= octet_length(turn.ciphertext))
+    RETURNING ${TURN_COLUMNS}, (SELECT bytes FROM used) AS "usedBytes"`;
+  const rows = await lockedStatement<StoredAiTurn & { usedBytes?: bigint | number | null }>(schemaName, statement,
+    [input.conversationId, input.id, input.seq, input.ciphertext, input.iv, size, capBytes]);
+  if (rows[0]) {
+    const { usedBytes, ...row } = rows[0];
+    if (usedBytes != null) setUsage(schemaName, 'ai', { bytes: Number(usedBytes) + size, rows: 0 });
+    return { row };
+  }
+  // Nothing written: say why
+  const db = await tenantDb(schemaName);
+  const [state] = await db.$queryRawUnsafe<{ switchedOn: boolean; found: boolean }[]>(
+    `SELECT ${switchedOnSql(schema)} AS "switchedOn",
+            EXISTS (SELECT 1 FROM ${schema}.ai_turns WHERE id = $2 AND conversation_id = $1 AND seq = $3::int) AS found`,
+    input.conversationId, input.id, input.seq);
+  if (!state.switchedOn) return 'not-enabled';
+  if (!state.found) return 'not-found';
+  forgetUsage(schemaName, 'ai');
+  return 'full';
 }

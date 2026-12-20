@@ -105,6 +105,7 @@ const fakeSam = (): Sam => ({
   forgetChroniclesInSummary: vi.fn(async () => true),
   endConversation: vi.fn(async () => {}),
   deleteLastExchange: vi.fn(async () => {}),
+  moveToAiKey: vi.fn(async () => ({ complete: true, moved: { memories: 0, conversations: 0, turns: 0, letters: 0, userSummary: 0 }, unreadable: 0, problems: [] })),
   systemPrompt: vi.fn(async () => 'The full system prompt Sam is sent with your next message.\n\n=== Part 1: the same on every turn ===\n\nYou are Sam.'),
 });
 let sam: Sam;
@@ -128,7 +129,7 @@ beforeEach(() => {
   state.status = { consentAt: '2026-10-18T12:00:00Z', consentVersion: 2, blocked: false };
   useAiChatStore.setState({ status: null, loadError: false });
   // The minor lock is app-wide (the assistant store) and lasts the session: each test is a new one
-  useAssistantStore.setState({ minorLocked: false });
+  useAssistantStore.setState({ minorLocked: false, heldReplyIn: null });
   (classifyRisk as any).mockResolvedValue(NONE);
   (classifyReply as any).mockResolvedValue(null);
   clearSpeech();
@@ -909,6 +910,29 @@ describe('Extended turned off, or the AI data deleted', () => {
     await waitFor(() => expect(inputs).toHaveLength(2));
     expect(inputs[1].conversationId).toBeUndefined();
     expect(inputs[1].openChat).toEqual([]);
+  });
+
+  it('the urgent pause notes its held reply app-wide; once turning Extended off has withdrawn it, the chat doesn’t again', async () => {
+    (classifyRisk as any).mockResolvedValue({ rating: 'urgent', kind: 'suicide' });
+    script = () => reply('Here to help.', { conversationId: 'c-1' });
+    openChat('extended');
+    await send('I have a plan');
+    await screen.findByRole('button', { name: 'Keep talking' });
+    expect(useAssistantStore.getState().heldReplyIn).toBe('c-1');
+    // The switch (AssistantModeSwitch) takes it and withdraws it while still Extended, then the mode changes
+    expect(useAssistantStore.getState().takeHeldReply()).toBe('c-1');
+    await act(async () => { useAssistantStore.setState({ settings: { name: 'Sam', mode: 'standard' } }); });
+    expect(screen.queryByRole('button', { name: 'Keep talking' })).not.toBeInTheDocument();
+    expect(sam.deleteLastExchange).not.toHaveBeenCalled();
+  });
+
+  it('Keep talking lets go of the held reply app-wide (the reply written again replaces it)', async () => {
+    (classifyRisk as any).mockResolvedValue({ rating: 'urgent', kind: 'suicide' });
+    script = () => reply('Here to help.', { conversationId: 'c-1' });
+    openChat('extended');
+    await send('I have a plan');
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Keep talking' })); });
+    expect(useAssistantStore.getState().heldReplyIn).toBeNull();
   });
 
   it('the open conversation deleted on the assistant’s page: the chat lets go of it', async () => {

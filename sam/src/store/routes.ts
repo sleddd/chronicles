@@ -2,7 +2,7 @@
  * The AI store's routes on the Chronicles server (server/src/routes/ai.ts). Bodies and rows are
  * the shared wire schemas (shared/src/ai/wire.ts).
  *
- *   GET    /api/ai/enable                        → { enabled }
+ *   GET    /api/ai/enable                        → { enabled, exists }
  *   POST   /api/ai/enable                        → { enabled: true } (creates the account's AI tables)
  *   DELETE /api/ai/enable            { keep }    → { enabled }
  *   GET    /api/ai/memories?since=ISO            → { rows, more } oldest first by updatedAt, tombstones included
@@ -14,6 +14,8 @@
  *   DELETE /api/ai/conversations/:id             → { deleted: true } (its turns go with it)
  *   GET    /api/ai/conversations/:id/turns?afterSeq=N&limit=M → { rows, more } by seq
  *   POST   /api/ai/conversations/:id/turns PostAiTurn → 201 { row } (seq exactly last + 1, else 409 AI_TURN_OUT_OF_ORDER); sets lastTurnAt
+ *   PUT    /api/ai/conversations/:id/turns/:turnId ResealAiTurn → { row } (an existing turn at that id and seq sealed again, for
+ *          the move to the AI data key; 404 for any other; never the Chronicles AI app's session)
  *   GET    /api/ai/user-summary                  → { row } or { row: null } (id AI_USER_SUMMARY_ID)
  *   PUT    /api/ai/user-summary  PutAiUserSummary → { row }
  * Every route but /enable answers 404 { error: AI_STORE_NOT_ENABLED } for an account without
@@ -31,5 +33,7 @@ export const AI_ROUTES = {
     const query = [afterSeq !== undefined && afterSeq > 0 ? `afterSeq=${afterSeq}` : '', limit ? `limit=${limit}` : ''].filter(Boolean).join('&');
     return `/api/ai/conversations/${encodeURIComponent(conversationId)}/turns${query ? `?${query}` : ''}`;
   },
+  turn: (conversationId: string, turnId: string) =>
+    `/api/ai/conversations/${encodeURIComponent(conversationId)}/turns/${encodeURIComponent(turnId)}`,
   userSummary: '/api/ai/user-summary',
 } as const;

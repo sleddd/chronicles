@@ -274,6 +274,9 @@ describe('assistantMayReadSetting', () => {
     expect(assistantMayReadSetting('aiPrivacySealed', on)).toBe(true);
     expect(assistantMayReadSetting('aiPrivacy', on)).toBe(true);
     expect(assistantMayReadSetting('imageStorageConfig', on)).toBe(false);
+    // The AI data key (sealed with the master key the app holds): read to open the AI store it already uses, never written
+    expect(assistantMayReadSetting('aiStoreKey', on)).toBe(true);
+    expect(assistantMayWriteSetting('aiStoreKey', on)).toBe(false);
   });
   it('never a setting that belongs to a feature kept from AI', () => {
     expect(assistantMayReadSetting('habitLog', on)).toBe(true);

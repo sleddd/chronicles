@@ -39,9 +39,10 @@ describe('An assistant session and the AI store', () => {
     // The person's choices, made in Chronicles itself (turning it on follows the consent dialog there)
     ['POST', '/api/ai/enable'], ['DELETE', '/api/ai/enable'],
     ['DELETE', `/api/ai/conversations/${ID}`],
-    // Turns are never changed, by anyone
+    // Turns are never changed by the AI app: sealing one again for the move to the AI data key is the person's own session only
     ['PUT', `/api/ai/conversations/${ID}/turns`], ['DELETE', `/api/ai/conversations/${ID}/turns`],
-    ['PUT', `/api/ai/conversations/${ID}/turns/${ID}`],
+    ['PUT', `/api/ai/conversations/${ID}/turns/${ID}`], ['PATCH', `/api/ai/conversations/${ID}/turns/${ID}`],
+    ['DELETE', `/api/ai/conversations/${ID}/turns/${ID}`],
     // Nothing else under /api/ai, and no malformed ids
     ['DELETE', '/api/ai/user-summary'], ['POST', '/api/ai/memories'], ['PUT', '/api/ai/memories/42'],
     ['GET', `/api/ai/memories/${ID}`], ['PUT', '/api/ai/enable'], ['GET', '/api/ai/anything'],
@@ -52,6 +53,12 @@ describe('An assistant session and the AI store', () => {
 
   it('none of it while the AI app is switched off', () => {
     for (const [method, path] of allowed) expect(assistantMay(method, path, { ...ON, appEnabled: false }).ok).toBe(false);
+  });
+
+  it('sealing a turn again is refused in the route as well as by the allowlist', () => {
+    const routes = source('../routes/ai.ts');
+    expect(routes).toMatch(/router\.put\('\/conversations\/:id\/turns\/:turnId', async \(req, res\) => \{\s*if \(req\.auth!\.assistant\) \{\s*res\.status\(403\)/);
+    expect(ASSISTANT_RULES.some(rule => rule.method === 'PUT' && rule.path.test(`/api/ai/conversations/${ID}/turns/${ID}`))).toBe(false);
   });
 
   it('the AI store rules are exactly these', () => {

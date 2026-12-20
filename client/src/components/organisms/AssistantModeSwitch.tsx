@@ -6,6 +6,8 @@ import { PillButton } from '../atoms/PillButton.js';
 import { SettingsActionRow } from '../molecules/SettingsGroup.js';
 import { useAssistantSettings } from '../../hooks/useAssistantSettings.js';
 import { useSam } from '../../hooks/useSam.js';
+import { useOptionalEncryption } from '../../contexts/EncryptionContext.js';
+import { sessionAiStoreKey } from '../../services/aiStoreKey.js';
 import { useAssistantStore } from '../../stores/assistantStore.js';
 import { useOptionalAuth } from '../../contexts/AuthContext.js';
 import { useAiPrivacy } from '../../hooks/useAiPrivacy.js';
@@ -17,11 +19,16 @@ import { aiPrivacyLoaded, getAiPrivacy, updateAiPrivacy } from '../../services/a
  * there is no switch of its own, but the server still enforces the readable `aiPrivacy.appEnabled`
  * for the app's sign-in, so the switch sets that too.
  *  - On: a consent dialog first (Extended is experimental; privacy can't be guaranteed; where
- *    Hide from AI is), and nothing happens until they agree. Then the account's AI tables are made first (sam.store.enable), then the mode is saved, and
+ *    Hide from AI is), and nothing happens until they agree. Then the account's AI tables are made first (sam.store.enable), then
+ *    the AI data key that seals them (services/aiStoreKey.ts: made once for the account; if making it fails here, the first
+ *    record saved makes it), then the mode is saved, and
  *    last — for an account the app is offered to (`assistantAvailable`) — the app may sign in
  *    (appEnabled on). Letting it in comes last, so a failure before never leaves it in.
  *  - Off: a dialog asks whether to keep the AI data for later (the default — turning Extended on
- *    again brings the memory back) or delete it now. The app is signed out first (appEnabled off,
+ *    again brings the memory back) or delete it now. A reply the chat's urgent pause holds back
+ *    (stored, Extended) is withdrawn before anything else, while Sam still can: in Standard it
+ *    can't reach the store. If that fails, Extended stays on and they are asked to try again.
+ *    Then the app is signed out (appEnabled off,
  *    which ends its sessions), then the mode goes back to Standard, so the tables stop being used
  *    at once, then sam.store.disable. Each step is tried whatever happened to the one before.
  */
@@ -52,6 +59,7 @@ const Problem = styled.p`
 
 export function AssistantModeSwitch() {
   const sam = useSam();
+  const encryption = useOptionalEncryption();
   const [settings, save, loaded] = useAssistantSettings();
   const appOffered = useOptionalAuth()?.user?.assistantAvailable === true;
   const privacy = useAiPrivacy();
@@ -69,6 +77,12 @@ export function AssistantModeSwitch() {
     setProblem('');
     try {
       await sam.store.enable();
+      // The AI data key, made now if the account has none (another device's if it made one first). Not a reason to
+      // stop: the first record saved makes it if this didn't
+      if (encryption) {
+        await sessionAiStoreKey({ encryptBytes: encryption.encryptBytes, decryptBytes: encryption.decryptBytes }, { create: true })
+          .catch(err => console.warn('The assistant’s data key wasn’t made yet:', err instanceof Error ? err.message : 'unknown error'));
+      }
       await save({ mode: 'extended', extendedSince: new Date().toISOString() });
     } catch (err) {
       setProblem(err instanceof Error ? `Extended couldn’t be turned on: ${err.message}` : 'Extended couldn’t be turned on. Try again.');
@@ -104,6 +118,18 @@ export function AssistantModeSwitch() {
     setConfirming(false);
     setBusy('off');
     setProblem('');
+    // A reply the chat's urgent pause holds back is stored: withdrawn now, while Sam still can (in Standard it can't)
+    const held = useAssistantStore.getState().takeHeldReply();
+    if (held) {
+      try {
+        await sam.deleteLastExchange(held);
+      } catch (err) {
+        useAssistantStore.getState().setHeldReplyIn(held);
+        setProblem(`Extended is still on. The reply held back in the chat couldn’t be removed from the saved conversation (${err instanceof Error ? err.message : 'no reply'}). Try again.`);
+        setBusy(false);
+        return;
+      }
+    }
     // The app first: switching Extended off signs it out, whatever happens after
     const appProblem = await signAppOut();
     try {

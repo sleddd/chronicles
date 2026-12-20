@@ -16,6 +16,7 @@ import type { RekeyPhase } from '../../services/rekey.js';
 
 const PHASES: Record<RekeyPhase, string> = {
   starting: 'Getting ready',
+  assistant: 'The assistant’s memories and conversations',
   photos: 'Photos',
   entries: 'Entries',
   topics: 'Topics',

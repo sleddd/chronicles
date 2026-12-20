@@ -4,6 +4,7 @@
  */
 
 import type { AiChatStatus, AnalyticsEvent, PublicShelfItem, PutPublicShelf } from '@shared/validation/schemas.js';
+import { SETTING_EXISTS } from '@shared/validation/schemas.js';
 import { entryCacheAvailable, readCache, replaceCache, applyToCache, type WireEntry } from './entryCache.js';
 import { recordCipher } from './recordCipher.js';
 import { sealSetting } from './settingCipher.js';
@@ -226,7 +227,7 @@ export interface PasskeyCreationOptions {
 
 export const auth = {
   /** Who is signed in (never the key wrap). Also tells the server someone is at the page. */
-  me: () => request<{ user: { email: string; username: string; totpEnabled: boolean } }>('/auth/me'),
+  me: () => request<{ user: { email: string; username: string; totpEnabled: boolean; userId?: string } }>('/auth/me'),
   register: (data: {
     email: string;
     username: string;
@@ -809,6 +810,22 @@ export const settings = {
   upsert: (key: string, value: unknown) =>
     request<{ key: string; value: unknown; updatedAt: string }>('/settings', { method: 'PUT', body: { key, value } }),
 
+  /**
+   * Save a setting only if the account doesn't have it yet (a value made once: the AI data key). `created` false: one
+   * was already stored (another device made it first), and `setting` is that one, to use instead.
+   */
+  createOnce: async (key: string, value: unknown): Promise<{ created: boolean; setting: { key: string; value: unknown; updatedAt: string } }> => {
+    try {
+      return { created: true, setting: await request<{ key: string; value: unknown; updatedAt: string }>('/settings', { method: 'PUT', body: { key, value, onlyIfAbsent: true } }) };
+    } catch (err) {
+      const stored = err instanceof ApiError && err.status === 409 && err.body.error === SETTING_EXISTS ? err.body.setting : null;
+      if (stored && typeof stored === 'object' && (stored as { key?: unknown }).key === key) {
+        return { created: false, setting: stored as { key: string; value: unknown; updatedAt: string } };
+      }
+      throw err;
+    }
+  },
+
   /** Forget a setting for good (sealed settings can't be saved as null). */
   remove: (key: string) =>
     request<{ success: boolean }>(`/settings/${encodeURIComponent(key)}`, { method: 'DELETE' }),
@@ -829,10 +846,16 @@ export const aiChat = {
   refusal: () => request<AiChatStatus>('/ai-chat/refusal', { method: 'POST', body: { app: 'chronicles' } }),
 };
 
-/** The assistant's AI store (Extended): whether the account has one (the server's GET /api/ai/enable). Sam itself uses these routes through its host. */
+/**
+ * The assistant's AI store (Extended): whether the account has one (the server's GET /api/ai/enable), and switching it
+ * on and off around a re-encryption's move to the AI data key. Sam itself uses these routes through its host.
+ */
 export const aiStore = {
   /** `enabled`: there and switched on. `exists`: there, on or off (kept while Extended is off), where the server says so. */
   status: () => request<{ enabled: boolean; exists?: boolean }>('/ai/enable'),
+  enable: () => request<{ enabled: boolean }>('/ai/enable', { method: 'POST', body: {} }),
+  /** Switched off, the data kept (keep: true), as Extended turned off with "Keep it for later". */
+  switchOff: () => request<{ enabled: boolean }>('/ai/enable', { method: 'DELETE', body: { keep: true } }),
 };
 
 export interface ConsentRecord {

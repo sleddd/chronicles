@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { encryptionService } from '@shared/crypto/encryptionService.js';
 import { generateMasterKey } from '@shared/crypto/primitives.js';
 import { arrayBufferToBase64, base64ToArrayBuffer } from '@shared/crypto/encoding.js';
@@ -131,7 +131,9 @@ const fetchFn = (async (url: string, init?: { method?: string; body?: Blob }) =>
   return new Response(null, { status: 400 });
 }) as unknown as typeof fetch;
 
-import { runRekey, movedImageKey, movedImageIv, findImageRefs, inBatches, settingsHoldPhotos, checkPhotosReachable, RekeyError, aiStoreBlocksRekey, rekeyBlockedByAiStore } from '@/services/rekey';
+import { runRekey, movedImageKey, movedImageIv, findImageRefs, inBatches, settingsHoldPhotos, checkPhotosReachable, RekeyError, AI_STORE_MOVE_FAILED } from '@/services/rekey';
+import { importAiStoreKey } from '@/services/aiStoreKey';
+import { aiRecordAad, SEALED_SETTING_KEYS } from '@chronicles/shared';
 import { imageAad } from '@/services/imageStorage';
 import { settingAad } from '@/services/settingCipher';
 
@@ -550,39 +552,122 @@ describe('movedImageIv (the IV a moved photo is sealed with)', () => {
   });
 });
 
-describe('re-encrypting while the account has an AI store (not yet)', () => {
-  const never = { extendedOn: false, extendedEver: false };
-  beforeEach(() => { server.aiStore = false; server.aiStoreExists = undefined; });
-
-  it('is refused while Extended is on, without asking the server', async () => {
-    server.aiStore = 'fail';
-    await expect(aiStoreBlocksRekey({ extendedOn: true, extendedEver: true })).resolves.toBe(true);
-  });
-
-  it('is refused when the store is on, or there and switched off (data kept)', async () => {
-    server.aiStore = true;
-    await expect(aiStoreBlocksRekey(never)).resolves.toBe(true);
+describe('re-encrypting with the assistant’s AI store', () => {
+  const ACCOUNT = '11111111-1111-4111-8111-111111111111';
+  let oldKey: CryptoKey;
+  let newKey: CryptoKey;
+  beforeEach(async () => {
+    oldKey = await generateMasterKey();
+    newKey = await generateMasterKey();
     server.aiStore = false;
-    server.aiStoreExists = true;
-    await expect(aiStoreBlocksRekey(never)).resolves.toBe(true);
+    server.aiStoreExists = undefined;
+  });
+  afterEach(() => { server.aiStore = false; server.aiStoreExists = undefined; });
+
+  /** Everything the job could replace, as it stands */
+  const snapshot = () => JSON.stringify({
+    entries: [...server.entries.entries()], topics: [...server.topics.entries()], doses: [...server.doses.entries()],
+    finance: [...server.finance.entries()], settings: [...server.settings.entries()], bucket: [...server.bucket.keys()],
+    deletions: [...server.deletions.keys()],
   });
 
-  it('is allowed when there is no store', async () => {
+  it('with no AI store, the assistant phase moves nothing (and loads nothing of the assistant)', async () => {
+    const ids = await seed(oldKey);
     server.aiStoreExists = false;
-    await expect(aiStoreBlocksRekey({ extendedOn: false, extendedEver: true })).resolves.toBe(false);
+    const moveAiStore = vi.fn(async () => {});
+    await runRekey({ newKey, oldKey, rekeyId: REKEY, runner: RUNNER, fetchFn, accountUserId: ACCOUNT, moveAiStore });
+    expect(moveAiStore).not.toHaveBeenCalled();
+    await expectAllUnderNewKey(newKey, oldKey, ids);
+    expect(server.finished).toEqual([REKEY]);
   });
 
-  it('a server that doesn’t say whether data is kept: an account that ever had Extended is refused', async () => {
-    await expect(aiStoreBlocksRekey({ extendedOn: false, extendedEver: true })).resolves.toBe(true);
-    await expect(aiStoreBlocksRekey(never)).resolves.toBe(false);
+  it.each([['on', true, true], ['off with its data kept', false, true]] as const)('with a store %s, its records move to their own key first, before anything else is touched, then the rest', async (_state, enabled, exists) => {
+    const ids = await seed(oldKey);
+    server.aiStore = enabled;
+    server.aiStoreExists = exists;
+    const atStart = snapshot();
+    const order: string[] = [];
+    const moveAiStore = vi.fn(async (deps: { newKey: CryptoKey; oldKey: CryptoKey; accountUserId: string | null; status: { enabled: boolean; exists?: boolean } }) => {
+      // Nothing re-encrypted yet when it runs
+      expect(snapshot()).toBe(atStart);
+      expect([deps.newKey, deps.oldKey, deps.accountUserId]).toEqual([newKey, oldKey, ACCOUNT]);
+      expect(deps.status).toEqual({ enabled, exists });
+      order.push('assistant');
+    });
+    const phases: string[] = [];
+    await runRekey({
+      newKey, oldKey, rekeyId: REKEY, runner: RUNNER, fetchFn, accountUserId: ACCOUNT, moveAiStore,
+      onProgress: step => { if (phases[phases.length - 1] !== step.phase) phases.push(step.phase); },
+    });
+    expect(moveAiStore).toHaveBeenCalledTimes(1);
+    expect(phases.slice(0, 3)).toEqual(['starting', 'assistant', 'settings']);
+    await expectAllUnderNewKey(newKey, oldKey, ids);
+    expect(server.finished).toEqual([REKEY]);
   });
 
-  it('an unanswered check throws, so the caller never re-encrypts on a guess', async () => {
+  it('a move that fails stops the re-encryption before anything is replaced, says so plainly, and Try again carries on', async () => {
+    const ids = await seed(oldKey);
+    server.aiStore = true;
+    server.aiStoreExists = true;
+    const atStart = snapshot();
+    const failing = vi.fn(async () => { throw new Error('connection lost'); });
+    const stopped = runRekey({ newKey, oldKey, rekeyId: REKEY, runner: RUNNER, fetchFn, accountUserId: ACCOUNT, moveAiStore: failing });
+    await expect(stopped).rejects.toBeInstanceOf(RekeyError);
+    await expect(runRekey({ newKey, oldKey, rekeyId: REKEY, runner: RUNNER, fetchFn, accountUserId: ACCOUNT, moveAiStore: failing })).rejects.toThrow(AI_STORE_MOVE_FAILED);
+    expect(AI_STORE_MOVE_FAILED).toBe('The assistant’s memories and conversations couldn’t be moved to their own key, so nothing has been re-encrypted yet. Your journal is safe and the old key is kept. Check your connection and try again.');
+    expect(snapshot()).toBe(atStart);
+    expect(server.finished).toEqual([]);
+    await runRekey({ newKey, oldKey, rekeyId: REKEY, runner: RUNNER, fetchFn, accountUserId: ACCOUNT, moveAiStore: async () => {} });
+    await expectAllUnderNewKey(newKey, oldKey, ids);
+  });
+
+  it('a store that can’t be asked about stops it the same way', async () => {
+    await seed(oldKey);
     server.aiStore = 'fail';
-    await expect(aiStoreBlocksRekey(never)).rejects.toThrow();
+    const atStart = snapshot();
+    await expect(runRekey({ newKey, oldKey, rekeyId: REKEY, runner: RUNNER, fetchFn, accountUserId: ACCOUNT, moveAiStore: async () => {} })).rejects.toThrow(AI_STORE_MOVE_FAILED);
+    expect(snapshot()).toBe(atStart);
   });
 
-  it('says plainly that only the re-encryption step is skipped, with the assistant’s name', () => {
-    expect(rekeyBlockedByAiStore('Juniper')).toBe('Re-encrypting isn’t available yet while Extended Juniper has saved data. Your password change still works; only the re-encryption step is skipped.');
+  it('this browser losing the job during the move is “taken”, not a failure of the move', async () => {
+    await seed(oldKey);
+    server.aiStore = true;
+    server.aiStoreExists = true;
+    const taken = async () => { throw new RekeyError('Another browser is re-encrypting', 'taken'); };
+    await expect(runRekey({ newKey, oldKey, rekeyId: REKEY, runner: RUNNER, fetchFn, accountUserId: ACCOUNT, moveAiStore: taken })).rejects.toMatchObject({ kind: 'taken' });
+  });
+
+  it('a record sealed with the AI data key before the re-encryption opens after it: the key’s setting moves with the settings', async () => {
+    await seed(oldKey);
+    const raw = crypto.getRandomValues(new Uint8Array(32));
+    const keyValue = { v: 1 as const, key: arrayBufferToBase64(raw.buffer as ArrayBuffer), moved: true };
+    server.settings.set('aiStoreKey', await sealSettingWith(oldKey, 'aiStoreKey', keyValue));
+    const aiKey = await importAiStoreKey(keyValue);
+    const aad = aiRecordAad(ACCOUNT, 'memories', '22222222-2222-4222-8222-222222222222', 1);
+    const memory = await encryptionService.encryptFile(aiKey, enc.encode('They grow tomatoes.').buffer as ArrayBuffer, aad);
+    server.aiStore = true;
+    server.aiStoreExists = true;
+
+    await runRekey({ newKey, oldKey, rekeyId: REKEY, runner: RUNNER, fetchFn, accountUserId: ACCOUNT, moveAiStore: async () => {} });
+
+    // The key's setting is now the new master key's alone, and holds the same key
+    await expect(openSettingWith(oldKey, 'aiStoreKey')).rejects.toThrow();
+    const after = await openSettingWith(newKey, 'aiStoreKey');
+    expect(after).toEqual(keyValue);
+    // So the record, untouched by the re-encryption, still opens
+    expect(dec.decode(await encryptionService.decryptFile(await importAiStoreKey(after), memory.ciphertext, memory.iv, aad))).toBe('They grow tomatoes.');
+  });
+
+  it('the settings phase seals every sealed setting again, whatever its key', async () => {
+    await seed(oldKey);
+    for (const key of SEALED_SETTING_KEYS) {
+      if (!server.settings.has(key)) server.settings.set(key, await sealSettingWith(oldKey, key, { setting: key }));
+    }
+    await runRekey({ newKey, oldKey, rekeyId: REKEY, runner: RUNNER, fetchFn, accountUserId: ACCOUNT, moveAiStore: async () => {} });
+    for (const key of SEALED_SETTING_KEYS) {
+      await expect(openSettingWith(oldKey, key), key).rejects.toThrow();
+      await expect(openSettingWith(newKey, key), key).resolves.toBeTruthy();
+    }
+    expect(SEALED_SETTING_KEYS).toContain('aiStoreKey');
   });
 });

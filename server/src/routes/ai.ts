@@ -14,12 +14,12 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import {
   AI_SEALED_MAX, AI_STORE_FULL, AI_STORE_NOT_ENABLED, AI_TURN_OUT_OF_ORDER, AI_VERSION_CONFLICT,
-  aiMemoryRowSchema, disableAiStoreSchema, postAiTurnSchema,
+  aiMemoryRowSchema, disableAiStoreSchema, postAiTurnSchema, resealAiTurnSchema,
   putAiConversationSchema, putAiLetterSchema, putAiMemorySchema, putAiUserSummarySchema,
 } from '@chronicles/shared';
 import {
-  AI_USER_SUMMARY_ID, aiStoreEnabled, appendAiTurn, deleteAiConversation, dropAiStoreTables, ensureAiStoreTables,
-  getAiUserSummary, isMissingAiTable, listAiRecords, listAiTurns, putAiRecord, switchOffAiStore, tombstoneAiRecord,
+  AI_USER_SUMMARY_ID, aiStoreEnabled, aiStoreStatus, appendAiTurn, deleteAiConversation, dropAiStoreTables, ensureAiStoreTables,
+  getAiUserSummary, isMissingAiTable, listAiRecords, listAiTurns, putAiRecord, resealAiTurn, switchOffAiStore, tombstoneAiRecord,
   type AiListedTable, type PutAiRecordResult, type StoredAiRow, type StoredAiTurn,
 } from '../db/aiStoreQueries.js';
 import { AI_STORE_LIMIT_BYTES } from '../utils/storageLimits.js';
@@ -148,10 +148,13 @@ function answerPut(res: Response, result: PutAiRecordResult): void {
 // Turning the store on and off (the only routes while it is off)
 // =============================================================================
 
-// GET /api/ai/enable — whether the account's store is there and switched on (the server's only view of "Extended")
+// GET /api/ai/enable — whether the account's store is there and switched on
+// (the server's only view of "Extended"), and whether it exists at all (its
+// tables there, on or off: data kept while Extended is off)
 router.get('/enable', async (req, res) => {
   try {
-    res.json({ enabled: await aiStoreEnabled(req.auth!.tenantSchemaName) });
+    const { enabled, exists } = await aiStoreStatus(req.auth!.tenantSchemaName);
+    res.json({ enabled, exists });
   } catch (error) {
     logError('status', error);
     res.status(500).json({ error: 'Failed to load the assistant’s storage' });
@@ -356,7 +359,8 @@ router.get('/conversations/:id/turns', listGate, async (req, res) => {
 
 // POST /api/ai/conversations/:id/turns — append one turn: seq exactly one past
 // the last (201). The same turn sent again, its first answer lost, is answered
-// with the stored one (200). Turns are never changed (there is no route to)
+// with the stored one (200). A turn is never changed afterwards, but for the
+// one route below
 router.post('/conversations/:id/turns', async (req, res) => {
   const conversationId = parseId(req, res);
   if (!conversationId) return;
@@ -379,6 +383,44 @@ router.post('/conversations/:id/turns', async (req, res) => {
     res.status(result.repeated ? 200 : 201).json({ row: serializeTurn(result.row) });
   } catch (error) {
     fail(res, 'append turn', error, 'Failed to save the turn');
+  }
+});
+
+// PUT /api/ai/conversations/:id/turns/:turnId { seq, ciphertext, iv } — the
+// one change a turn ever has: its sealed value replaced in place when the store
+// moves from the master key to the AI data key (Sam's moveToAiKey seals every
+// turn again, in order, with each one's previous-turn hash worked out afresh).
+// Only a turn already there at that id, conversation and seq: it never makes a
+// turn, nor moves one (404). The person's own session only: the Chronicles AI
+// app's session is refused here as well as by its allowlist (services/assistant.ts,
+// which has no rule for it). Size-checked as a new turn is; under the store's cap
+// unless no bigger than what it replaces
+router.put('/conversations/:id/turns/:turnId', async (req, res) => {
+  if (req.auth!.assistant) {
+    res.status(403).json({ error: 'Not available to the Chronicles AI app' });
+    return;
+  }
+  const conversationId = parseId(req, res);
+  if (!conversationId) return;
+  const turnId = parseId(req, res, 'turnId');
+  if (!turnId) return;
+  const body = resealAiTurnSchema.safeParse(req.body);
+  if (!body.success) {
+    res.status(400).json({ error: body.error.issues[0].message });
+    return;
+  }
+  if (refuseIfTooLarge(res, { seqs: [body.data.seq] })) return;
+  const sealed = sealedBytes(res, body.data.ciphertext, body.data.iv);
+  if (!sealed) return;
+  try {
+    const result = await resealAiTurn(req.auth!.tenantSchemaName,
+      { conversationId, id: turnId, seq: body.data.seq, ...sealed }, AI_STORE_LIMIT_BYTES);
+    if (result === 'not-enabled') { res.status(404).json(NOT_ENABLED); return; }
+    if (result === 'not-found') { res.status(404).json({ error: 'Turn not found' }); return; }
+    if (result === 'full') { res.status(413).json(STORE_FULL); return; }
+    res.json({ row: serializeTurn(result.row) });
+  } catch (error) {
+    fail(res, 'reseal turn', error, 'Failed to save the turn');
   }
 });
 

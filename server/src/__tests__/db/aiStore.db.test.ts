@@ -110,7 +110,7 @@ describe.skipIf(!local)('AI store (real Postgres)', () => {
 
   it('an account that never turned Extended on has no AI tables, and every AI route answers AI_STORE_NOT_ENABLED', async () => {
     expect(await aiTables(A)).toEqual([]);
-    expect((await as(A).get('/api/ai/enable')).body).toEqual({ enabled: false });
+    expect((await as(A).get('/api/ai/enable')).body).toEqual({ enabled: false, exists: false });
     const routes: [keyof ReturnType<typeof as>, string, object?][] = [
       ['get', '/api/ai/memories'], ['put', `/api/ai/memories/${memoryId}`, { ciphertext: sealed(), iv: IV(), version: 1 }], ['delete', `/api/ai/memories/${memoryId}`],
       ['get', '/api/ai/letters'], ['put', `/api/ai/letters/${letterId}`, { ciphertext: sealed(), iv: IV(), version: 1 }], ['delete', `/api/ai/letters/${letterId}`],
@@ -131,7 +131,7 @@ describe.skipIf(!local)('AI store (real Postgres)', () => {
     expect((await as(A).post('/api/ai/enable')).body).toEqual({ enabled: true });
     expect((await as(A).post('/api/ai/enable')).body).toEqual({ enabled: true });
     expect(await aiTables(A)).toEqual(ALL_TABLES);
-    expect((await as(A).get('/api/ai/enable')).body).toEqual({ enabled: true });
+    expect((await as(A).get('/api/ai/enable')).body).toEqual({ enabled: true, exists: true });
     expect(await aiTables(B)).toEqual([]);
     expect((await as(B).get('/api/ai/memories')).status).toBe(404);
   });
@@ -351,7 +351,7 @@ describe.skipIf(!local)('AI store (real Postgres)', () => {
     const res = await as(B).get('/api/ai/memories');
     expect(res.status).toBe(404);
     expect(res.body).toEqual({ error: AI_STORE_NOT_ENABLED });
-    expect((await as(B).get('/api/ai/enable')).body).toEqual({ enabled: false });
+    expect((await as(B).get('/api/ai/enable')).body).toEqual({ enabled: false, exists: false });
     expect((await as(B).put(`/api/ai/memories/${uuid()}`, { ciphertext: sealed(), iv: IV(), version: 1 })).status).toBe(404);
   });
 
@@ -361,7 +361,7 @@ describe.skipIf(!local)('AI store (real Postgres)', () => {
     const keep = await as(A).delete('/api/ai/enable', { keep: true });
     expect(keep.body).toEqual({ enabled: false });
     expect(await aiTables(A)).toEqual(ALL_TABLES);
-    expect((await as(A).get('/api/ai/enable')).body).toEqual({ enabled: false });
+    expect((await as(A).get('/api/ai/enable')).body).toEqual({ enabled: false, exists: true });
     expect((await as(A).get('/api/ai/memories')).body).toEqual({ error: AI_STORE_NOT_ENABLED });
     // On again: the data as it was
     expect((await as(A).post('/api/ai/enable')).body).toEqual({ enabled: true });
@@ -371,7 +371,7 @@ describe.skipIf(!local)('AI store (real Postgres)', () => {
     expect(drop.body).toEqual({ enabled: false });
     expect(await aiTables(A)).toEqual([]);
     expect((await as(A).get('/api/ai/memories')).body).toEqual({ error: AI_STORE_NOT_ENABLED });
-    expect((await as(A).get('/api/ai/enable')).body).toEqual({ enabled: false });
+    expect((await as(A).get('/api/ai/enable')).body).toEqual({ enabled: false, exists: false });
     // Dropping again is fine; turning it back on starts empty
     expect((await as(A).delete('/api/ai/enable', { keep: false })).body).toEqual({ enabled: false });
     await as(A).post('/api/ai/enable');
@@ -412,7 +412,7 @@ describe.skipIf(!local)('AI store (real Postgres)', () => {
       const tables = await aiTables(D);
       expect([[], ALL_TABLES]).toContainEqual(tables);
       // What GET /enable says is what is there
-      expect((await as(D).get('/api/ai/enable')).body).toEqual({ enabled: tables.length > 0 });
+      expect((await as(D).get('/api/ai/enable')).body).toEqual({ enabled: tables.length > 0, exists: tables.length > 0 });
     }
     // The last word is the person's: turned on, it is whole and usable
     await as(D).post('/api/ai/enable');
@@ -424,7 +424,7 @@ describe.skipIf(!local)('AI store (real Postgres)', () => {
     expect((await as(D).get('/api/ai/memories')).status).toBe(200);
     // Another instance drops it; this one was just using it
     await db.$executeRawUnsafe(`DROP TABLE ${store.AI_STORE_TABLES.map(table => `${D}.${table}`).join(', ')}`);
-    expect((await as(D).get('/api/ai/enable')).body).toEqual({ enabled: false });
+    expect((await as(D).get('/api/ai/enable')).body).toEqual({ enabled: false, exists: false });
     expect((await as(D).post('/api/ai/enable')).body).toEqual({ enabled: true });
     expect(await aiTables(D)).toEqual(ALL_TABLES);
     const put = await as(D).put(`/api/ai/memories/${uuid()}`, memoryBody());
@@ -599,8 +599,8 @@ describe.skipIf(!local)('AI store (real Postgres)', () => {
 
     // Several requests at once, the first touch for all of them
     const statuses = await Promise.all([as(E).get('/api/ai/enable'), as(E).get('/api/ai/enable'), as(E).get('/api/ai/memories')]);
-    expect(statuses[0].body).toEqual({ enabled: true });
-    expect(statuses[1].body).toEqual({ enabled: true });
+    expect(statuses[0].body).toEqual({ enabled: true, exists: true });
+    expect(statuses[1].body).toEqual({ enabled: true, exists: true });
     expect(statuses[2].status).toBe(200);
     expect(await aiTables(E)).toEqual(ALL_TABLES);
     const [{ rows }] = await db.$queryRawUnsafe<{ rows: bigint }[]>(`SELECT COUNT(*) AS rows FROM ${E}.ai_store_state`);
@@ -629,7 +629,7 @@ describe.skipIf(!local)('AI store (real Postgres)', () => {
     }
     expect((await as(E).delete('/api/ai/enable', { keep: true })).body).toEqual({ enabled: false });
     expect(await aiTables(E)).toEqual(ALL_TABLES);
-    expect((await as(E).get('/api/ai/enable')).body).toEqual({ enabled: false });
+    expect((await as(E).get('/api/ai/enable')).body).toEqual({ enabled: false, exists: true });
     expect((await as(E).get('/api/ai/memories')).body).toEqual({ error: AI_STORE_NOT_ENABLED });
     expect((await as(E).post('/api/ai/enable')).body).toEqual({ enabled: true });
     expect((await as(E).get('/api/ai/memories')).status).toBe(200);

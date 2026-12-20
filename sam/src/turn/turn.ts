@@ -18,6 +18,8 @@
  *  5. remember — the memory note applied, where it rests on the person's own words.
  *  6. save — both turns sealed and chained, and the conversation's head sealed; a reply written
  *     again has the replaced reply's memory changes undone only now, once the new one is saved.
+ *     A turn cancelled (its AbortSignal) before its reply is saved keeps the person's message
+ *     only: the reply was never shown, so it isn't stored, and it makes no memory changes.
  *     Then every RECAP_EVERY_TURNS turns the recap, and a title for a conversation without one.
  * Nothing is ever written to the journal here: that happens only when the person sends /save or /log.
  */
@@ -308,7 +310,8 @@ async function* extendedTurn(host: SamHost, input: TurnInput, info: ProviderInfo
     host, info, request: built.request, tools: built.tools, toolContext: built.toolContext, turnId: assistantTurnId, signal: input.signal,
   });
   if (!outcome) return;
-  const memoryChanges = yield* rememberStep(turn, built, outcome);
+  // Cancelled once the reply was written (the chat moved on): nothing of the reply is kept, so it changes no memory
+  const memoryChanges = input.signal?.aborted ? [] : yield* rememberStep(turn, built, outcome);
   const sent = sentText(outcome);
   const saved = yield* saveStep(turn, loaded, built, outcome, sent, memoryChanges, assistantTurnId);
   if (!saved) return;
@@ -529,7 +532,10 @@ async function* rememberStep(turn: ExtendedTurn, built: Built, outcome: InferOut
 /**
  * 6. Save: both turns sealed and chained, and the conversation's head sealed with it. A reply
  * written again: the reply it replaces has its memory changes undone now, once the new one is
- * saved. Nothing of a reply that couldn't be saved stays: its memory changes go back.
+ * saved. Nothing of a reply that couldn't be saved stays: its memory changes go back. A turn
+ * cancelled before its reply is saved (its AbortSignal: the chat moved on, so the reply was never
+ * shown) keeps the person's message, with the head sealed after it, and not the reply: the step
+ * is reported as stopped and the turn ends without `done`.
  */
 async function* saveStep(
   turn: ExtendedTurn, loaded: Loaded, built: Built, outcome: InferOutcome, sent: string, memoryChanges: AiMemoryChange[], assistantTurnId: string,
@@ -543,6 +549,8 @@ async function* saveStep(
   let previousCiphertext: string | null = lastRow?.ciphertext ?? null;
   let conversation = context.conversation;
   let personTurnId: string | undefined;
+  const cancelled = () => input.signal?.aborted === true;
+  let replySaved = false;
   try {
     if (!conversation) {
       conversation = await store.putConversation(built.conversationId, 1, { title: '', app: host.app, summary: '', editedByPerson: false }, {
@@ -556,17 +564,36 @@ async function* saveStep(
       previousCiphertext = await store.appendTurn(built.conversationId, personTurnId, seq, personTurn, previousCiphertext);
       known.set(seq, { ...personTurn, previousTurnHash: '' });
     }
-    seq++;
-    const assistantTurn = {
-      role: 'assistant' as const, content: outcome.text, model: outcome.model, memoryChanges, usage: turnUsage(turn.info, outcome),
-      sent: await sentRecord(host, outcome, sent),
-    };
-    previousCiphertext = await store.appendTurn(built.conversationId, assistantTurnId, seq, assistantTurn, previousCiphertext);
-    known.set(seq, { ...assistantTurn, previousTurnHash: '' });
+    if (!cancelled()) {
+      seq++;
+      const assistantTurn = {
+        role: 'assistant' as const, content: outcome.text, model: outcome.model, memoryChanges, usage: turnUsage(turn.info, outcome),
+        sent: await sentRecord(host, outcome, sent),
+      };
+      previousCiphertext = await store.appendTurn(built.conversationId, assistantTurnId, seq, assistantTurn, previousCiphertext);
+      known.set(seq, { ...assistantTurn, previousTurnHash: '' });
+      replySaved = true;
+    }
   } catch (error) {
     // Nothing of this reply stays half-kept: its memory changes go back (the reply it would have replaced keeps its own)
     await built.memories.undoWritten(memoryChanges).catch(() => 0);
     yield* stopAt('save', startedAt, error, 'The reply couldn\'t be saved');
+    return null;
+  }
+
+  if (!replySaved) {
+    // Cancelled before the reply was saved: the person's message stays (its head sealed), the reply and its memory changes don't
+    await built.memories.undoWritten(memoryChanges).catch(() => 0);
+    const kept = personTurnId && previousCiphertext ? `their message kept as turn ${seq}` : 'nothing kept';
+    let headProblem = '';
+    if (personTurnId && previousCiphertext) {
+      try {
+        await store.updateConversation(conversation, conversation.value, {}, await store.headOf(seq, previousCiphertext));
+      } catch (error) {
+        headProblem = `; the conversation's head couldn't be sealed: ${errorMessage(error)}`;
+      }
+    }
+    yield stepEvent('save', startedAt, false, `the turn was cancelled before its reply was saved: the reply isn't kept; ${kept}${headProblem}`);
     return null;
   }
 

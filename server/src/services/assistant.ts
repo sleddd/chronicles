@@ -42,7 +42,11 @@
  *   memories, letters, conversations, turns and user summary. It may ask
  *   whether the store is on, read and write it and tombstone a memory or
  *   letter; never turn it on or off nor delete a conversation (the person's
- *   choices, made in Chronicles: turning it on follows the consent dialog there).
+ *   choices, made in Chronicles: turning it on follows the consent dialog there),
+ *   nor seal a turn again (PUT …/turns/:turnId, the move to the AI data key:
+ *   only the person's own session rewrites a turn, and only its sealed value).
+ *   It may read the sealed `aiStoreKey` setting (the AI data key, sealed with
+ *   the master key the app already holds) to open what the store holds.
  *   These are the assistant's own records, not the journal's: the version rule
  *   on each write (routes/ai.ts) is what keeps a stale write out, and nothing
  *   is kept for the owner to put back.
@@ -58,7 +62,7 @@
  * `aiPrivacy` setting) and, for now, only for emails in ASSISTANT_CLIENT_EMAILS
  * — both checked on every request. Switching it off also ends its sessions.
  */
-import { AI_PRIVACY_KEY, AI_PRIVACY_SEALED_KEY, parseAiPrivacy, type AiPrivacy, type AiFeatureKey } from '@chronicles/shared';
+import { AI_PRIVACY_KEY, AI_PRIVACY_SEALED_KEY, AI_STORE_KEY_SETTING, parseAiPrivacy, type AiPrivacy, type AiFeatureKey } from '@chronicles/shared';
 import { getSetting } from '../db/tenantQueries.js';
 
 export { AI_PRIVACY_KEY, parseAiPrivacy, type AiPrivacy, type AiFeatureKey };
@@ -94,8 +98,10 @@ export function assistantAllowedForEmail(email: string, env = process.env.ASSIST
     `accentColor` (Settings → Theme → Accent) lets it draw in the same accent.
     `topicCustomFields` (each topic's own fields, sealed as one setting) lets its
     quick entry ask for the same fields; read only. It is one sealed value, so the
-    server can't leave out a hidden topic's fields: the app ignores those itself. */
-export const ASSISTANT_SETTING_KEYS = new Set(['displayName', 'timezone', 'habitLog', 'goalCategories', 'financeBalance', 'financeIncome', 'taskTypes', 'aiConfig', 'dashboardConfig', 'wallpaper', 'wallpaperCopy', 'accentColor', 'topicCustomFields', AI_PRIVACY_KEY, AI_PRIVACY_SEALED_KEY]);
+    server can't leave out a hidden topic's fields: the app ignores those itself.
+    `aiStoreKey` (the AI data key, sealed with the master key) lets it open and seal
+    the AI store it already reads and writes; read only (it is made in Chronicles). */
+export const ASSISTANT_SETTING_KEYS = new Set(['displayName', 'timezone', 'habitLog', 'goalCategories', 'financeBalance', 'financeIncome', 'taskTypes', 'aiConfig', 'dashboardConfig', 'wallpaper', 'wallpaperCopy', 'accentColor', 'topicCustomFields', AI_STORE_KEY_SETTING, AI_PRIVACY_KEY, AI_PRIVACY_SEALED_KEY]);
 /** Settings that go with a feature the account can keep from AI: left out while it is.
     (`financeBalance` and `financeIncome`, the current balance and the income a month, are
     not: Smith's Finance screen shows them whether or not Budget & bills is shared with AI) */
@@ -169,7 +175,10 @@ export const ASSISTANT_RULES: Rule[] = [
   // Asking whether the store is on, reading and writing it, tombstoning a
   // memory or letter. Never turning it on (POST /api/ai/enable: the person
   // does, after the consent dialog in Chronicles) or off (DELETE), nor deleting
-  // a conversation and its turns: those are the person's choices, made in Chronicles
+  // a conversation and its turns: those are the person's choices, made in Chronicles.
+  // And never sealing a turn again (PUT /api/ai/conversations/:id/turns/:turnId,
+  // the move to the AI data key): deliberately left out, so it stays 403
+  // (the route refuses an assistant session itself too)
   { method: 'GET', path: /^\/api\/ai\/enable$/ },
   { method: 'GET', path: /^\/api\/ai\/(memories|letters|conversations)$/ },
   { method: 'PUT', path: new RegExp(`^/api/ai/(memories|letters|conversations)/${UUID}$`) },

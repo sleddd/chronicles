@@ -1,10 +1,12 @@
+import { AI_STORE_KEY_SETTING } from '@shared/ai/aiStoreKey.js';
 import { isSealed, openForExport, SEAL_MARKER_KEY } from '../services/privateSettings.js';
 
 /* Settings → Data → Export All: everything the account holds, decrypted here in
    the browser, as one JSON file — entries, topics, the medication dose log,
    settings (AI notes included) and finance. Credentials (AI keys, R2 and AWS
    secrets) are left out: they aren't your data, and a plain file is no place
-   for them. */
+   for them. Nor is the AI data key (the key the assistant's records are
+   sealed with): the whole setting is left out. */
 
 /** Setting fields never written to an export. */
 const SECRET_FIELDS = new Set([
@@ -32,7 +34,7 @@ export async function openAllSettings(
   const settings: Record<string, unknown> = {};
   const unreadable: string[] = [];
   for (const { key, value } of rows) {
-    if (key === SEAL_MARKER_KEY) continue;
+    if (key === SEAL_MARKER_KEY || key === AI_STORE_KEY_SETTING) continue;
     if (isSealed(value)) {
       try { settings[key] = redactSecrets(await openForExport(key, value, decryptBytes)); }
       catch { unreadable.push(key); }

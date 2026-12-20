@@ -1,10 +1,12 @@
 /**
  * The AI store as the server sees it: ids, order and timestamps in the clear, everything else
- * sealed on the device (AES-GCM with the account's master key). Each record is sealed with
+ * sealed on the device (AES-GCM with the account's AI data key). Each record is sealed with
  * associated data binding it to its account, table, id and version (`aiRecordAad`), so the
  * server can't swap rows between records or accounts, or pass off an older version as current.
  * A turn is bound to its account, conversation, seq and id (`aiTurnAad`), so it can't be moved
- * to another conversation or another place in its own.
+ * to another conversation or another place in its own. The key is the AI data key
+ * (shared/src/ai/aiStoreKey.ts); records sealed before it existed are under the master key
+ * until the one-time move seals them again.
  * Routes: server/src/routes/ai.ts. Plan: docs/SAM_HARNESS_PLAN.md.
  */
 import { z } from 'zod';
@@ -104,6 +106,17 @@ export const postAiTurnSchema = z.object({
   iv: IV_FIELD,
 });
 /**
+ * PUT /api/ai/conversations/:id/turns/:turnId: the one change a turn ever has — its sealed value replaced when the
+ * AI store moves from the master key to the AI data key (Sam's moveToAiKey), with the previous-turn hash it carries
+ * recomputed. Only an existing turn, at the same id, conversation and seq; never a new one, and never by the
+ * Chronicles AI app's session. Everything else about turns stays append-only.
+ */
+export const resealAiTurnSchema = z.object({
+  seq: z.number().int().min(1),
+  ciphertext: sealed(AI_SEALED_MAX.turns),
+  iv: IV_FIELD,
+});
+/**
  * DELETE /api/ai/enable: turn the AI store off. keep=true switches it off and keeps the data: every
  * route but /enable answers AI_STORE_NOT_ENABLED until POST /enable switches it on again, with the
  * data as it was. keep=false deletes every AI table, and the data with them.
@@ -115,11 +128,16 @@ export type PutAiLetter = z.infer<typeof putAiLetterSchema>;
 export type PutAiUserSummary = z.infer<typeof putAiUserSummarySchema>;
 export type PutAiConversation = z.infer<typeof putAiConversationSchema>;
 export type PostAiTurn = z.infer<typeof postAiTurnSchema>;
+export type ResealAiTurn = z.infer<typeof resealAiTurnSchema>;
 
 // ---- Responses ----
 
-/** GET, POST and DELETE /api/ai/enable — whether the account's AI store is there and switched on (the server's only view of "Extended"). */
-export interface AiStoreStatus { enabled: boolean }
+/**
+ * GET, POST and DELETE /api/ai/enable — whether the account's AI store is there and switched on (the server's only view
+ * of "Extended"). GET also says whether it `exists`: its tables are there, switched on or off (data kept while
+ * Extended is off).
+ */
+export interface AiStoreStatus { enabled: boolean; exists?: boolean }
 /** The answer for an account without AI tables, or with its store switched off (keep=true), on every AI route but /enable. */
 export const AI_STORE_NOT_ENABLED = 'ai_store_not_enabled';
 /** The answer when a PUT's version isn't exactly one past the stored one (a stale or replayed write), or its id

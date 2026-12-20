@@ -46,6 +46,7 @@ import { clearEncryptedSettings } from '../hooks/useEncryptedSetting.js';
 import { resetAssistantStore } from '../stores/assistantStore.js';
 import { clearUsageQueue } from '../services/aiUsage.js';
 import { resetSharedSam } from '../services/sharedSam.js';
+import { dropAiStoreKey } from '../services/aiStoreKey.js';
 export interface EncryptionParams {
   kekSalt: string;
   encryptedMasterKey: string;
@@ -167,6 +168,8 @@ function dropDecryptedState(): void {
   clearUsageQueue();
   // …and the shared Sam, with its shield's placeholder table (the names it has seen)
   resetSharedSam();
+  // …and the AI data key the assistant's records are sealed with (opened with the master key, held for the session)
+  dropAiStoreKey();
   clearAiPrivacy();
   clearRecordCipher();
   // And the decrypted Finance records
@@ -315,7 +318,10 @@ export function EncryptionProvider({ children }: { children: ReactNode }) {
           try {
             // A re-encryption making progress is someone's work under way: the idle
             // sign-out mustn't end it part way (it would only carry on next sign-in)
-            await runRekey({ ...job, runner: REKEY_RUNNER, guard, onProgress: progress => { noteActivity(); if (live()) useRekeyStore.getState().set({ progress }); } });
+            await runRekey({
+              ...job, runner: REKEY_RUNNER, guard, accountUserId: authRef.current?.user?.userId ?? null,
+              onProgress: progress => { noteActivity(); if (live()) useRekeyStore.getState().set({ progress }); },
+            });
             return;
           } catch (err) {
             if (!(err instanceof RekeyError) || (err as { kind?: string }).kind !== 'taken') throw err;

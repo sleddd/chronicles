@@ -244,6 +244,38 @@ export async function upsertSettingCapped(
     ? 'Too many settings' : 'Settings storage is full';
 }
 
+/**
+ * Save a setting only if the account doesn't have it yet (a value made once,
+ * such as the AI data key): `created` when it was stored, `existing` (the one
+ * stored, nothing written) when it was already there. Under the account's
+ * lock, so of two saves at once exactly one is stored and the other is told
+ * what was. Both caps as upsertSettingCapped.
+ */
+export async function insertSettingIfAbsent(
+  schemaName: string, key: string, value: unknown, caps: { maxKeys: number; maxBytes: number },
+): Promise<{ created: TenantSetting } | { existing: TenantSetting } | 'Too many settings' | 'Settings storage is full'> {
+  const s = escapeSchema(schemaName);
+  const json = JSON.stringify(value);
+  const bytes = Buffer.byteLength(json, 'utf8');
+  return withTenantLock(schemaName, async (transaction) => {
+    const [stored] = await transaction.$queryRawUnsafe<TenantSetting[]>(
+      `SELECT key, value, updated_at as "updatedAt" FROM ${s}.settings WHERE key = $1`, key);
+    if (stored) return { existing: stored };
+    if (await countSettings(schemaName, transaction) >= caps.maxKeys) return 'Too many settings' as const;
+    if (await settingsStorageBytes(schemaName, key, transaction) + bytes > caps.maxBytes) return 'Settings storage is full' as const;
+    const [created] = await transaction.$queryRawUnsafe<TenantSetting[]>(
+      `INSERT INTO ${s}.settings (key, value, updated_at) VALUES ($1, $2::jsonb, NOW())
+       ON CONFLICT (key) DO NOTHING
+       RETURNING key, value, updated_at as "updatedAt"`,
+      key, json);
+    if (created) return { created };
+    // (Only a write that skipped the lock could get here: what it stored is the answer)
+    const [raced] = await transaction.$queryRawUnsafe<TenantSetting[]>(
+      `SELECT key, value, updated_at as "updatedAt" FROM ${s}.settings WHERE key = $1`, key);
+    return { existing: raced };
+  });
+}
+
 /** Returns true when a row was deleted. */
 export async function deleteSetting(schemaName: string, key: string): Promise<boolean> {
   const db = await tenantDb(schemaName);

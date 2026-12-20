@@ -81,6 +81,7 @@ const fakeSam = (): Sam => ({
   forgetChroniclesInSummary: vi.fn(async () => true),
   endConversation: vi.fn(),
   deleteLastExchange: vi.fn(async () => {}),
+  moveToAiKey: vi.fn(async () => ({ complete: true, moved: { memories: 0, conversations: 0, turns: 0, letters: 0, userSummary: 0 }, unreadable: 0, problems: [] })),
   systemPrompt: vi.fn(async () => ""),
 });
 let sam: Sam;
@@ -281,6 +282,41 @@ describe('the Standard / Extended switch', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(settings.save).not.toHaveBeenCalled();
     expect(sam.store.disable).not.toHaveBeenCalled();
+  });
+
+  it('a reply the chat’s urgent pause holds back is withdrawn first, while still Extended, then it turns off', async () => {
+    setMode('extended');
+    useAssistantStore.getState().setHeldReplyIn('c-held');
+    (sam.deleteLastExchange as any).mockImplementation(async () => { order.push(`withdraw:${useAssistantStore.getState().settings.mode}`); });
+    view(<AssistantModeSwitch />);
+    fireEvent.click(screen.getByRole('switch', { name: 'Extended Juniper' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Turn off' })); });
+    expect(sam.deleteLastExchange).toHaveBeenCalledWith('c-held');
+    expect(order).toEqual(['withdraw:extended', 'save:standard', 'disable']);
+    // Taken: the chat leaving its conversation afterwards doesn't withdraw it a second time
+    expect(useAssistantStore.getState().heldReplyIn).toBeNull();
+  });
+
+  it('a held reply that can’t be withdrawn keeps Extended on, says so, and is still held for the next try', async () => {
+    setMode('extended');
+    useAssistantStore.getState().setHeldReplyIn('c-held');
+    (sam.deleteLastExchange as any).mockRejectedValue(new Error('no server'));
+    view(<AssistantModeSwitch />);
+    fireEvent.click(screen.getByRole('switch', { name: 'Extended Juniper' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Turn off' })); });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Extended is still on. The reply held back in the chat couldn’t be removed from the saved conversation (no server). Try again.');
+    expect(settings.save).not.toHaveBeenCalled();
+    expect(sam.store.disable).not.toHaveBeenCalled();
+    expect(useAssistantStore.getState().heldReplyIn).toBe('c-held');
+  });
+
+  it('with nothing held back, nothing is withdrawn', async () => {
+    setMode('extended');
+    view(<AssistantModeSwitch />);
+    fireEvent.click(screen.getByRole('switch', { name: 'Extended Juniper' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Turn off' })); });
+    expect(sam.deleteLastExchange).not.toHaveBeenCalled();
+    expect(order).toEqual(['save:standard', 'disable']);
   });
 });
 

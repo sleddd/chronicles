@@ -80,6 +80,15 @@ describe('settings sealing', () => {
     expect(opened.aiPrivacySealed).toEqual({ appEnabled: false, hiddenTopicIds: [7], hiddenFeatures: [] });
   });
 
+  it('never opens the AI data key into a map of settings (only services/aiStoreKey.ts opens it, where it is used)', async () => {
+    const map: Record<string, unknown> = {
+      aiStoreKey: await sealSetting('aiStoreKey', { v: 1, key: 'A'.repeat(43) + '=', moved: true }, encryptBytes),
+      weatherCity: await sealSetting('weatherCity', 'Portland, OR', encryptBytes),
+    };
+    await openSettingsMap(map, decryptBytes);
+    expect(map).toEqual({ weatherCity: 'Portland, OR' });
+  });
+
   it('drops a value that will not decrypt so callers fall back to defaults', async () => {
     const map: Record<string, unknown> = { timezone: { ciphertext: 'AAAA', iv: 'AAAAAAAAAAAAAAAA', v: 2 } };
     await openSettingsMap(map, decryptBytes);

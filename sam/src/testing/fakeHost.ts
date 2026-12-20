@@ -8,11 +8,11 @@
  */
 import {
   AI_STORE_NOT_ENABLED, AI_TURN_OUT_OF_ORDER, AI_USER_SUMMARY_ID, AI_VERSION_CONFLICT, disableAiStoreSchema, postAiTurnSchema,
-  putAiConversationSchema, putAiLetterSchema, putAiMemorySchema, putAiUserSummarySchema,
+  putAiConversationSchema, putAiLetterSchema, putAiMemorySchema, putAiUserSummarySchema, resealAiTurnSchema,
   type AiConversationRow, type AiLetterRow, type AiMemoryRow, type AiTurnRow, type AiUserSummaryRow, type AssistantSettings,
 } from '@chronicles/shared';
 import type { ModelCallUsage, ModelPrice } from '@chronicles/shared';
-import type { ChroniclesEntry, ChroniclesReader, HostRequest, HostResponse, ProviderInfo, SamHost } from '../contract.js';
+import type { ChroniclesEntry, ChroniclesReader, HostRequest, HostResponse, OpenedWithKey, ProviderInfo, SamHost } from '../contract.js';
 
 // ---------------------------------------------------------------------------------------------
 // Pure helpers: base64 and SHA-256 (no platform APIs)
@@ -198,7 +198,20 @@ export class FakeAiServer {
     }
     if (!this.enabled) return response(404, { error: AI_STORE_NOT_ENABLED });
     const since = query.get('since') ?? null;
-    const [resource, id, sub] = parts;
+    const [resource, id, sub, turnId] = parts;
+
+    // A turn sealed again in place (the move to the AI data key): only one there at that id, conversation and seq
+    if (resource === 'conversations' && id && sub === 'turns' && turnId) {
+      if (request.method !== 'PUT') return response(404, { error: 'No such route' });
+      const parsed = resealAiTurnSchema.safeParse(request.body);
+      if (!parsed.success) return response(400, { error: parsed.error.issues[0].message });
+      const list = this.turns.get(id) ?? [];
+      const index = list.findIndex(row => row.id === turnId && row.seq === parsed.data.seq);
+      if (index < 0) return response(404, { error: 'Turn not found' });
+      const row = { ...list[index], ciphertext: parsed.data.ciphertext, iv: parsed.data.iv };
+      this.turns.set(id, list.map((existing, position) => (position === index ? row : existing)));
+      return response(200, { row });
+    }
 
     if (resource === 'memories' || resource === 'letters') {
       const table = (resource === 'memories' ? this.memories : this.letters) as Map<string, AiMemoryRow>;
@@ -492,18 +505,35 @@ export class FakeHost implements SamHost {
     return response(200, {}, anthropicEvents(reply, String(body.model)));
   }
 
-  /** Fake AES-GCM: the plaintext and its associated data, base64; opening checks the associated data. */
+  /** The key seal uses: the AI data key (as a host seals now), or the master key (to make records from before that key). */
+  sealKey: 'ai' | 'master' = 'ai';
+  /** The keys this host holds: a record under any other doesn't open (as one sealed with a master key since replaced). */
+  heldKeys = new Set<'ai' | 'master'>(['ai', 'master']);
+
+  /** Fake AES-GCM: the plaintext, its associated data and which key, base64; opening checks the associated data and the key. */
   async seal(plaintext: string, aad: string): Promise<{ ciphertext: string; iv: string }> {
-    const ciphertext = base64Encode(utf8Bytes(JSON.stringify({ aad, plaintext, pad: 'xxxxxxxxxxxxxxxx' })));
+    const ciphertext = base64Encode(utf8Bytes(JSON.stringify({ aad, plaintext, pad: 'xxxxxxxxxxxxxxxx', key: this.sealKey })));
     const iv = base64Encode(utf8Bytes(String(Math.random()).slice(2, 14).padEnd(12, '0')));
     return { ciphertext, iv };
   }
 
   async open(sealed: { ciphertext: string; iv: string }, aad: string): Promise<string> {
-    const record = JSON.parse(utf8Text(base64Decode(sealed.ciphertext))) as { aad: string; plaintext: string };
+    return (await this.openWithKeyKind(sealed, aad)).plaintext;
+  }
+
+  async openWithKeyKind(sealed: { ciphertext: string; iv: string }, aad: string): Promise<OpenedWithKey> {
+    const record = JSON.parse(utf8Text(base64Decode(sealed.ciphertext))) as { aad: string; plaintext: string; key?: 'ai' | 'master' };
+    // (A record forged by a test without a key is the master key's, as everything was before the AI data key)
+    const key = record.key ?? 'master';
     // As WebCrypto's AES-GCM fails to authenticate: an OperationError
-    if (record.aad !== aad) throw Object.assign(new Error('The record does not open with this associated data'), { name: 'OperationError' });
-    return record.plaintext;
+    if (record.aad !== aad || !this.heldKeys.has(key)) throw Object.assign(new Error('The record does not open with this associated data'), { name: 'OperationError' });
+    return { plaintext: record.plaintext, underAiKey: key === 'ai' };
+  }
+
+  /** Which key a stored record is under, for assertions. */
+  keyOf(ciphertext: string | null): 'ai' | 'master' | null {
+    if (!ciphertext) return null;
+    return (JSON.parse(utf8Text(base64Decode(ciphertext))) as { key?: 'ai' | 'master' }).key ?? 'master';
   }
 
   /** What a sealed record holds, for assertions. */

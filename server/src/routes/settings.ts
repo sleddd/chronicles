@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { readGate } from '../middleware/readGate.js';
-import { getAllSettings, upsertSettingCapped, upsertSetting, settingExists, countSettings, settingsStorageBytes, deleteSetting } from '../db/tenantQueries.js';
-import { upsertSettingSchema, settingKeySchema, SEALED_SETTING_KEYS, isBoundSealedValue } from '@chronicles/shared';
+import { getAllSettings, upsertSettingCapped, upsertSetting, settingExists, countSettings, settingsStorageBytes, deleteSetting, insertSettingIfAbsent } from '../db/tenantQueries.js';
+import { upsertSettingSchema, settingKeySchema, SEALED_SETTING_KEYS, SETTING_EXISTS, isBoundSealedValue } from '@chronicles/shared';
 import { ASSISTANT_WRITABLE_SETTINGS, AI_PRIVACY_KEY, assistantMayReadSetting, assistantMayWriteSetting, parseAiPrivacy } from '../services/assistant.js';
 import { revokeAssistantSessions } from '../middleware/auth.js';
 import { assistantWrite, assistantMark, forgetAssistantChangesFor, AssistantHistoryFull, ASSISTANT_HISTORY_FULL } from '../db/assistantHistory.js';
@@ -41,7 +41,7 @@ router.put('/', async (req, res) => {
       res.status(400).json({ error: parsed.error.issues[0].message });
       return;
     }
-    const { key, value } = parsed.data;
+    const { key, value, onlyIfAbsent } = parsed.data;
     // The Chronicles AI app writes habit check-ins and the vision and areas, nothing else, and
     // neither while its feature is kept from AI
     if (req.auth!.assistant && !ASSISTANT_WRITABLE_SETTINGS.has(key)) {
@@ -59,6 +59,17 @@ router.put('/', async (req, res) => {
       return;
     }
     const schema = req.auth!.tenantSchemaName;
+    // A value made once (the AI data key): stored only when there is none, so
+    // two devices making one at once never end up with two. The one that
+    // finds it there is answered with the stored one, to use instead. (The
+    // AI app's session never gets here: it writes none of these settings)
+    if (onlyIfAbsent) {
+      const outcome = await insertSettingIfAbsent(schema, key, value, { maxKeys: MAX_SETTING_KEYS, maxBytes: MAX_SETTINGS_BYTES });
+      if (typeof outcome === 'string') { res.status(400).json({ error: outcome }); return; }
+      if ('existing' in outcome) { res.status(409).json({ error: SETTING_EXISTS, setting: outcome.existing }); return; }
+      res.json(outcome.created);
+      return;
+    }
     const result = req.auth!.assistant
       // The Chronicles AI app replaces the whole setting: the one it replaces
       // is kept and the save made under one lock, for the owner to put back

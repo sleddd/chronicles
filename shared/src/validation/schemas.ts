@@ -552,6 +552,9 @@ function storableJson(value: unknown): string | null {
 export const upsertSettingSchema = z.object({
   key: settingKeySchema,
   value: z.unknown().refine(v => v !== undefined, 'value is required'),
+  /** Store it only if the setting isn't there yet (a value made once, such as the AI data key): when it is, the
+   *  server stores nothing and answers 409 { error: SETTING_EXISTS, setting } with the stored one. */
+  onlyIfAbsent: z.literal(true).optional(),
 }).refine(
   (data) => data.value === undefined || storableJson(data.value) !== null,
   { message: 'Invalid setting value', path: ['value'] }
@@ -560,6 +563,9 @@ export const upsertSettingSchema = z.object({
   (data) => data.value === undefined || new TextEncoder().encode(storableJson(data.value) ?? '').length <= 65536,
   { message: 'Setting value too large (max 64KB)', path: ['value'] }
 );
+
+/** The answer (409) to an `onlyIfAbsent` save of a setting that is already there; the stored one comes with it. */
+export const SETTING_EXISTS = 'setting_exists';
 
 // AI chat safety — the crisis card's risk ratings and kinds (screening runs in
 // the browser; the server only counts that a card was shown)

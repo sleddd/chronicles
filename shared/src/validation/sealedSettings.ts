@@ -38,6 +38,9 @@ export const SEALED_SETTING_KEYS: readonly string[] = [
   'aiAboutYou',
   // The assistant's spoken voice: ElevenLabs key and voices, or the browser's (shared/src/ai/voice.ts)
   'aiVoice',
+  // The AI data key that seals the assistant's AI store, made once on the device (shared/src/ai/aiStoreKey.ts).
+  // Sealed with the master key like the rest, so a re-encryption re-seals it with them
+  'aiStoreKey',
   'aiConfig', 'imageStorageConfig',
   // What AI may not see, as the browser believes it (the readable `aiPrivacy` is the server's copy)
   'aiPrivacySealed',

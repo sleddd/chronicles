@@ -31,7 +31,9 @@ import { createLiveReplyStore } from './LiveReply.js';
  *    app has screened it, so a reply withheld — or replaced by the fixed reply for a likely minor, or
  *    held back by the urgent pause that ends without Keep talking — is withdrawn from the store
  *    (sam.deleteLastExchange). Withdrawals go one at a time and before the next turn, so the one
- *    withdrawn is always the exchange meant.
+ *    withdrawn is always the exchange meant. A held reply is also noted app-wide (the assistant
+ *    store's heldReplyIn): turning Extended off withdraws it first, while Sam still can, and
+ *    whichever of the two takes it withdraws it.
  *  - Each turn has a token and its own AbortController. New chat and Chats cancel the turn on its way
  *    (`leaveConversation`): it is aborted, and whatever it still brings back is ignored — never shown in
  *    the new chat, never taken as the conversation — though a harmful reply it stored is still withdrawn.
@@ -77,7 +79,12 @@ export function useChatTurn({ sam, assistantName, topicRefsRef, topicCustomField
   // Paused after an urgent sign until "Keep talking" (concern / elevated never pause)
   const [paused, setPausedState] = useState<PausedTurn | null>(null);
   const pausedRef = useRef<PausedTurn | null>(null);
-  const setPaused = (next: PausedTurn | null) => { pausedRef.current = next; setPausedState(next); };
+  const setPaused = (next: PausedTurn | null) => {
+    pausedRef.current = next;
+    setPausedState(next);
+    // Noted app-wide, so turning Extended off withdraws it before Sam no longer can (AssistantModeSwitch)
+    useAssistantStore.getState().setHeldReplyIn(next?.storedIn ?? null);
+  };
   const [pinned, setPinned] = useState<{ kind: RiskKind | null } | null>(null);
   // Paused for good (until the owner signs in again) when the writer seems to be under 18. Kept
   // app-wide (the assistant store): a letter request from a likely minor locks the chat too
@@ -507,10 +514,11 @@ export function useChatTurn({ sam, assistantName, topicRefsRef, topicCustomField
   const leaveConversation = ({ end }: { end: boolean }) => {
     cancelTurn();
     const ending = conversationIdRef.current;
-    const pausedTurn = pausedRef.current;
+    // The urgent pause ended without Keep talking: the reply it held back mustn't stay in the store (unless
+    // turning Extended off already took it and withdrew it)
+    const held = useAssistantStore.getState().takeHeldReply();
     setPaused(null);
-    // The urgent pause ended without Keep talking: the reply it held back mustn't stay in the store
-    if (pausedTurn?.storedIn) void withdraw(pausedTurn.storedIn);
+    if (held) void withdraw(held);
     if (end && ending) {
       const samNow = samRef.current;
       void withdrawalsRef.current.then(() => samNow.endConversation(ending)).catch(() => { /* its recap is retried by Sam */ });

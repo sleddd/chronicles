@@ -209,40 +209,58 @@ beforeEach(() => {
 });
 
 describe('re-encrypting with a password change while the account has an AI store', () => {
-  it('the choice is off, with the reason, when Extended has saved data', async () => {
-    aiStoreStatus.mockResolvedValue({ enabled: true });
-    await openPasswordChange();
-    const choice = await screen.findByRole('checkbox', { name: 'Also re-encrypt my journal with a new key' });
-    await waitFor(() => expect(choice).toBeDisabled());
-    expect(screen.getByText('Re-encrypting isn’t available yet while Extended Juniper has saved data. Your password change still works; only the re-encryption step is skipped.')).toBeInTheDocument();
-  });
-
-  it('found when the change is made: the password still changes, and only the re-encryption is skipped', async () => {
-    // Not known when the panel opened (no answer), then there is a store when the change is made
-    aiStoreStatus.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ enabled: true });
-    await openPasswordChange();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Also re-encrypt my journal with a new key' }));
+  // The assistant's records have their own key now (re-sealed with the settings; anything still under the master key
+  // moves first, inside the job), so the choice is never taken away for them
+  const fillIn = () => {
     fireEvent.change(screen.getByLabelText('New password'), { target: { value: PASSWORD } });
     fireEvent.change(screen.getByLabelText('Confirm new password'), { target: { value: PASSWORD } });
     fireEvent.change(screen.getByLabelText(ACCOUNT_PASSWORD_LABEL), { target: { value: 'the-current-password' } });
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Next' })); });
-    await waitFor(() => expect(changePassword).toHaveBeenCalledTimes(1));
-    expect(encryption.prepareRekey).not.toHaveBeenCalled();
-    expect(encryption.commitRekey).not.toHaveBeenCalled();
-    expect(changePassword).toHaveBeenCalledWith(expect.objectContaining({ newEncryptedMasterKey: 'w', newKekSalt: 's', newKekWrapIv: 'iv' }));
-    expect(await screen.findByText(/^Password changed\. Re-encrypting isn’t available yet while Extended Juniper has saved data/)).toBeInTheDocument();
+  };
+
+  it('the choice is there with Extended on and its data saved, with no note against it', async () => {
+    useAssistantStore.setState({ settings: { ...useAssistantStore.getState().settings, mode: 'extended', extendedSince: '2026-12-01T00:00:00Z' } });
+    aiStoreStatus.mockResolvedValue({ enabled: true, exists: true });
+    await openPasswordChange();
+    const choice = screen.getByRole('checkbox', { name: 'Also re-encrypt my journal with a new key' });
+    expect(choice).toBeEnabled();
+    fireEvent.click(choice);
+    expect(choice).toBeChecked();
+    expect(screen.queryByText(/isn’t available yet while Extended/)).not.toBeInTheDocument();
+    // Nothing about the store is asked here: the re-encryption itself sees to it
+    expect(aiStoreStatus).not.toHaveBeenCalled();
   });
 
-  it('without a store the re-encryption goes ahead as before', async () => {
-    aiStoreStatus.mockResolvedValue({ enabled: false });
+  it('with Extended data, re-encrypting goes ahead: the new key and its recovery key are made, the password isn’t changed on its own', async () => {
+    useAssistantStore.setState({ settings: { ...useAssistantStore.getState().settings, mode: 'extended', extendedSince: '2026-12-01T00:00:00Z' } });
+    aiStoreStatus.mockResolvedValue({ enabled: true, exists: true });
     encryption.prepareRekey.mockResolvedValue({ rekeyId: 'r1', recoveryKey: 'RECOVERY-KEY' });
     await openPasswordChange();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Also re-encrypt my journal with a new key' }));
-    fireEvent.change(screen.getByLabelText('New password'), { target: { value: PASSWORD } });
-    fireEvent.change(screen.getByLabelText('Confirm new password'), { target: { value: PASSWORD } });
-    fireEvent.change(screen.getByLabelText(ACCOUNT_PASSWORD_LABEL), { target: { value: 'the-current-password' } });
+    fillIn();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Next' })); });
     await waitFor(() => expect(encryption.prepareRekey).toHaveBeenCalledWith(PASSWORD));
     expect(changePassword).not.toHaveBeenCalled();
+    expect(screen.queryByText(/re-encryption step is skipped/)).not.toBeInTheDocument();
+  });
+
+  it('without a store the re-encryption goes ahead as before', async () => {
+    aiStoreStatus.mockResolvedValue({ enabled: false, exists: false });
+    encryption.prepareRekey.mockResolvedValue({ rekeyId: 'r1', recoveryKey: 'RECOVERY-KEY' });
+    await openPasswordChange();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Also re-encrypt my journal with a new key' }));
+    fillIn();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Next' })); });
+    await waitFor(() => expect(encryption.prepareRekey).toHaveBeenCalledWith(PASSWORD));
+    expect(changePassword).not.toHaveBeenCalled();
+  });
+
+  it('without re-encrypting, only the password changes', async () => {
+    useAssistantStore.setState({ settings: { ...useAssistantStore.getState().settings, mode: 'extended' } });
+    await openPasswordChange();
+    fillIn();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Update password' })); });
+    await waitFor(() => expect(changePassword).toHaveBeenCalledTimes(1));
+    expect(encryption.prepareRekey).not.toHaveBeenCalled();
+    expect(await screen.findByText('Password changed')).toBeInTheDocument();
   });
 });

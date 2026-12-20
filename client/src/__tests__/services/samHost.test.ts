@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Sam's browser host: only two destinations, credentials attached here and never by Sam,
-// Chronicles reads only in Extended, the key kept in the encryption context.
+// Chronicles reads only in Extended, the master key kept in the encryption context and the AI
+// store's records sealed with the AI data key.
 
 vi.mock('../../services/api.js', () => ({
   aiChat: { status: vi.fn(async () => null), refusal: vi.fn(async () => null) },
@@ -44,7 +45,12 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 
 async function hostWith(fetchImpl = vi.fn(async () => json({ ok: true }))) {
   const cipher = await fakeCipher();
-  const host = createBrowserHost({ ...cipher, accountUserId: () => 'acc-uuid', fetch: fetchImpl as unknown as typeof fetch, origin: ORIGIN });
+  // The AI data key, as the session holds it (services/aiStoreKey.ts reads and makes it: tested there)
+  const aiKey = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  const host = createBrowserHost({
+    ...cipher, accountUserId: () => 'acc-uuid', fetch: fetchImpl as unknown as typeof fetch, origin: ORIGIN,
+    aiRecordKeys: { sealingKey: async () => aiKey, openingKey: async () => aiKey },
+  });
   return { host, fetchImpl, cipher };
 }
 
@@ -161,12 +167,24 @@ describe('Standard and Extended', () => {
 });
 
 describe('keys and the rest', () => {
-  it('seals and opens through the encryption context, bound to the associated data', async () => {
-    const { host } = await hostWith();
+  it('seals with the AI data key, never the master key, bound to the associated data', async () => {
+    const { host, cipher } = await hostWith();
     const sealed = await host.seal('a memory', 'chronicles-ai:v1:acc:memories:m1:1');
     expect(sealed.ciphertext).not.toContain('memory');
+    expect(cipher.encryptBytes).not.toHaveBeenCalled();
     expect(await host.open(sealed, 'chronicles-ai:v1:acc:memories:m1:1')).toBe('a memory');
+    expect(await host.openWithKeyKind!(sealed, 'chronicles-ai:v1:acc:memories:m1:1')).toEqual({ plaintext: 'a memory', underAiKey: true });
     await expect(host.open(sealed, 'chronicles-ai:v1:acc:memories:m1:2')).rejects.toBeTruthy();
+  });
+
+  it('a record from before the AI data key opens with the master key, through the encryption context', async () => {
+    const { host, cipher } = await hostWith();
+    const aad = 'chronicles-ai:v1:acc:memories:m1:1';
+    const older = await cipher.encryptBytes(new TextEncoder().encode('an older memory').buffer as ArrayBuffer, aad);
+    const sealed = { ciphertext: btoa(String.fromCharCode(...new Uint8Array(older.ciphertext))), iv: older.iv };
+    expect(await host.open(sealed, aad)).toBe('an older memory');
+    expect(await host.openWithKeyKind!(sealed, aad)).toEqual({ plaintext: 'an older memory', underAiKey: false });
+    expect(cipher.decryptBytes).toHaveBeenCalled();
   });
 
   it('sha256 in base64', async () => {

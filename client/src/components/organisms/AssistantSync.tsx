@@ -4,6 +4,8 @@ import { useVoiceSettingSync } from '../../hooks/useSpeech.js';
 import { useAiReady, useAiChatEnabled } from '../../hooks/useAiReady.js';
 import { useAiPrivacy } from '../../hooks/useAiPrivacy.js';
 import { useSam } from '../../hooks/useSam.js';
+import { useOptionalEncryption } from '../../contexts/EncryptionContext.js';
+import { runAiKeyMoveOnce } from '../../services/aiStoreKey.js';
 import { aiPrivacyLoaded, AI_HIDDEN_META } from '../../services/aiPrivacy.js';
 import { useAssistantStore } from '../../stores/assistantStore.js';
 import { useAiChatStore, hasCurrentConsent } from '../../stores/aiChatStore.js';
@@ -19,11 +21,40 @@ import { useEntriesStore } from '../../stores/entriesStore.js';
  * sections stay), and the summary is written again (forced) a moment after the last change, at most once a
  * minute. Runs take a Web Lock, so tabs open side by side never write it at the same time. A failure is
  * kept for the assistant's page to show quietly, never in the way.
+ * Also in Extended (chat set up or not: it makes no model call), once after unlock: the move of the AI store's
+ * older records to the AI data key, when it isn't done yet (services/aiStoreKey.ts runAiKeyMoveOnce), in the
+ * background. The chat carries on meanwhile (Sam holds a turn only while the move seals that conversation's turns).
  */
 export function AssistantSync() {
   useAssistantSettingsSync();
   useVoiceSettingSync();
-  return <DailySummaryRuns />;
+  return <><DailySummaryRuns /><AiKeyMoveRuns /></>;
+}
+
+/** In Extended: the move to the AI data key, once per unlock until it is done */
+function AiKeyMoveRuns() {
+  const extended = useAssistantStore(s => s.loaded && s.settings.mode === 'extended');
+  return extended ? <AiKeyMoveRun /> : null;
+}
+
+function AiKeyMoveRun() {
+  const sam = useSam();
+  const encryption = useOptionalEncryption();
+  const encryptBytes = encryption?.encryptBytes;
+  const decryptBytes = encryption?.decryptBytes;
+  useEffect(() => {
+    if (!encryptBytes || !decryptBytes) return;
+    let live = true;
+    const timer = setTimeout(() => {
+      if (!live) return;
+      // Not alongside the daily summary (it writes the same records): one after the other, as the summary runs are
+      oneAtATime(() => runAiKeyMoveOnce(sam, { encryptBytes, decryptBytes }))
+        .then(result => { if (result && !result.complete) console.warn('The assistant’s records are partly moved to their own key; the rest move next time.'); })
+        .catch(err => console.warn('The assistant’s records couldn’t be moved to their own key yet:', err instanceof Error ? err.message : 'unknown error'));
+    }, AFTER_LOAD_MS);
+    return () => { live = false; clearTimeout(timer); };
+  }, [sam, encryptBytes, decryptBytes]);
+  return null;
 }
 
 /** How long after load to ask, so the first page's own requests go first */

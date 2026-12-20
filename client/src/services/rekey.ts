@@ -1,6 +1,7 @@
 import { encryptionService } from '@shared/crypto/encryptionService.js';
 import { arrayBufferToBase64, base64ToArrayBuffer } from '@shared/crypto/encoding.js';
 import type { EncryptedPost } from '@shared/crypto/types.js';
+import type { AiStoreRekeyDeps } from './aiKeyMove.js';
 import { ApiError, aiStore as aiStoreApi, assistantChanges as assistantChangesApi, auth as authApi, entries as entriesApi, finance as financeApi, settings as settingsApi, rekeyRecords, type FinanceKind } from './api.js';
 import { isSealed, settingAad } from './settingCipher.js';
 import { presignR2, type R2Config } from './r2Signer.js';
@@ -18,6 +19,13 @@ import { resealDraft, type DraftCipher } from './drafts.js';
  * again with the new one: entries, topics, dose records, finance records, every
  * sealed setting, the photos in the person's R2 bucket and this browser's
  * sealed drafts. Then the server drops the old key (auth.rekeyFinish).
+ *
+ * The assistant's AI store is sealed with its own key, the AI data key (kept
+ * in the sealed setting `aiStoreKey`, which the settings phase seals again with
+ * the rest). First of all, before anything else is touched, whatever of the
+ * store is still under the master key (from before the AI data key existed) is
+ * moved to the AI data key (services/aiKeyMove.ts, the 'assistant' phase); if
+ * that can't be done the job stops there, nothing replaced.
  *
  * It can stop anywhere — a closed tab, the idle sign-out, a lost connection —
  * and is simply run again at the next sign-in: a record already under the new
@@ -45,33 +53,7 @@ import { resealDraft, type DraftCipher } from './drafts.js';
  * their R2 and AI keys afterwards.
  */
 
-/**
- * Not yet: re-encrypting while the account has an AI store. The assistant's records (memories, conversations,
- * letters, the summary) are sealed with the master key too, and this job doesn't move them yet, so they would
- * be left under the old key and lost with it. Until it does, the re-encryption step is refused while Extended
- * is on or its data may still be kept (Extended turned off with "keep the data"); the password change itself
- * goes ahead. Asked of the server each time (GET /api/ai/enable): Extended may have been turned on on another
- * device. The server answers `enabled` (the store there and switched on) and, where it says so, `exists` (the
- * store there, on or off). Without `exists`, an account that has ever had Extended (`extendedSince` in its
- * assistant settings) counts as having data kept: refused rather than risk losing it.
- */
-export async function aiStoreBlocksRekey(assistant: { extendedOn: boolean; extendedEver: boolean }): Promise<boolean> {
-  if (assistant.extendedOn) return true;
-  const status = await aiStoreApi.status();
-  if (status.enabled === true || status.exists === true) return true;
-  if (status.exists === false) return false;
-  return assistant.extendedEver;
-}
-
-/** Said when the re-encryption step is skipped for the AI store */
-export const rekeyBlockedByAiStore = (assistantName: string): string =>
-  `Re-encrypting isn’t available yet while Extended ${assistantName} has saved data. Your password change still works; only the re-encryption step is skipped.`;
-
-/** Said when whether there is an AI store couldn't be found out */
-export const rekeyAiStoreUnknown = (assistantName: string): string =>
-  `Chronicles couldn’t check whether Extended ${assistantName} has saved data, so your journal can’t be re-encrypted right now. Try again, or untick re-encrypt to change only your password.`;
-
-export type RekeyPhase = 'starting' | 'photos' | 'entries' | 'topics' | 'doses' | 'finance' | 'settings' | 'cleanup' | 'done';
+export type RekeyPhase = 'starting' | 'assistant' | 'photos' | 'entries' | 'topics' | 'doses' | 'finance' | 'settings' | 'cleanup' | 'done';
 export interface RekeyProgress { phase: RekeyPhase; done: number; total: number }
 
 export class RekeyError extends Error {
@@ -104,7 +86,16 @@ interface RekeyDeps {
   allowMissingPhotos?: boolean;
   /** Tests: the pause before a round that moved nothing is tried again */
   pauseMs?: number;
+  /** The account's user id (the assistant's records are bound to it) */
+  accountUserId?: string | null;
+  /** Tests: the assistant phase (by default services/aiKeyMove.ts, loaded only now) */
+  moveAiStore?: (deps: AiStoreRekeyDeps) => Promise<void>;
 }
+
+/** Said when the assistant's records couldn't be moved to their own key: the job stops before anything else */
+export const AI_STORE_MOVE_FAILED = 'The assistant’s memories and conversations couldn’t be moved to their own key, so nothing has been re-encrypted yet. Your journal is safe and the old key is kept. Check your connection and try again.';
+
+const moveAiStoreByDefault = async (deps: AiStoreRekeyDeps): Promise<void> => (await import('./aiKeyMove.js')).moveAiStoreForRekey(deps);
 
 /** A photo as entries and settings hold it */
 interface ImageRef {
@@ -315,11 +306,31 @@ export async function restoreAppDeletions(guard: () => Promise<void> = async () 
   return restored;
 }
 
-export async function runRekey({ newKey, oldKey, rekeyId, runner, onProgress, fetchFn = fetch, guard = async () => {}, allowMissingPhotos = false, pauseMs = STUCK_PAUSE_MS }: RekeyDeps): Promise<void> {
+export async function runRekey({
+  newKey, oldKey, rekeyId, runner, onProgress, fetchFn = fetch, guard = async () => {}, allowMissingPhotos = false, pauseMs = STUCK_PAUSE_MS,
+  accountUserId = null, moveAiStore = moveAiStoreByDefault,
+}: RekeyDeps): Promise<void> {
   const progress = (phase: RekeyPhase, done = 0, total = 0) => onProgress?.({ phase, done, total });
   const open = <T>(fn: (key: CryptoKey) => Promise<T>) => eitherKey(newKey, oldKey, fn);
   progress('starting');
   await guard();
+
+  // The assistant's AI store first, before anything is replaced: whatever of it
+  // is still under the master key moves to the AI data key, whose setting the
+  // settings phase below then seals with the new master key. If it can't, the
+  // job stops here (the old key is kept; Try again carries on)
+  progress('assistant');
+  try {
+    // Only an account with a store (on, or off with its data kept) has anything to move: the rest never load Sam
+    const status = await aiStoreApi.status();
+    if (status.enabled || status.exists === true) {
+      await moveAiStore({ newKey, oldKey, accountUserId, guard, status, onProgress: step => progress('assistant', step.done, step.total) });
+    }
+  } catch (err) {
+    if (err instanceof RekeyError) throw err;
+    console.warn('The assistant’s records couldn’t be moved:', err instanceof Error ? err.message : 'unknown error');
+    throw new RekeyError(AI_STORE_MOVE_FAILED);
+  }
 
   // Entries the Chronicles AI app deleted live only as copies in its list of
   // changes, sealed with the old key, and that list is emptied at the end. So
