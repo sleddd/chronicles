@@ -94,6 +94,21 @@ export function reminderPermission(): Promise<NotificationPermission> {
   return callNative<NotificationPermission>('reminders.permission');
 }
 
+/** Fired on window once notifications are allowed, so the schedule is sent again at once. */
+export const REMINDER_PERMISSION_EVENT = 'chronicles:reminder-permission';
+
+/**
+ * Asks iOS for notification permission: only ever from the person's own tap (Settings), never
+ * on its own. A system prompt appearing by itself mid-touch crashed the iPad's web view
+ * (19 Dec 2026), and asking unprompted is poor manners anyway.
+ */
+export async function requestReminderPermission(): Promise<NotificationPermission> {
+  if (!remindersAvailable()) return notOffered('reminders');
+  const permission = await callNative<NotificationPermission>('reminders.requestPermission');
+  if (permission === 'granted' && typeof window !== 'undefined') window.dispatchEvent(new Event(REMINDER_PERMISSION_EVENT));
+  return permission;
+}
+
 // ── Speech to text ───────────────────────────────────────────────────────────
 
 export const nativeSpeechAvailable = (): boolean => nativeHas(NATIVE_FEATURE.speech);

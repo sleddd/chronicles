@@ -7,7 +7,7 @@ import { repeatRuleOf } from '../utils/recurrence.js';
 import { activeRoutines, doneItemsOf, scheduleTopicIds } from '../utils/routines.js';
 import { billCounts, formatCents, leftToPay, nextUnpaidDue, paidToward } from '../utils/finance.js';
 import { toDateStr } from '../utils/dateUtils.js';
-import { onAppForeground, remindersAvailable, replaceAllReminders } from '../services/nativeFeatures.js';
+import { onAppForeground, REMINDER_PERMISSION_EVENT, remindersAvailable, replaceAllReminders } from '../services/nativeFeatures.js';
 import { reminderSchedule, type ScheduleEvent, type ScheduleMedication, type ScheduleTask } from '../services/nativeReminders.js';
 
 /** How long the data must sit still before the schedule goes to Smith */
@@ -39,8 +39,11 @@ export function useNativeReminderSync(): void {
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), REFRESH_EVERY_MS);
-    const stopListening = onAppForeground(() => { setNow(new Date()); setForegroundCount(count => count + 1); });
-    return () => { clearInterval(timer); stopListening(); };
+    const sendAgain = () => { setNow(new Date()); setForegroundCount(count => count + 1); };
+    const stopListening = onAppForeground(sendAgain);
+    // Notifications just allowed in Settings: the schedule goes at once, not at the next change
+    window.addEventListener(REMINDER_PERMISSION_EVENT, sendAgain);
+    return () => { clearInterval(timer); stopListening(); window.removeEventListener(REMINDER_PERMISSION_EVENT, sendAgain); };
   }, []);
 
   const today = toDateStr(now);

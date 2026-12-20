@@ -29,6 +29,7 @@ import { TrainingImport } from '../components/organisms/TrainingImport.js';
 import { MediaMigration } from '../components/organisms/MediaMigration.js';
 import { PublicShelfSettingsRow } from '../components/organisms/PublicShelfSettingsRow.js';
 import { AppleHealthSettingsRow } from '../components/organisms/AppleHealthSettingsRow.js';
+import { NativeRemindersSettingsRow } from '../components/organisms/NativeRemindersSettingsRow.js';
 import { CollapsibleCard } from '../components/organisms/CollapsibleCard.js';
 import { PasskeySettings } from '../components/organisms/PasskeySettings.js';
 import { DeviceUnlockSettings } from '../components/organisms/DeviceUnlockSettings.js';
@@ -1527,6 +1528,8 @@ export function SettingsView() {
       <Section id="features" title="Features">
       <SectionDescription>Enable optional topics for specialized tracking</SectionDescription>
       <SettingsCard>
+        {/* Inside Smith: reminders as notifications on this device (asked only on Allow) */}
+        <NativeRemindersSettingsRow />
         {FEATURE_GROUPS.map(group => (
           <Fragment key={group.id}>
             <SettingsRow
