@@ -731,8 +731,9 @@ export function AiChat() {
   // Listening in Audio first, inside Smith: the microphone button, and hands-free from the moment the chat opens
   const sendRef = useRef(send);
   sendRef.current = send;
+  const micOffered = voiceOn && nativeSpeechAvailable();
   const chatListening = useChatListening({
-    offered: voiceOn && nativeSpeechAvailable(),
+    offered: micOffered,
     open,
     ready: chatOn && !busy && !paused && !minorLocked && !speech.speaking,
     written: input,
@@ -740,6 +741,32 @@ export function AiChat() {
     send: () => void sendRef.current(),
   });
   const liveWords = chatListening.liveWords;
+  // The orb is the microphone while the chat is open: each tap on it starts a round, or stops it
+  const setMicOffered = useAssistantStore(s => s.setMicOffered);
+  useEffect(() => {
+    setMicOffered(micOffered && open);
+    return () => setMicOffered(false);
+  }, [micOffered, open, setMicOffered]);
+  const micToggleAsked = useAssistantStore(s => s.micToggleAsked);
+  const micToggleSeenRef = useRef(micToggleAsked);
+  const toggleMic = chatListening.toggle;
+  useEffect(() => {
+    if (micToggleAsked === micToggleSeenRef.current) return;
+    micToggleSeenRef.current = micToggleAsked;
+    // Also while a reply is on its way: listening can always be turned off
+    if (micOffered) toggleMic();
+  }, [micToggleAsked, micOffered, toggleMic]);
+  // The orb's rings show while the microphone listens, and go when it stops
+  const setMicListening = useAssistantStore(s => s.setMicListening);
+  useEffect(() => {
+    setMicListening(chatListening.listening);
+    return () => setMicListening(false);
+  }, [chatListening.listening, setMicListening]);
+  const setMicOn = useAssistantStore(s => s.setMicOn);
+  useEffect(() => {
+    setMicOn(chatListening.on);
+    return () => setMicOn(false);
+  }, [chatListening.on, setMicOn]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send(); }
@@ -916,6 +943,16 @@ export function AiChat() {
             <LinkBtn type="button" onClick={cancelEdit}>Cancel</LinkBtn>
           </EditingLine>
         )}
+        {/* Listening is never on without saying so, and how to turn it off */}
+        {micOffered && chatListening.on && (
+          <EditingLine role="status">
+            {chatListening.listening ? `${name} is listening.` : `${name} will listen again after the reply.`}
+            <LinkBtn type="button" onClick={chatListening.toggle}>Turn off</LinkBtn>
+          </EditingLine>
+        )}
+        {micOffered && !chatListening.on && chatListening.error && (
+          <EditingLine role="status">{chatListening.error}</EditingLine>
+        )}
         <Composer>
           <Input
             ref={inputRef}
@@ -930,7 +967,7 @@ export function AiChat() {
           />
           {/* Audio first inside Smith, the native app: speak the message (never in a browser) */}
           {voiceOn && nativeSpeechAvailable() && (
-            <ChatMic disabled={busy} listening={chatListening.listening} liveWords={liveWords} error={chatListening.error} onToggle={chatListening.toggle} />
+            <ChatMic on={chatListening.on} listening={chatListening.listening} liveWords={liveWords} error={chatListening.error} onToggle={chatListening.toggle} />
           )}
           <PillButton type="button" onClick={() => void send()} disabled={busy || !(input.trim() || liveWords.trim())} style={{ minWidth: 0, padding: '9px 16px' }}>
             Send

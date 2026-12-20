@@ -4,13 +4,16 @@ import { useDictation } from '../../../hooks/useDictation.js';
 /*
  * The chat's listening in Audio first, inside Smith, the native app (Smith's on-device
  * speech recognition, through useDictation):
- *  - the microphone button starts and stops it by hand; what is heard goes into the message
- *    box as it is said, and Send while it is on stops it and sends everything heard so far;
- *  - hands-free: opening the chat starts listening on its own. When the person stops talking
- *    (SEND_AFTER_QUIET_MS without a new word) the message is sent; once the reply has been
- *    written and read aloud, listening starts again. Stopping the microphone by hand, closing
- *    the chat, or a problem with the microphone ends hands-free.
- * It never listens while a reply is being written or spoken (it would hear the reply).
+ *  - listening is on or off, and the person always sees which (the orb's rings, the microphone
+ *    button, the line over the message box). It goes on when the chat is opened, and on or
+ *    off with a tap on the orb or the microphone button;
+ *  - while it is on: what is heard goes into the message box as it is said; when the person
+ *    stops talking (SEND_AFTER_QUIET_MS without a new word) the message is sent; once the
+ *    reply has been written and read aloud, listening carries on. Send sends at once;
+ *  - turned off by a tap, it stays off (nothing is sent) until it is tapped on again. Closing
+ *    the chat, or a problem with the microphone, turns it off too.
+ * It never listens while a reply is being written or spoken (it would hear the reply);
+ * `on` stays true through that, so the person still sees it will listen again.
  */
 
 /** How long without a new word before a hands-free message is sent */
@@ -22,11 +25,14 @@ export const joinHeard = (written: string, heard: string): string =>
   (written.trim() && heard.trim() ? `${written.trimEnd()} ${heard.trim()}` : written.trim() ? written : heard.trim());
 
 export interface ChatListening {
+  /** Listening is switched on: the microphone is open now, or will be again after the reply */
+  on: boolean;
+  /** The microphone is open right now */
   listening: boolean;
   /** The words being heard right now, not settled yet ('' when there are none) */
   liveWords: string;
   error: string | null;
-  /** The microphone button: start, or stop (which also ends hands-free) */
+  /** A tap on the orb or the microphone button: listening on, or off (sending nothing) */
   toggle: () => void;
   /** For Send: everything written and heard so far; the microphone stops */
   takeForSend: (written: string) => string;
@@ -65,6 +71,8 @@ export function useChatListening(options: {
   liveWordsRef.current = liveWords;
 
   const [handsFree, setHandsFree] = useState(false);
+  const handsFreeRef = useRef(handsFree);
+  handsFreeRef.current = handsFree;
 
   // Opening the chat starts hands-free; closing it (or Audio first going off) ends it
   useEffect(() => {
@@ -91,14 +99,15 @@ export function useChatListening(options: {
   }, [handsFree, listening, written, liveWords]);
 
   const toggle = useCallback(() => {
-    if (listeningRef.current) {
+    if (handsFreeRef.current || listeningRef.current) {
       setHandsFree(false);
-      stopListening();
+      if (listeningRef.current) stopListening();
     } else {
+      // On: the listening effect opens the microphone as soon as it may
       dropHeardRef.current = false;
-      startListening();
+      setHandsFree(true);
     }
-  }, [startListening, stopListening]);
+  }, [stopListening]);
 
   const takeForSend = useCallback((writtenNow: string) => {
     const text = joinHeard(writtenNow, liveWordsRef.current);
@@ -109,5 +118,5 @@ export function useChatListening(options: {
     return text;
   }, [stopListening]);
 
-  return { listening, liveWords, error: dictation.error, toggle, takeForSend };
+  return { on: handsFree, listening, liveWords, error: dictation.error, toggle, takeForSend };
 }

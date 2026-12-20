@@ -37,7 +37,8 @@ describe('the chat listening inside Smith', () => {
     const { view, sent } = chat({ open: false });
     act(() => view.result.current.setWritten('Note this:'));
     act(() => view.result.current.listening.toggle());
-    await settle();
+    await wait(LISTEN_AFTER_MS);
+    expect(view.result.current.listening.on).toBe(true);
     act(() => smith!.emit('speech.partial', { text: 'I walked two miles' }));
     expect(view.result.current.listening.liveWords).toBe('I walked two miles');
 
@@ -52,15 +53,39 @@ describe('the chat listening inside Smith', () => {
     expect(sent).toEqual([]);
   });
 
-  it('by hand, nothing is sent on its own however long the pause', async () => {
+  it('a tap turns listening on, and a tap turns it off for good: nothing is sent, nothing restarts', async () => {
     smith = installFakeSmith();
     const { view, sent } = chat({ open: false });
+    expect(view.result.current.listening.on).toBe(false);
     act(() => view.result.current.listening.toggle());
-    await settle();
-    act(() => smith!.emit('speech.partial', { text: 'still thinking' }));
-    await wait(SEND_AFTER_QUIET_MS * 3);
-    expect(sent).toEqual([]);
+    await wait(LISTEN_AFTER_MS);
+    expect(view.result.current.listening.on).toBe(true);
     expect(view.result.current.listening.listening).toBe(true);
+    act(() => smith!.emit('speech.partial', { text: 'this is for someone else' }));
+
+    act(() => view.result.current.listening.toggle());
+    await wait(SEND_AFTER_QUIET_MS * 3);
+    expect(view.result.current.listening.on).toBe(false);
+    expect(view.result.current.listening.listening).toBe(false);
+    expect(sent).toEqual([]);
+    expect(smith.calls('speech.start')).toHaveLength(1);
+  });
+
+  it('it can be turned off while the reply is on its way, and then does not start again', async () => {
+    smith = installFakeSmith();
+    const { view } = chat({ open: true });
+    await wait(LISTEN_AFTER_MS);
+    act(() => smith!.emit('speech.partial', { text: 'Hello' }));
+    await wait(SEND_AFTER_QUIET_MS);
+    view.rerender({ open: true, ready: false, offered: true });
+    // Still on (it will listen again), though the microphone is closed for the reply
+    expect(view.result.current.listening.on).toBe(true);
+    expect(view.result.current.listening.listening).toBe(false);
+    act(() => view.result.current.listening.toggle());
+    view.rerender({ open: true, ready: true, offered: true });
+    await wait(LISTEN_AFTER_MS * 3);
+    expect(view.result.current.listening.on).toBe(false);
+    expect(smith.calls('speech.start')).toHaveLength(1);
   });
 
   it('hands-free: opening the chat listens, a pause sends, and it listens again after the reply', async () => {

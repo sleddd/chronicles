@@ -1,6 +1,6 @@
 import { useRef, type PointerEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import styled from 'styled-components';
+import styled, { keyframes } from 'styled-components';
 import { ChatOrb } from '../atoms/ChatOrb.js';
 import { useAiChatSwitch } from '../../hooks/useAiReady.js';
 import { useAssistantStore } from '../../stores/assistantStore.js';
@@ -70,13 +70,51 @@ export function useOrbButton(activate: () => void) {
   };
 }
 
+const ringSpread = keyframes`
+  from { transform: scale(0.85); opacity: 0.7; }
+  to { transform: scale(1.75); opacity: 0; }
+`;
+
+const Listening = styled.span`
+  position: relative;
+  display: inline-flex;
+`;
+
+/* One ring: a circle in the accent that grows out of the orb and fades; the second starts half a beat later */
+const ListeningRing = styled.span<{ $late?: boolean }>`
+  position: absolute;
+  inset: 0;
+  border: 1.5px solid var(--color-accent);
+  border-radius: 50%;
+  pointer-events: none;
+  animation: ${ringSpread} 1.8s ease-out infinite;
+  animation-delay: ${({ $late }) => ($late ? '0.9s' : '0s')};
+  opacity: 0;
+  /* Reduced motion: one still ring just outside the orb */
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+    opacity: ${({ $late }) => ($late ? 0 : 0.7)};
+    transform: scale(1.25);
+  }
+`;
+
 export function HeaderOrb({ size }: { size: number }) {
   const mode = useAssistantStore(s => s.orbMode);
   const face = useAssistantStore(s => s.orbFace);
   const giggledAt = useAssistantStore(s => s.giggledAt);
   const open = useAssistantStore(s => s.chatOpen);
   const look = useAssistantStore(s => orbLook(s.settings.look).id);
-  return <ChatOrb mode={mode === 'idle' && open ? 'listening' : mode} size={size} expression={face} giggledAt={giggledAt} avatar={look} />;
+  const micListening = useAssistantStore(s => s.micListening);
+  const orb = <ChatOrb mode={micListening || (mode === 'idle' && open) ? 'listening' : mode} size={size} expression={face} giggledAt={giggledAt} avatar={look} />;
+  // The microphone is listening: rings spread out from the orb, and go when listening ends
+  if (!micListening) return orb;
+  return (
+    <Listening data-listening="">
+      <ListeningRing aria-hidden="true" />
+      <ListeningRing aria-hidden="true" $late />
+      {orb}
+    </Listening>
+  );
 }
 
 /** The path of the assistant's Settings tab, where the chat's switch is */
@@ -93,10 +131,19 @@ export function useAssistantMain(after?: () => void) {
   const open = useAssistantStore(s => s.chatOpen);
   const toggleChat = useAssistantStore(s => s.toggleChat);
   const navigate = useNavigate();
-  const label = !chatOn ? `${name}’s settings` : open ? `Close the chat with ${name}` : `Chat with ${name}`;
+  // Audio first inside Smith: with the chat open, the orb is the listening switch (tap for on, tap for off);
+  // the chat closes with its own close button
+  const micOffered = useAssistantStore(s => s.micOffered);
+  const micOn = useAssistantStore(s => s.micOn);
+  const askMicToggle = useAssistantStore(s => s.askMicToggle);
+  const speaks = chatOn && open && micOffered;
+  const label = !chatOn ? `${name}’s settings`
+    : speaks ? (micOn ? 'Turn listening off' : `Speak to ${name}`)
+    : open ? `Close the chat with ${name}` : `Chat with ${name}`;
   const activate = () => {
     after?.();
-    if (chatOn) toggleChat();
+    if (speaks) askMicToggle();
+    else if (chatOn) toggleChat();
     else navigate(ASSISTANT_SETTINGS_PATH);
   };
   return { chatOn, name, open, label, activate };

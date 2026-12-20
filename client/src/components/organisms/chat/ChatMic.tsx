@@ -20,7 +20,8 @@ const MicButton = styled.button`
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
-  &[aria-pressed='true'] { border-color: var(--color-accent); color: var(--color-accent); }
+  /* On: filled in the accent, so it can't be missed */
+  &[aria-pressed='true'] { border-color: var(--color-accent); background: var(--color-accent); color: var(--bg-app); }
   &:disabled { opacity: 0.5; cursor: default; }
   &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 `;
@@ -33,7 +34,10 @@ const Heard = styled.span`
   clip: rect(0, 0, 0, 0);
 `;
 
-export function ChatMic({ listening, liveWords, error, onToggle, disabled }: {
+export function ChatMic({ on, listening, liveWords, error, onToggle, disabled }: {
+  /** Listening is switched on (open now, or again after the reply) */
+  on: boolean;
+  /** The microphone is open right now */
   listening: boolean;
   liveWords: string;
   error: string | null;
@@ -44,13 +48,13 @@ export function ChatMic({ listening, liveWords, error, onToggle, disabled }: {
     <>
       <MicButton
         type="button"
-        aria-pressed={listening}
-        aria-label={listening ? 'Stop listening' : 'Speak your message'}
-        title={error ?? (listening ? 'Stop listening' : 'Speak your message')}
+        aria-pressed={on}
+        aria-label={on ? 'Turn listening off' : 'Speak your message'}
+        title={error ?? (on ? 'Turn listening off' : 'Speak your message')}
         disabled={disabled}
         onClick={onToggle}
       >
-        <MaterialIcon $size={20} aria-hidden="true">{listening ? 'stop' : 'mic'}</MaterialIcon>
+        <MaterialIcon $size={20} aria-hidden="true">{on ? 'stop' : 'mic'}</MaterialIcon>
       </MicButton>
       <Heard role="status">{error ?? liveWords}</Heard>
     </>

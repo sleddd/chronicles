@@ -29,6 +29,14 @@ interface AssistantState {
   loaded: boolean;
   chatOpen: boolean;
   orbMode: OrbMode;
+  /** The chat's microphone is listening (inside Smith): the orb shows its rings. */
+  micListening: boolean;
+  /** Listening is switched on (the microphone is open, or will be again after the reply). */
+  micOn: boolean;
+  /** The chat can listen (Audio first inside Smith): tapping the orb with the chat open speaks, not closes. */
+  micOffered: boolean;
+  /** Counts taps on the orb that ask the chat's microphone to start or stop. */
+  micToggleAsked: number;
   orbFace: { kind: OrbExpression; at: number } | null;
   giggledAt: number;
   dailySummary: DailySummaryRun | null;
@@ -41,6 +49,10 @@ interface AssistantState {
   setChatOpen: (open: boolean) => void;
   toggleChat: () => void;
   setOrbMode: (mode: OrbMode) => void;
+  setMicListening: (listening: boolean) => void;
+  setMicOn: (on: boolean) => void;
+  setMicOffered: (offered: boolean) => void;
+  askMicToggle: () => void;
   setOrbFace: (face: { kind: OrbExpression; at: number } | null) => void;
   setGiggledAt: (at: number) => void;
   setDailySummary: (run: DailySummaryRun | null) => void;
@@ -56,6 +68,10 @@ const initial = {
   loaded: false,
   chatOpen: false,
   orbMode: 'idle' as OrbMode,
+  micListening: false,
+  micOn: false,
+  micOffered: false,
+  micToggleAsked: 0,
   orbFace: null,
   giggledAt: -Infinity,
   dailySummary: null,
@@ -70,6 +86,10 @@ export const useAssistantStore = create<AssistantState>((set, get) => ({
   setChatOpen: chatOpen => set({ chatOpen }),
   toggleChat: () => set(s => ({ chatOpen: !s.chatOpen })),
   setOrbMode: orbMode => set({ orbMode }),
+  setMicListening: micListening => set({ micListening }),
+  setMicOn: micOn => set({ micOn }),
+  setMicOffered: micOffered => set({ micOffered }),
+  askMicToggle: () => set(s => ({ micToggleAsked: s.micToggleAsked + 1 })),
   setOrbFace: orbFace => set({ orbFace }),
   setGiggledAt: giggledAt => set({ giggledAt }),
   setDailySummary: dailySummary => set({ dailySummary }),
