@@ -125,7 +125,8 @@ const Aside = styled.div`
   color: var(--text-muted);
 `;
 
-export function DashPanelHead({ title, aside }: { title: string; aside?: ReactNode }) {
+/** The panel's title row; `title` may be a link to the panel's own page (Apple Health's) */
+export function DashPanelHead({ title, aside }: { title: ReactNode; aside?: ReactNode }) {
   return (
     <Head>
       <Title>{title}</Title>

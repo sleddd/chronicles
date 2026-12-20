@@ -35,6 +35,7 @@ export const VIEW_ICONS: Record<string, string> = {
   '/health/meds': 'medication',
   '/health/med-history': 'pill',
   '/health/allergies': 'allergy',
+  '/health/apple': 'favorite',
   '/health/reporting': 'monitoring',
   '/goals/overview': 'visibility',
   '/goals': 'flag',

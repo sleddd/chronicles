@@ -6,14 +6,17 @@ export interface SectionView { label: string; path: string }
 
 type Flags = Record<string, boolean | undefined>;
 
-/** Health's views; the feature-switched ones only while their feature is on */
-export function healthViews(ff: Flags): SectionView[] {
+/** Health's views; the feature-switched ones only while their feature is on, and Apple Health
+    only when `appleHealth` is true (inside Smith with Apple Health, or the account has
+    Apple Health days: hooks/useHasAppleHealth.ts) */
+export function healthViews(ff: Flags, { appleHealth = false }: { appleHealth?: boolean } = {}): SectionView[] {
   const views: SectionView[] = [{ label: 'Dashboard', path: '/health' }];
   if (ff.foodEnabled !== false) views.push({ label: 'Meals', path: '/health/food' });
   if (ff.exerciseEnabled !== false) views.push({ label: 'Exercise', path: '/health/exercise' });
   views.push({ label: 'Habits', path: '/health/habits' }, { label: 'Symptoms', path: '/health/symptoms' });
   if (ff.medicationEnabled !== false) views.push({ label: 'Med list', path: '/health/meds' }, { label: 'Med history', path: '/health/med-history' });
   if (ff.allergiesEnabled !== false) views.push({ label: 'Allergies', path: '/health/allergies' });
+  if (appleHealth) views.push({ label: 'Apple Health', path: '/health/apple' });
   views.push({ label: 'Reports', path: '/health/reporting' });
   return views;
 }

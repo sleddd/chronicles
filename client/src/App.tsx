@@ -94,6 +94,8 @@ const MealsLogView = lazy(() => import('./views/MealsLogView.js').then(m => ({ d
 const KitchenDashboardView = lazy(() => import('./views/KitchenDashboardView.js').then(m => ({ default: m.KitchenDashboardView })));
 const DoctorReportView = lazy(() => import('./views/DoctorReportView.js').then(m => ({ default: m.DoctorReportView })));
 const HealthReportingView = lazy(() => import('./views/HealthReportingView.js').then(m => ({ default: m.HealthReportingView })));
+const AppleHealthView = lazy(() => import('./views/AppleHealthView.js').then(m => ({ default: m.AppleHealthView })));
+const MoreView = lazy(() => import('./views/MoreView.js').then(m => ({ default: m.MoreView })));
 const MenuView = lazy(() => import('./views/MenuView.js').then(m => ({ default: m.MenuView })));
 const ShoppingListsView = lazy(() => import('./views/ShoppingListsView.js').then(m => ({ default: m.ShoppingListsView })));
 const AiChat = lazy(() => import('./components/organisms/AiChat.js').then(m => ({ default: m.AiChat })));
@@ -850,6 +852,8 @@ export function App() {
               <Route path="/journal" element={<R><JournalView /></R>} />
               <Route path="/dashboard" element={<R><DashboardView /></R>} />
               <Route path="/settings" element={<R><SettingsView /></R>} />
+              {/* Every part of the app as a list: Smith's iPhone tab bar's More */}
+              <Route path="/more" element={<R><MoreView /></R>} />
               {/* The assistant's page, titled with its name */}
               <Route path="/assistant" element={<R><AssistantView /></R>} />
               <Route path="/topics" element={<R><TopicsView /></R>} />
@@ -892,6 +896,7 @@ export function App() {
               <Route path="/health/exercise/training" element={<R><TrainingView /></R>} />
               <Route path="/health/allergies" element={<R><HealthView topicNames={['Allergy']} metaFields={[{ key: 'severity', label: 'Severity' }, { key: 'allergen', label: 'Allergen' }, { key: 'reaction', label: 'Reaction' }]} printable printTitle="Allergies" /></R>} />
               <Route path="/health/reporting" element={<R><HealthReportingView /></R>} />
+              <Route path="/health/apple" element={<R><AppleHealthView /></R>} />
               <Route path="/health/doctor-report" element={<R><DoctorReportView /></R>} />
 
               {/* Media (the old Entertainment lists redirect here) */}

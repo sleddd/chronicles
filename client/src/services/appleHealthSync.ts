@@ -110,7 +110,7 @@ export async function healthStatus(bridge: HealthBridge): Promise<HealthStatus> 
   return { available: raw?.available === true, authorized: raw?.authorized === true };
 }
 
-/** Asks Smith to show Apple's permission sheet (only ever from the Settings row) */
+/** Asks Smith to show Apple's permission sheet (only ever from a Connect button: Settings' row, Health → Apple Health) */
 export async function authorizeHealth(bridge: HealthBridge): Promise<HealthStatus> {
   if (!bridge.has()) return { available: false, authorized: false };
   const raw = await bridge.call<Partial<HealthStatus> | null>('health.authorize');

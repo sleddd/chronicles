@@ -4,6 +4,7 @@ import { VIEW_ICONS } from '../utils/shortcuts.js';
 import { useAiOnHere } from './useAiReady.js';
 import { useAiAppInUse } from './useAiPrivacy.js';
 import { useAssistantStore } from '../stores/assistantStore.js';
+import { useHasAppleHealth } from './useHasAppleHealth.js';
 import { healthViews, journalViews, isViewActive, FINANCE_VIEWS, KITCHEN_VIEWS, PLANNING_VIEWS, type SectionView } from '../utils/sectionViews.js';
 
 export interface NavItem {
@@ -57,6 +58,8 @@ export function useNavItems(): NavItem[] {
     .filter(t => extended || t.tab === 'settings')
     .map(t => ({ label: t.label, path: assistantTabPath(t.tab), icon: t.icon, active: shownTab === t.tab }));
   const hasHealth = ff.medicationEnabled || ff.foodEnabled || ff.exerciseEnabled || ff.allergiesEnabled;
+  // Health's Apple Health page: only inside Smith with Apple Health, or once the account has its days
+  const appleHealth = useHasAppleHealth();
 
   // Each view with its own icon (the collapsed rail shows views as icons), else its section's
   const views = (list: SectionView[], icon: string) => list.map(v => ({ ...v, active: isViewActive(v.path, pathname), icon: VIEW_ICONS[v.path] ?? icon }));
@@ -65,7 +68,7 @@ export function useNavItems(): NavItem[] {
     assistantOn && { key: 'assistant', label: assistantName, icon: 'auto_awesome', path: '/assistant', active: under('/assistant'), views: assistantViews, assistant: true },
     // Journal is the parent of the journal, the media journal and Topics
     { key: 'journal', label: 'Journal', icon: 'book', path: '/journal', active: at('/journal') || at('/media') || under('/topics'), views: views(journalViews(ff), 'book') },
-    !!hasHealth && { key: 'health', label: 'Health', icon: 'health_and_safety', path: '/health', active: under('/health'), views: views(healthViews(ff), 'health_and_safety') },
+    !!hasHealth && { key: 'health', label: 'Health', icon: 'health_and_safety', path: '/health', active: under('/health'), views: views(healthViews(ff, { appleHealth }), 'health_and_safety') },
     (ff.goalsEnabled !== false || ff.milestonesEnabled !== false) && { key: 'planning', label: 'Planning', icon: 'target', path: '/goals/overview', active: under('/goals'), views: views(PLANNING_VIEWS, 'target') },
     { key: 'calendar', label: 'Calendar', icon: 'event', path: '/calendar', active: at('/calendar') },
     ff.kitchenEnabled !== false && { key: 'kitchen', label: 'Kitchen', icon: 'fork_spoon', path: '/kitchen', active: at('/kitchen') || under('/menu') || at('/shopping'), views: views(KITCHEN_VIEWS, 'fork_spoon') },
@@ -73,4 +76,17 @@ export function useNavItems(): NavItem[] {
     { key: 'settings', label: 'Settings', icon: 'settings', path: '/settings', active: at('/settings') },
   ];
   return items.filter((i): i is NavItem => !!i);
+}
+
+/** The phone menu's list (MobileChrome) and the More page's (MoreView): Home first, then the
+ *  nav's destinations in nav order; Settings kept apart, to go last with Sign out under it */
+export function useMenuItems(): { main: NavItem[]; settings: NavItem | undefined } {
+  const items = useNavItems();
+  const { pathname } = useLocation();
+  // The menu starts with Home (the dashboard): on phones the logo opens the menu, not the dashboard
+  const home: NavItem = { key: 'home', label: 'Home', icon: 'home', path: '/dashboard', active: pathname === '/dashboard' };
+  return {
+    main: [home, ...items.filter(item => item.key !== 'settings')],
+    settings: items.find(item => item.key === 'settings'),
+  };
 }

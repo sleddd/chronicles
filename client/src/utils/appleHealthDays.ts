@@ -82,6 +82,11 @@ export function isAppleHealthDay(meta: unknown): boolean {
   return (meta as Meta | null | undefined)?._widgetType === APPLE_HEALTH_WIDGET;
 }
 
+/** Whether any of the entries is an Apple Health day record */
+export function hasAppleHealthDays(entries: readonly EntryLike[] | null | undefined): boolean {
+  return (entries ?? []).some(entry => isAppleHealthDay(entry.metadata));
+}
+
 function workoutsOf(v: unknown): AppleWorkout[] {
   if (!Array.isArray(v)) return [];
   return v.flatMap(w => {
@@ -260,7 +265,8 @@ export interface AppleHealthSummary {
   workouts: { count: number; minutes: number; days: number } | null;
 }
 
-const addDays = (day: string, by: number) => {
+/** A 'YYYY-MM-DD' day moved by some days */
+export const addDays = (day: string, by: number) => {
   const d = new Date(`${day}T12:00:00`);
   d.setDate(d.getDate() + by);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

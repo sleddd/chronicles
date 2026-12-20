@@ -7,7 +7,7 @@ import { BrandMark } from '../atoms/BrandMark.js';
 import { TOP_BAR_SLOT_ID } from './TopBarAction.js';
 import { registerTopBarSlot } from '../../stores/topBarSlotStore.js';
 import { MaterialIcon } from '../atoms/MaterialIcon.js';
-import { useNavItems, type NavItem } from '../../hooks/useNavItems.js';
+import { useMenuItems, useNavItems, type NavItem } from '../../hooks/useNavItems.js';
 import { useSignOut } from '../../hooks/useSignOut.js';
 import { useNavSections } from '../../hooks/useNavSections.js';
 import { Icon } from '../atoms/core/Icon.jsx';
@@ -263,10 +263,10 @@ export function MobileChrome() {
   const items = useNavItems();
   const { pathname } = useLocation();
   const current = items.find(i => i.active);
-  // The menu starts with Home (the dashboard) — on phones the logo opens this menu
-  const home: NavItem = { key: 'home', label: 'Home', icon: 'home', path: '/dashboard', active: pathname === '/dashboard' };
-  const main = [home, ...items.filter(i => i.key !== 'settings')];
-  const settings = items.find(i => i.key === 'settings');
+  // The menu's list, shared with the More page: Home, the destinations, then Settings apart
+  const { main, settings } = useMenuItems();
+  // The page's name in the bar: its nav item's, else the dashboard's and the More page's own
+  const pageName = current?.label ?? (pathname === '/dashboard' ? 'Today' : pathname === '/more' ? 'More' : 'Chronicles');
   const signOut = useSignOut();
 
   useEffect(() => {
@@ -331,9 +331,9 @@ export function MobileChrome() {
   return (
     <>
       <MobileNavBar $open={open}>
-        <LogoContainer type="button" onClick={() => setOpen(!open)} aria-label={`${current?.label ?? (pathname === '/dashboard' ? 'Today' : 'Chronicles')}, ${open ? 'close menu' : 'open menu'}`} aria-expanded={open} aria-controls="mobile-nav">
+        <LogoContainer type="button" onClick={() => setOpen(!open)} aria-label={`${pageName}, ${open ? 'close menu' : 'open menu'}`} aria-expanded={open} aria-controls="mobile-nav">
           <BrandMark size={26} gradientId="logo-mobile" />
-          <PageName>{current?.label ?? (pathname === '/dashboard' ? 'Today' : 'Chronicles')}</PageName>
+          <PageName>{pageName}</PageName>
         </LogoContainer>
         {/* The page's main action (TopBarAction), the reminders bell, then — last, on the right — the
             assistant (its orb and name, which open the chat; just the orb on the narrowest phones) */}

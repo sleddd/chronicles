@@ -85,6 +85,7 @@ const VIEW_TRAILS: Record<string, TrailCrumb[]> = {
   '/health/meds': [HEALTH, { label: 'Med list', path: '/health/meds' }],
   '/health/allergies': [HEALTH, { label: 'Allergies', path: '/health/allergies' }],
   '/health/reporting': [HEALTH, { label: 'Reports', path: '/health/reporting' }],
+  '/health/apple': [HEALTH, { label: 'Apple Health', path: '/health/apple' }],
   '/kitchen': [KITCHEN],
   '/menu': [KITCHEN, { label: 'Menu', path: '/menu' }],
   '/menu/recipes': [KITCHEN, { label: 'Recipes', path: '/menu/recipes' }],

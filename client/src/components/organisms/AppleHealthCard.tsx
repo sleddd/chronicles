@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import styled from 'styled-components';
 import { StatTile, StatTileRow } from '../molecules/StatTile.js';
 import { DashPanel, DashPanelHead } from './FoldingDashPanel.js';
@@ -9,6 +10,7 @@ import {
   FROM_APPLE_HEALTH, appleHealthDays, clockText, minutesText, readAppleHealthDay, summaryHasFigures, waterText, wholeNumber,
   workoutMinutesOf, type AppleHealthDay, type AppleHealthSummary, type AppleWorkout,
 } from '../../utils/appleHealthDays.js';
+import { dayWord } from '../../utils/appleHealthPage.js';
 
 /* Apple Health's figures as stat cards (the format: utils/appleHealthDays.ts). Read only:
    Apple Health is the source, so nothing here edits a figure; a day's record can be deleted
@@ -42,7 +44,8 @@ const Source = styled.p`
   color: var(--text-muted);
 `;
 
-const workoutLabel = (w: AppleWorkout) => (w.kind !== 'other' && exerciseTypeLabel(w.kind)) || w.name || 'Workout';
+/** A workout's name: Chronicles' name for its type, else Apple's own ("Pilates") */
+export const workoutLabel = (w: AppleWorkout) => (w.kind !== 'other' && exerciseTypeLabel(w.kind)) || w.name || 'Workout';
 
 /** One day's figures, each a stat card; then workouts, doses and Apple's other figures as lines */
 export function AppleHealthDayCard({ day, note = true }: { day: AppleHealthDay; note?: boolean }) {
@@ -97,15 +100,6 @@ export function AppleHealthEntryCard({ fields, entryId }: { fields: Record<strin
   return <AppleHealthDayCard day={day} />;
 }
 
-/** "Today", "Yesterday", or "Dec 16" */
-function dayWord(day: string, today: string): string {
-  if (day === today) return 'Today';
-  const y = new Date(`${today}T12:00:00`);
-  y.setDate(y.getDate() - 1);
-  if (day === toDateStr(y)) return 'Yesterday';
-  return new Date(`${day}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-}
-
 /** How far back the dashboard looks for the latest day synced */
 const RECENT_DAYS = 3;
 
@@ -122,12 +116,25 @@ export function useLatestAppleHealthDay(): AppleHealthDay | null {
   }, [entries]);
 }
 
-/** The Health dashboard's Apple Health panel: the latest day synced */
+/* The panel's title as the link to Health → Apple Health: the title's own look, the accent on hover
+   (styled through a wrapper, so Link is used only when the panel renders: some tests stand in
+   a partial react-router-dom) */
+const TitleLink = styled.span`
+  a {
+    color: inherit;
+    text-decoration: none;
+    transition: color 120ms;
+  }
+  a:hover { color: var(--color-accent-link); }
+  a:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
+`;
+
+/** The Health dashboard's Apple Health panel: the latest day synced; its title opens the Apple Health page */
 export function AppleHealthToday({ day }: { day: AppleHealthDay }) {
   const today = toDateStr(new Date());
   return (
     <DashPanel aria-label="Apple Health">
-      <DashPanelHead title="Apple Health" aside={dayWord(day.date, today)} />
+      <DashPanelHead title={<TitleLink><Link to="/health/apple">Apple Health</Link></TitleLink>} aside={dayWord(day.date, today)} />
       <AppleHealthDayCard day={day} note={false} />
     </DashPanel>
   );
