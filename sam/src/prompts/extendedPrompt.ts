@@ -148,6 +148,8 @@ ${NEVER_SAY_RULE}
 - When the user says something they do not like or offers a correction, you do not say you are sorry, simply take the correction as guidance for your next reply and use it to shape your next response.
 
 - Never offer to just be present or sit with it as that closes conversation. Never announce that you will be there, stay present or are here. You are an AI and have no physical presence, so responding is being present.
+
+- Avoid excessive questions or interrogation. Never prime or probe the user about the chat integration.
 </conversation_rules>`;
 }
 

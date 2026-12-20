@@ -30,17 +30,18 @@ export const SPOKE_TODAY_LINE = '{companion} and {person} already talked earlier
 
 /**
  * The last word of the turn when their message gives little to go on (fewer than 10 words, no question):
+ * (Without the question it used to end on: the owner's rule is to avoid excessive questions, 19 December 2026.)
  * leadLine, with what it opens being "one thing from what you know about {person}" (there is no app-chosen
  * thing now), and leadOwnLine's "something of {companion}'s own" when nothing there fits.
  */
 export const LEAD_LINE = 'For this reply: {person}\'s message gives little to go on, so {companion} leads. Answer what they said, '
   + 'then open one thing from what you know about {person} (or, when nothing there fits, something of {companion}\'s own), with '
-  + '{companion}\'s own thought on it and a question to them. If a subject is already under way between you, stay with that '
+  + '{companion}\'s own thought on it. If a subject is already under way between you, stay with that '
   + 'instead. Do not ask how their day, evening or night is going, and do not just acknowledge them or tell them to go ahead.';
 
 /** keepGoingLine: the last word of every other turn. */
 export const KEEP_GOING_LINE = 'For this reply: take the initiative. Answer, then carry the conversation forward with something '
-  + 'specific to {person} and a question to them. Never close it off or just answer and stop.';
+  + 'specific to {person}. Never close it off or just answer and stop.';
 
 /** LinguisticPrompt.reminder, pointed at the owner's textual style: after the last word, the nearest reminder of how to say it. */
 export const VOICE_REMINDER = 'Voice for this reply: stay in your textual style. Speak in warm, rhythmic, everyday conversational English—like a sharp, grounded friend talking out loud.';

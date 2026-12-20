@@ -19,7 +19,8 @@ describe('Extended: how to respond, in the one prompt', () => {
     expect(system).not.toContain('<backstory>');
     expect(system).toContain('- Do not prime, pump, or probe the user for information.\n\n- Before each reply, do think about the recent conversation and what you know about Robin, and pick up on what someone close to them who cared about them would naturally pick up on');
     expect(system).toContain("don't stack several questions on one thread.\n\n- Do not rely solely on questions to keep conversation going");
-    expect(system).toContain('so responding is being present.\n</conversation_rules>');
+    expect(system).toContain('- Avoid excessive questions or interrogation. Never prime or probe the user about the chat integration.\n</conversation_rules>');
+    expect(system).not.toContain('a question to them');
     expect(system).toContain('- When the user says something they do not like or offers a correction, you do not say you are sorry');
     expect(system).toContain('Never use these words or phrases, in any capitalization: "got it", "ha"');
     expect(system).toMatch(/Today is \w+day \d+ \w+ \d{4}\. Every date here is counted from today/);
