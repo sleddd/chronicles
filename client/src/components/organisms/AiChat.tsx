@@ -4,6 +4,7 @@ import styled from 'styled-components';
 import { useNavigate } from 'react-router-dom';
 import type { ConversationListItem } from '@chronicles/sam';
 import { expressionFromCue } from '../atoms/ChatOrb.js';
+import { HeaderOrb } from './AssistantHeader.js';
 import { Icon } from '../atoms/core/Icon.jsx';
 import { MaterialIcon } from '../atoms/MaterialIcon.js';
 import { PillButton } from '../atoms/PillButton.js';
@@ -19,7 +20,7 @@ import { showFlash } from '../../services/flashNotice.js';
 import { useUIStore } from '../../stores/uiStore.js';
 import { getOrCreateTopic } from '../../utils/getOrCreateJournalTopic.js';
 import { isLogRequest } from '../../utils/chatLog.js';
-import { AI_DISCLOSURE, AI_REMINDER, MEDICAL_DISCLAIMER, mentionsMedical, reminderDue } from '../../utils/chatDisclosure.js';
+import { aiDisclosure, aiReminder, MEDICAL_DISCLAIMER, mentionsMedical, reminderDue } from '../../utils/chatDisclosure.js';
 import { useAiChatStore, hasCurrentConsent } from '../../stores/aiChatStore.js';
 import { useAssistantStore } from '../../stores/assistantStore.js';
 import { isPromptRequest } from '../../utils/promptRequest.js';
@@ -81,9 +82,13 @@ const Head = styled.header`
   border-bottom: 1px solid var(--border-subtle);
 `;
 
+/* The chat's look (its orb, live) and "Sam, the AI" (its own name); the disclosure in words is in the thread
+   too (the empty state, then SessionNote at the top of the thread) */
 const Title = styled.h2`
   flex: 1;
   min-width: 0;
+  display: flex;
+  align-items: center;
   margin-right: 8px !important;
   margin: 0;
   font-family: var(--font-label);
@@ -94,16 +99,17 @@ const Title = styled.h2`
   color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
-  span {
-    margin-left: 8px;
-    font-family: var(--font-sans);
-    font-size: 11px;
-    font-weight: 400;
-    letter-spacing: 0;
-    text-transform: none;
-    color: var(--text-tertiary);
-  }
+  .orb { display: inline-flex; flex: none; margin-right: 10px; }
+  .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+`;
+
+/* The AI disclosure at the top of a thread once it has messages: every session says it, a conversation brought back (Extended) included */
+const SessionNote = styled.p`
+  margin: 0 0 12px;
+  text-align: center;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  color: var(--text-muted);
 `;
 
 /** Text only | Audio first, at the top of the chat (Extended): the chosen one is marked like the other pressed head buttons */
@@ -672,7 +678,7 @@ export function AiChat() {
     // Every three hours, remind in the thread that this is an AI
     if (reminderDue(disclosedAtRef.current)) {
       disclosedAtRef.current = Date.now();
-      push({ role: 'note', text: AI_REMINDER });
+      push({ role: 'note', text: aiReminder(name) });
     }
 
     // A command sent while editing (/save, /log) is that command, as at any other time: the edit is cancelled first
@@ -772,7 +778,10 @@ export function AiChat() {
   return (
     <Panel role="dialog" aria-label={`Chat with ${name}`}>
       <Head>
-        <Title>{name}<span>· Not a person.</span></Title>
+        <Title>
+          <span className="orb" aria-hidden="true"><HeaderOrb size={30} /></span>
+          <span className="label">{name}, the AI</span>
+        </Title>
         {extended && (
           <ModeSwitch role="group" aria-label="Replies">
             <HeadBtn type="button" aria-pressed={!voiceOn} aria-label="Text only" title="Text only: replies aren't read aloud (each has Hear it)"
@@ -806,7 +815,7 @@ export function AiChat() {
         <Consent>
           <h3>Before you chat</h3>
           <ul>
-            <li>{AI_DISCLOSURE}</li>
+            <li>{aiDisclosure(name)}</li>
             <li>The chat is for adults 18 and over.</li>
             <li>Your messages go to the AI provider you chose in Settings, under its terms and data rules. In Standard mode nothing is kept once you close the page; with Extended {name}, the conversation is kept in your Chronicles, encrypted, and you can read, edit or delete it on {name}’s page.</li>
             <li>Every message is screened for signs of suicide, self-harm or eating disorder risk. If one appears, crisis resources appear under the reply, starting with the 988 Suicide &amp; Crisis Lifeline; for the most serious signs, the chat pauses.</li>
@@ -851,11 +860,12 @@ export function AiChat() {
         <Log ref={logRef} aria-live="polite" onScroll={noteScroll}>
           {messages.length === 0 && (
             <Empty>
-              <p>{AI_DISCLOSURE} {emptyText}</p>
+              <p>{aiDisclosure(name)} {emptyText}</p>
               <p>To keep something, type <code>/save topic text</code> — it becomes a journal entry — or <code>/save chat</code> to keep the whole conversation.</p>
               {chatOn && <p>To log several things at once, type <code>/log</code> and describe them, for example <code>/log bad migraine since 2, took ibuprofen, slept 5 hours</code>. You check each entry before it’s saved.</p>}
             </Empty>
           )}
+          {messages.length > 0 && <SessionNote>{aiDisclosure(name)}</SessionNote>}
           <ChatMessageList
             messages={messages}
             canHear={extended}

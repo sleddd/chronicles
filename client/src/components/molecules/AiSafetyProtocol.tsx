@@ -7,7 +7,7 @@ import { MEDICAL_DISCLAIMER } from '../../utils/chatDisclosure.js';
    (shown whether the AI is on or off), with the chat consent status under it.
    Props only. Change the date and the change log whenever the text changes. */
 
-export const PROTOCOL_DATE = 'Nov 25, 2026';
+export const PROTOCOL_DATE = 'Dec 19, 2026';
 
 const Wrap = styled.div`
   padding: 16px 0 4px;
@@ -169,8 +169,8 @@ export function AiSafetyProtocol({ consentAt, blocked, onWithdraw }: AiSafetyPro
           <h4>How you’ll know it’s AI</h4>
           <p>Chronicles tells you plainly, in four ways:</p>
           <ul>
-            <li>The chat window’s header reads “IN-APP AI · Not a person” at all times.</li>
-            <li>Every new chat opens with a notice that you are talking with an AI model, not a person.</li>
+            <li>The chat window’s header shows the assistant’s avatar and reads “Sam, the AI” (with the name you gave it) at all times.</li>
+            <li>Every chat says at its top that you are chatting with an AI, by the assistant’s name (“You’re chatting with Sam, an AI.”), a conversation brought back included.</li>
             <li>After three hours in one session, a reminder appears in the conversation, and again every three hours after that.</li>
             <li>The AI is instructed never to claim to be human, and to say it is an AI whenever you ask.</li>
           </ul>
@@ -311,6 +311,7 @@ export function AiSafetyProtocol({ consentAt, blocked, onWithdraw }: AiSafetyPro
           <table>
             <thead><tr><th>Date</th><th>Change</th></tr></thead>
             <tbody>
+              <tr><td>December 19, 2026</td><td>The chat’s header shows the assistant’s avatar and “Sam, the AI” (with the name you gave it), and the notice that it’s an AI now names the assistant (“You’re chatting with Sam, an AI.”) and sits at the top of every chat, including a conversation brought back.</td></tr>
               <tr><td>November 25, 2026</td><td>Every request to your AI provider now carries an anonymous ID for your account, with no name or email in it. Chronicles records when the provider declines a request, never what was asked. Repeated declined requests show a notice, then pause In-App AI for a day, then turn it off for the account.</td></tr>
               <tr><td>November 20, 2026</td><td>Added a medical disclaimer. The first time in a chat that you raise a medical question, Chronicles shows a note that the AI is not a doctor and can’t give medical advice, and the AI says so itself. It never diagnoses or tells you to change a medication or dose, and it points to emergency services first when something could be an emergency.</td></tr>
               <tr><td>November 19, 2026</td><td>Added AI insights, an optional feature that reads the Journal entries you choose to send. Its reflections are screened like chat replies, and support resources are shown when your writing shows a risk sign.</td></tr>

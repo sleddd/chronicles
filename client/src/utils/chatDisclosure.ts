@@ -1,9 +1,11 @@
-/* AI disclosure for the In-App AI chat: said at the start of every session
-   (the header and the empty state) and again in the thread every three hours.
-   The chat is never saved, so the session's clock lives only in memory. */
+/* AI disclosure for the In-App AI chat: said at the start of every session (the header's
+   "Sam, the AI", and the thread: the empty state, then the top of the thread) and again in the
+   thread every three hours. Worded with the assistant's own name, "Sam, an AI" (the owner,
+   19 December 2026: never "not a person"). The session's clock lives only in memory. */
 
-export const AI_DISCLOSURE = 'You’re chatting with an AI model, not a person.';
-export const AI_REMINDER = 'Reminder: you’re talking with an AI model, not a person.';
+const named = (name: string) => name.trim() || 'Sam';
+export const aiDisclosure = (name: string) => `You’re chatting with ${named(name)}, an AI.`;
+export const aiReminder = (name: string) => `Reminder: ${named(name)} is an AI.`;
 export const REMINDER_INTERVAL_MS = 3 * 60 * 60 * 1000;
 
 /** True once three hours have passed since the session started or the last reminder. */

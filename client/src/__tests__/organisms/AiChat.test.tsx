@@ -144,11 +144,14 @@ beforeEach(() => {
 });
 
 describe('AiChat on Sam', () => {
-  it('names the assistant in the header with the disclosure', () => {
+  it('shows the assistant’s look and “Juniper, the AI” in the header, and says it’s an AI by name, never “not a person”', () => {
     openChat('standard', 'Juniper');
     expect(screen.getByRole('dialog', { name: 'Chat with Juniper' })).toBeInTheDocument();
-    expect(screen.getByText('· Not a person.')).toBeInTheDocument();
-    expect(screen.getByText('Juniper')).toBeInTheDocument();
+    const title = screen.getByRole('heading', { level: 2 });
+    expect(title).toHaveAccessibleName('Juniper, the AI');
+    expect(title.querySelector('.orb')).not.toBeNull();
+    expect(screen.getByText(/You’re chatting with Juniper, an AI\./)).toBeInTheDocument();
+    expect(screen.queryByText(/not a person/i)).toBeNull();
   });
 
   it('Standard: passes the open chat and no conversation, and keeps nothing', async () => {
@@ -193,6 +196,8 @@ describe('AiChat on Sam', () => {
     await act(async () => { fireEvent.click(earlier); });
     expect(sam.conversation).toHaveBeenCalledWith('c-old');
     expect(await screen.findByText('Friday it is.')).toBeInTheDocument();
+    // A conversation brought back still says it's an AI, at the top of the thread
+    expect(screen.getByText('You’re chatting with Sam, an AI.')).toBeInTheDocument();
     await send('And the boxes?');
     await waitFor(() => expect(inputs).toHaveLength(1));
     expect(inputs[0].conversationId).toBe('c-old');
