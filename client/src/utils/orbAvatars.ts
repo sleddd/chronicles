@@ -1,7 +1,8 @@
 /*
  * The chat orb's looks, the same twelve as the Chronicles AI app's companion (OrbAvatar in the
  * Smith app): six characters, each Round (a sphere) or Shaped (sculpted). The standard look,
- * Familiar · Round, is the drawn teal-to-violet orb; the others are pictures
+ * Familiar · Round, is the drawn teal-to-violet orb; the others are pictures. Sam's default is
+ * Familiar · Shaped (DEFAULT_LOOK)
  * (`assets/orbs/orb_<id>.webp`) with a face drawn over them. Pure: no React.
  */
 
@@ -98,9 +99,12 @@ function lookOf(character: OrbCharacter, form: OrbForm): OrbLook {
 /** Every look, Round first, then Shaped, each in the characters' order */
 export const ORB_LOOKS: OrbLook[] = ORB_FORMS.flatMap(({ form }) => ORB_CHARACTERS.map(c => lookOf(c, form)));
 
-/** A saved id as its look; anything unknown (or nothing) is the standard one */
+/** The look Sam has until the person picks one: Familiar · Shaped (the owner's choice, 19 December 2026) */
+export const DEFAULT_LOOK = 'familiar_sculpted';
+
+/** A saved id as its look; anything unknown (or nothing) is the default one */
 export function orbLook(id: string | null | undefined): OrbLook {
-  return ORB_LOOKS.find(l => l.id === id) ?? ORB_LOOKS.find(l => l.id === STANDARD_ORB)!;
+  return ORB_LOOKS.find(l => l.id === id) ?? ORB_LOOKS.find(l => l.id === DEFAULT_LOOK)!;
 }
 
 /** Whether a look has blush on its cheeks */

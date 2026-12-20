@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { render } from '@testing-library/react';
 import { ChatOrb, expressionFromCue } from '@/components/atoms/ChatOrb';
-import { ORB_LOOKS, STANDARD_ORB } from '@/utils/orbAvatars';
+import { ORB_LOOKS, STANDARD_ORB, DEFAULT_LOOK } from '@/utils/orbAvatars';
 
 describe('ChatOrb', () => {
   it('reads a cue in asterisks as a face', () => {
@@ -14,7 +14,7 @@ describe('ChatOrb', () => {
   });
 
   it('draws a body and two eyes, hidden from screen readers', () => {
-    const { container } = render(<ChatOrb mode="idle" size={44} />);
+    const { container } = render(<ChatOrb mode="idle" size={44} avatar={STANDARD_ORB} />);
     const svg = container.querySelector('svg')!;
     expect(svg.getAttribute('aria-hidden')).toBe('true');
     expect(svg.querySelectorAll('circle[r="50"]').length).toBe(2);
@@ -31,10 +31,12 @@ describe('ChatOrb', () => {
 });
 
 describe('ChatOrb looks', () => {
-  it('draws the standard orb when no look (or an unknown one) is chosen', () => {
-    const { container } = render(<ChatOrb mode="idle" avatar="nope" still />);
-    expect(container.querySelector('image')).toBeNull();
-    expect(container.querySelectorAll('circle[r="50"]').length).toBe(2);
+  it('draws the default look, Familiar · Shaped, when no look (or an unknown one) is chosen', () => {
+    for (const avatar of [null, 'nope']) {
+      const { container, unmount } = render(<ChatOrb mode="idle" avatar={avatar} still />);
+      expect(container.querySelector('image')?.getAttribute('href')).toContain(`orb_${DEFAULT_LOOK}`);
+      unmount();
+    }
   });
 
   it('draws a picture with its own face for every other look', () => {

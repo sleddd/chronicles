@@ -68,7 +68,8 @@ export function useNavItems(): NavItem[] {
     assistantOn && { key: 'assistant', label: assistantName, icon: 'auto_awesome', path: '/assistant', active: under('/assistant'), views: assistantViews, assistant: true },
     // Journal is the parent of the journal, the media journal and Topics
     { key: 'journal', label: 'Journal', icon: 'book', path: '/journal', active: at('/journal') || at('/media') || under('/topics'), views: views(journalViews(ff), 'book') },
-    !!hasHealth && { key: 'health', label: 'Health', icon: 'health_and_safety', path: '/health', active: under('/health'), views: views(healthViews(ff, { appleHealth }), 'health_and_safety') },
+    // Health shows with any of its features on, or with Apple Health (inside Smith, or once its days are in)
+    !!(hasHealth || appleHealth) && { key: 'health', label: 'Health', icon: 'health_and_safety', path: '/health', active: under('/health'), views: views(healthViews(ff, { appleHealth }), 'health_and_safety') },
     (ff.goalsEnabled !== false || ff.milestonesEnabled !== false) && { key: 'planning', label: 'Planning', icon: 'target', path: '/goals/overview', active: under('/goals'), views: views(PLANNING_VIEWS, 'target') },
     { key: 'calendar', label: 'Calendar', icon: 'event', path: '/calendar', active: at('/calendar') },
     ff.kitchenEnabled !== false && { key: 'kitchen', label: 'Kitchen', icon: 'fork_spoon', path: '/kitchen', active: at('/kitchen') || under('/menu') || at('/shopping'), views: views(KITCHEN_VIEWS, 'fork_spoon') },

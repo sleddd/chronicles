@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ORB_LOOKS, STANDARD_ORB, orbLook, orbArtUrl, hasCheeks } from '@/utils/orbAvatars';
+import { ORB_LOOKS, STANDARD_ORB, DEFAULT_LOOK, orbLook, orbArtUrl, hasCheeks } from '@/utils/orbAvatars';
 
 describe('orbAvatars', () => {
   it('has the AI app\'s twelve looks, Round first', () => {
@@ -9,9 +9,10 @@ describe('orbAvatars', () => {
     expect(new Set(ORB_LOOKS.map(l => l.id)).size).toBe(12);
   });
 
-  it('falls back to the standard look', () => {
-    expect(orbLook(null).id).toBe(STANDARD_ORB);
-    expect(orbLook('made_up').id).toBe(STANDARD_ORB);
+  it('falls back to the default look, Familiar · Shaped', () => {
+    expect(orbLook(null).id).toBe(DEFAULT_LOOK);
+    expect(orbLook('made_up').id).toBe(DEFAULT_LOOK);
+    expect(DEFAULT_LOOK).toBe('familiar_sculpted');
     expect(orbLook('wry_sculpted').title).toBe('Wry');
   });
 
