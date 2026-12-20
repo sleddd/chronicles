@@ -84,6 +84,18 @@ export function cleanString(value: unknown, maxLength: number): string | undefin
   return trimmed ? trimmed.slice(0, maxLength) : undefined;
 }
 
+/**
+ * The text with its first letter capitalised (after any leading space), for a sentence whose start
+ * was taken out. A word that keeps a capital inside it ("iPhone", "eBay") is left as it is.
+ */
+export function capitalisedStart(text: string): string {
+  const first = /\S/.exec(text);
+  if (!first) return text;
+  const word = /^\S+/.exec(text.slice(first.index))![0];
+  if (/^\p{Ll}+\p{Lu}/u.test(word)) return text;
+  return text.slice(0, first.index) + text[first.index].toUpperCase() + text.slice(first.index + 1);
+}
+
 /** Fills {companion} and {person}. */
 export function fillNames(template: string, companion: string, person: string): string {
   return template.split('{companion}').join(companion).split('{person}').join(person);

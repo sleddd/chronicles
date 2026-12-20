@@ -17,7 +17,7 @@ describe('Usage', () => {
     const turn = doneOf(events);
     // The new conversation's title is the light model's call, recorded apart from the chat
     const all = usageEvents(events).map(event => event.call);
-    expect(all.map(call => call.purpose)).toEqual(['chat', 'chat', 'recap']);
+    expect(all.map(call => call.purpose)).toEqual(['chat', 'chat', 'title']);
     const calls = all.filter(call => call.purpose === 'chat');
     expect(calls).toHaveLength(2);
     expect(calls.every(call => call.purpose === 'chat' && call.turnId === turn.assistantTurnId && call.provider === 'anthropic' && call.model === 'claude-sonnet-5-5')).toBe(true);
@@ -100,7 +100,7 @@ describe('Usage', () => {
     test.host.advance(5 * HOUR);
     const events = await test.turn({ message: 'Two' });
     // The last conversation's recap, the reply, then the new conversation's title
-    expect(usageEvents(events).map(event => event.call.purpose)).toEqual(['recap', 'chat', 'recap']);
+    expect(usageEvents(events).map(event => event.call.purpose)).toEqual(['recap', 'chat', 'title']);
   });
 
   it('OpenAI\'s cached tokens are counted as cache reads, not twice', async () => {

@@ -8,12 +8,6 @@
  * "{companion}" is the assistant's name, "{person}" the person's.
  */
 
-
-
-
-
-
-
 /** todayLine, in the part of the prompt for this turn. */
 export const TODAY_LINE = 'Today is {today}. Every date here is counted from today: what a memory or a past conversation calls '
   + '"today" or "tonight" was that day, not today. Say when something happened the way it reads here (yesterday, 3 days ago), '

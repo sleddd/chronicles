@@ -3,8 +3,9 @@ import { AGE_RULES, EATING_SAFE_RULES, MEDICAL_RULES, SAFE_CONVERSATION_RULES } 
 import { systemTextOf } from '../testing/fakeHost.js';
 import { scenario } from './helpers.js';
 
+// Standard sends Chronicles' own prompt unchanged (chroniclesAssistant.test.ts): the app's prompt carries these there
 describe("Chronicles' safety rules, sent as the chat always sent them", () => {
-  for (const mode of ['standard', 'extended'] as const) {
+  for (const mode of ['extended'] as const) {
     it(`${mode}: medical and age rules in every prompt; safe and eating rules only when flagged`, async () => {
       const plain = scenario({ mode });
       await plain.turn({ message: 'Hi' });
@@ -28,8 +29,8 @@ describe("Chronicles' safety rules, sent as the chat always sent them", () => {
 });
 
 describe('"Notes for the AI"', () => {
-  it('go with every prompt, in both modes, worded as the chat sent them; none when empty', async () => {
-    for (const mode of ['standard', 'extended'] as const) {
+  it('go with every Extended prompt, worded as the chat sent them; none when empty', async () => {
+    for (const mode of ['extended'] as const) {
       const test = scenario({ mode });
       test.host.notesForAi = 'I like short answers.';
       await test.turn({ message: 'Hi' });

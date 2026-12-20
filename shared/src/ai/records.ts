@@ -111,7 +111,7 @@ export const aiTurnSchema = z.object({
   memoryChanges: z.array(aiMemoryChangeSchema).max(AI_TURN_MAX_MEMORY_CHANGES).default([]),
   /** Tokens and estimated cost of the model calls that made an assistant turn. */
   usage: z.object({ tokens: tokenCountsSchema, costUsd: z.number().nullable(), provider: z.string(), model: z.string() }).optional(),
-  /** Exactly what was sent for an assistant turn (the developer panel and "what was sent"). */
+  /** What was sent, in brief (model, hash, size) for an assistant turn (the developer panel and "what was sent"). */
   sent: z.string().max(400_000).optional(),
   /** A marker, not a message: the person deleted (or edited) the exchange before it. Turns are never rewritten, so the exchange stays
    *  stored but is left out of the assistant's context, the conversation view and the recap from here on. */

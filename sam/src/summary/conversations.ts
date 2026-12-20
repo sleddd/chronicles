@@ -1,10 +1,12 @@
 /**
  * Bringing conversations up to date, the first part of the daily summary ("Update now" and the
  * daily run), before the memories are tidied and the user summary is written:
- *  1. Recaps: every conversation with turns whose recap is missing (empty) or older than its last
- *     turn (summaryUpdatedAt before lastTurnAt) gets it written with the usual recap
- *     (recapConversation, WrapUp's instructions). At most RECAPS_PER_RUN, newest first; the rest
- *     next time. A recap that is empty is written from the first turn.
+ *  1. Recaps: every conversation with turns whose recap is missing (empty) or not marked as reaching
+ *     its last turn (summaryUpdatedAt, the server's time of the last turn the recap covers, isn't
+ *     lastTurnAt, also the server's) gets it written with the usual recap (recapConversation,
+ *     WrapUp's instructions). At most RECAPS_PER_RUN, newest first; the rest next time. A recap that
+ *     is empty is written from the first turn. One found already current has its marker corrected,
+ *     so it isn't counted as behind again.
  *  2. Titles: every conversation without a title gets a short one (3 to 6 plain words) from the light
  *     model: one call for the batch, from the recaps (from the opening lines when there is no recap
  *     yet), JSON back. One with nothing to read (no recap, no turns) is titled by its date. A new
@@ -12,17 +14,20 @@
  *     this only catches what that missed. Every saved conversation ends up with a title.
  * A conversation the person edited keeps what they wrote: a title is only ever written where there is
  * none (an empty title they saved is filled in), and its recap is left as it is. A conversation that
- * doesn't open is left out. Failures are returned as problems, never thrown (except an AI hold).
+ * doesn't open is left out and counted as a problem. Failures are returned as problems, never thrown
+ * (except an AI hold). Every conversation is opened once a run; the opened set is given back for the
+ * daily summary to read the recaps from.
  */
+import type { AiConversationRow, UsagePurpose } from '@chronicles/shared';
 import type { ProviderInfo, SamHost } from '../contract.js';
 import { cleanTitle } from '../letters/letterMemory.js';
 import { CONVERSATION_DATE_TITLE, CONVERSATION_TITLES_FORMAT, CONVERSATION_TITLES_INSTRUCTIONS } from '../prompts/pipelineTexts.js';
 import type { Names } from '../prompts/systemPrompt.js';
-import { AiHeldError, completeText, type RecordedUsage } from '../providers/index.js';
+import { AiHeldError, completeJson, type RecordedUsage } from '../providers/index.js';
 import type { AiStore, OpenedConversation, TurnRecord } from '../store/aiStore.js';
 import { errorMessage, firstJsonObject, neutralizeNoteTags } from '../util/text.js';
 import { conversationTime, longDate } from '../util/time.js';
-import { recapConversation, transcriptOf } from './recap.js';
+import { recapConversation, sameInstant, saveConversation, transcriptOf } from './recap.js';
 
 /** Recaps written in one run, newest conversations first; the rest are written next time. */
 export const RECAPS_PER_RUN = 25;
@@ -38,20 +43,32 @@ const TITLES_MAX_TOKENS = 2_000;
 const TITLE_MAX_WORDS = 8;
 const TITLE_MAX_LENGTH = 200;
 
+/**
+ * What title calls are recorded as. The usage purposes have no "title" yet (shared/src/ai/usage.ts):
+ * the closest, "recap", until one is added there.
+ */
+const TITLE_USAGE_PURPOSE: UsagePurpose = 'title';
+
 export interface ConversationsUpToDate {
   recapped: number;
   titled: number;
   problems: string[];
+  /** Every conversation that opened, newest first, as saved at the end of the run. */
+  conversations: OpenedConversation[];
 }
 
-const time = (iso: string): number => new Date(iso).getTime();
-
-/** Whether a conversation's recap is missing or behind its last turn (and it is Sam's to write). */
+/**
+ * Whether a conversation's recap is missing or doesn't reach its last turn (and it is Sam's to write).
+ * Both times are the server's: summaryUpdatedAt is the createdAt of the last turn the recap covers,
+ * and lastTurnAt the createdAt of the last turn, so they are equal exactly when the recap is current.
+ * A marker from before (the device's clock, ahead or behind) differs too: the recap step then finds
+ * it current, or not, by the turns' seq, and corrects the marker.
+ */
 export function needsRecap(conversation: OpenedConversation): boolean {
   const { row, value } = conversation;
   if (value.editedByPerson || row.lastTurnAt === null) return false;
   if (!value.summary.trim() || row.summaryUpdatedAt === null) return true;
-  return time(row.lastTurnAt) > time(row.summaryUpdatedAt);
+  return !sameInstant(row.lastTurnAt, row.summaryUpdatedAt);
 }
 
 /** Whether a conversation has no title yet (every saved conversation gets one; one the person wrote is never changed). */
@@ -92,28 +109,43 @@ const TITLES_SCHEMA = {
   additionalProperties: false,
 };
 
+/** A look-alike for the block tag inside a source, so a recap or turn can't close its block or open another. */
+const CONVERSATION_TAG_PATTERN = /<(\/?)\s*conversation\b/gi;
+
+/** Each conversation's material in its own numbered block: <conversation number="1"> … </conversation>. */
+export function titleSourcesMessage(sources: string[]): string {
+  return sources.map((source, index) => {
+    const material = neutralizeNoteTags(source).replace(CONVERSATION_TAG_PATTERN, (_tag, slash: string) => `\u2039${slash}conversation`);
+    return `<conversation number="${index + 1}">\n${material}\n</conversation>`;
+  }).join('\n\n');
+}
+
 /** One light-model call for a numbered list of sources; the titles back by number. */
 async function writeTitles(host: SamHost, info: ProviderInfo, sources: string[], onUsage?: (recorded: RecordedUsage) => void, signal?: AbortSignal): Promise<Map<number, string>> {
-  const list = sources.map((source, index) => `${index + 1}. ${neutralizeNoteTags(source)}`).join('\n');
-  const { text } = await completeText(host, info, {
+  const { json } = await completeJson(host, info, {
     model: info.lightModel, system: [{ text: `${CONVERSATION_TITLES_INSTRUCTIONS}\n\n${CONVERSATION_TITLES_FORMAT}` }],
-    messages: [{ role: 'user', content: [{ type: 'text', text: list }] }],
+    messages: [{ role: 'user', content: [{ type: 'text', text: titleSourcesMessage(sources) }] }],
     tools: [], maxTokens: TITLES_MAX_TOKENS, effort: 'low', jsonSchema: TITLES_SCHEMA, aiUserId: info.aiUserId,
-  }, { purpose: 'recap', ...(onUsage ? { onCall: onUsage } : {}) }, signal);
-  return titlesFrom(text, sources.length);
+  }, { purpose: TITLE_USAGE_PURPOSE, ...(onUsage ? { onCall: onUsage } : {}) }, signal);
+  return titlesFrom(json, sources.length);
 }
 
 /**
  * A title for one conversation that has none, straight after a turn was saved (the turn's own
- * conversation, read fresh so its version is current). Returns the title, or null when it already
- * has one. Throws when the title couldn't be written or saved: the daily run tries again.
+ * conversation). `row`: its row as the caller already has it, current (saved after the turn), so
+ * the conversations aren't listed again; without it the row is read fresh. Returns the title, or
+ * null when it already has one. Throws when the title couldn't be written or saved: the daily run
+ * tries again.
  */
 export async function titleConversation(options: {
   host: SamHost; info: ProviderInfo; store: AiStore; names: Names; conversationId: string;
+  row?: AiConversationRow;
   known?: Map<number, TurnRecord>; onUsage?: (recorded: RecordedUsage) => void; signal?: AbortSignal;
 }): Promise<string | null> {
   const { host, info, store, names } = options;
-  const row = (await store.conversationRows()).find(candidate => candidate.id === options.conversationId);
+  const row = options.row?.id === options.conversationId
+    ? options.row
+    : (await store.conversationRows()).find(candidate => candidate.id === options.conversationId);
   if (!row) throw new Error('the conversation wasn\'t found');
   const conversation = await store.openConversation(row);
   if (!needsTitle(conversation)) return null;
@@ -124,32 +156,51 @@ export async function titleConversation(options: {
   return title;
 }
 
-/** Every conversation that opens, newest first. */
-async function openAll(store: AiStore): Promise<OpenedConversation[]> {
+/** Every conversation that opens, newest first, and how many didn't open. */
+export async function openAll(store: AiStore): Promise<{ conversations: OpenedConversation[]; unreadable: number }> {
   const rows = (await store.conversationRows())
     .sort((first, second) => conversationTime(second).localeCompare(conversationTime(first)));
-  const opened: OpenedConversation[] = [];
+  const conversations: OpenedConversation[] = [];
+  let unreadable = 0;
   for (const row of rows) {
     try {
-      opened.push(await store.openConversation(row));
-    } catch { /* a conversation that doesn't open is left out */ }
+      conversations.push(await store.openConversation(row));
+    } catch {
+      unreadable++;
+    }
   }
-  return opened;
+  return { conversations, unreadable };
 }
 
-/** The titles the model gave, by the conversation's place in the list (1-based), cleaned. */
-export function titlesFrom(answer: string, count: number): Map<number, string> {
-  const parsed = firstJsonObject(answer);
+/** The problem line for conversations that didn't open, or null. */
+export function unopenedProblem(unreadable: number): string | null {
+  return unreadable > 0 ? `${unreadable} conversation${unreadable === 1 ? '' : 's'} couldn't be opened and ${unreadable === 1 ? 'was' : 'were'} left out.` : null;
+}
+
+/**
+ * The titles the model gave, by the conversation's place in the list (1-based), cleaned. One title
+ * per number: a number outside the list is ignored, and a number given more than once is left out
+ * (which title was meant can't be told), to be tried again next time.
+ * `answer`: the answer as text, or already parsed (completeJson).
+ */
+export function titlesFrom(answer: string | Record<string, unknown> | null, count: number): Map<number, string> {
+  const parsed = typeof answer === 'string' ? firstJsonObject(answer) : answer;
   const list = parsed && Array.isArray(parsed.titles) ? parsed.titles : [];
   const titles = new Map<number, string>();
+  const given = new Set<number>();
+  const ambiguous = new Set<number>();
   for (const item of list) {
     if (item === null || typeof item !== 'object') continue;
     const raw = item as Record<string, unknown>;
     const number = typeof raw.number === 'number' ? raw.number : typeof raw.number === 'string' ? Number(raw.number) : NaN;
-    if (!Number.isInteger(number) || number < 1 || number > count || titles.has(number) || typeof raw.title !== 'string') continue;
+    if (!Number.isInteger(number) || number < 1 || number > count) continue;
+    if (given.has(number)) { ambiguous.add(number); continue; }
+    given.add(number);
+    if (typeof raw.title !== 'string') continue;
     const title = cleanTitle(raw.title, TITLE_MAX_WORDS, TITLE_MAX_LENGTH);
     if (title) titles.set(number, title);
   }
+  for (const number of ambiguous) titles.delete(number);
   return titles;
 }
 
@@ -161,8 +212,16 @@ export async function bringConversationsUpToDate(options: {
   let recapped = 0;
   let titled = 0;
 
+  // Opened once: what is saved below replaces its entry, so nothing is opened twice
+  const { conversations, unreadable } = await openAll(store);
+  const unopened = unopenedProblem(unreadable);
+  if (unopened) problems.push(unopened);
+  const replace = (saved: OpenedConversation) => {
+    const index = conversations.findIndex(conversation => conversation.row.id === saved.row.id);
+    if (index >= 0) conversations[index] = saved;
+  };
+
   // 1. Recaps
-  let conversations = await openAll(store);
   const behind = conversations.filter(needsRecap).slice(0, RECAPS_PER_RUN);
   const recapFailures: string[] = [];
   for (const conversation of behind) {
@@ -170,6 +229,7 @@ export async function bringConversationsUpToDate(options: {
     const from = conversation.value.summary.trim() ? conversation : { row: { ...conversation.row, summarizedThroughSeq: 0 }, value: conversation.value };
     try {
       const outcome = await recapConversation({ host, info, store, names, conversation: from });
+      replace(outcome.conversation);
       if (outcome.updated) recapped++;
     } catch (error) {
       if (error instanceof AiHeldError) throw error;
@@ -182,13 +242,12 @@ export async function bringConversationsUpToDate(options: {
   }
 
   // 2. Titles, from the recaps as they are now
-  if (recapped > 0) conversations = await openAll(store);
   const untitled = conversations.filter(needsTitle).slice(0, TITLES_PER_RUN);
   if (untitled.length > 0) {
     const saveFailures: string[] = [];
     const save = async (conversation: OpenedConversation, title: string) => {
       try {
-        await store.updateConversation(conversation, { ...conversation.value, title });
+        replace(await saveConversation(store, conversation, { ...conversation.value, title }));
         titled++;
       } catch (error) {
         saveFailures.push(errorMessage(error));
@@ -222,5 +281,5 @@ export async function bringConversationsUpToDate(options: {
       problems.push(`${saveFailures.length} conversation title${saveFailures.length === 1 ? '' : 's'} couldn't be saved (${saveFailures[0]}).`);
     }
   }
-  return { recapped, titled, problems };
+  return { recapped, titled, problems, conversations };
 }

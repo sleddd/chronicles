@@ -119,7 +119,7 @@ describe('A whole turn on each provider', () => {
         : { provider, model: 'us.anthropic.claude-sonnet-5-5-v1:0', lightModel: 'us.anthropic.claude-haiku-4-5-20251001-v1:0', aiUserId: 'anon-1234' };
       test.replies = [
         { toolCalls: [{ name: 'today', input: {} }] },
-        { chunks: ['Dentist at 3, [PERSON_1]', ' will be there.\n<<memory>>{"operations":[{"op":"add","kind":"event","text":"Dentist today.","said":"dentist"}]}<</memory>>'] },
+        { chunks: ['Dentist at 3, [PERSON_1]', ' will be there.\n<<memory>>{"operations":[{"op":"add","kind":"event","text":"Dentist today.","said":"coming to the dentist"}]}<</memory>>'] },
       ];
       const events = await test.turn({ message: 'Is Alice coming to the dentist?' });
       const turn = doneOf(events);

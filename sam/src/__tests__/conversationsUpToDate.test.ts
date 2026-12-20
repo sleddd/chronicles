@@ -54,7 +54,7 @@ describe('Update now brings conversations up to date', () => {
     const titles = test.bodies('titles');
     expect(titles).toHaveLength(1);
     expect(titles[0].model).toBe('claude-haiku-5-5');
-    expect(messagesOf(titles[0])[0].text).toBe(`1. ${test.recap.text}`);
+    expect(messagesOf(titles[0])[0].text).toBe(`<conversation number="1">\n${test.recap.text}\n</conversation>`);
     expect(test.host.usage.find(call => call.model === 'claude-haiku-5-5' && call.purpose === 'recap')).toBeDefined();
     // In order: recaps, titles, then tidying and the summary (which reads the new recap)
     const kinds = test.host.providerBodies.map(body => (body === titles[0] ? 'titles' : test.bodies('recap').includes(body) ? 'recap' : test.bodies('summary').includes(body) ? 'summary' : 'other'));
@@ -107,7 +107,7 @@ describe('Update now brings conversations up to date', () => {
     // The edited one has no recap and no title: its title is written from its opening lines, its (empty) recap kept
     const titles = test.bodies('titles');
     expect(titles).toHaveLength(1);
-    expect(messagesOf(titles[0])[0].text).toBe('1. Them: I planted tomatoes today.');
+    expect(messagesOf(titles[0])[0].text).toBe('<conversation number="1">\nThem: I planted tomatoes today.\n</conversation>');
     expect(await stored(test, edited)).toEqual(expect.objectContaining({ summary: '', title: 'Planting the garden', editedByPerson: true }));
     expect(await stored(test, editedTitle)).toEqual(expect.objectContaining({ summary: 'Their own words.', title: 'Mine' }));
     // Nothing to read at all: titled by its date, with no call
@@ -130,7 +130,7 @@ describe('Update now brings conversations up to date', () => {
     // One title call for all of them: the 25 from their recaps, the two still waiting from their opening lines
     // (the model titled the first only here)
     expect(test.bodies('titles')).toHaveLength(1);
-    expect(messagesOf(test.bodies('titles')[0])[0].text.split('\n')).toHaveLength(RECAPS_PER_RUN + 2);
+    expect(messagesOf(test.bodies('titles')[0])[0].text.match(/<conversation number="\d+">/g)).toHaveLength(RECAPS_PER_RUN + 2);
     expect(first.titled).toBe(1);
 
     const second = await test.sam.dailySummary({ force: true });
@@ -169,9 +169,10 @@ describe('Update now brings conversations up to date', () => {
     expect(test.bodies('recap')).toHaveLength(6);
   });
 
-  it('titles from the answer: numbered, cleaned, only for the conversations asked about', () => {
-    const titles = titlesFrom('{"titles":[{"number":2,"title":"\\"Moving house.\\""},{"number":2,"title":"Again"},{"number":9,"title":"Out of range"},{"number":1,"title":""}]}', 3);
-    expect([...titles]).toEqual([[2, 'Moving house']]);
+  it('titles from the answer: numbered, cleaned, one per number, only for the conversations asked about', () => {
+    const titles = titlesFrom('{"titles":[{"number":3,"title":"\\"Moving house.\\""},{"number":2,"title":"First"},{"number":2,"title":"Again"},{"number":9,"title":"Out of range"},{"number":1,"title":""}]}', 3);
+    // Number 2 came back twice, so which title was meant can't be told: left for next time
+    expect([...titles]).toEqual([[3, 'Moving house']]);
     expect(titlesFrom('not json', 3).size).toBe(0);
   });
 });
@@ -185,7 +186,7 @@ describe('A new conversation is titled straight after its first exchange', () =>
     const titles = test.bodies('titles');
     expect(titles).toHaveLength(1);
     expect(titles[0].model).toBe('claude-haiku-5-5');
-    expect(messagesOf(titles[0])[0].text).toBe('1. Them: I planted tomatoes today.\nSam: Tomatoes! Which kind?');
+    expect(messagesOf(titles[0])[0].text).toBe('<conversation number="1">\nThem: I planted tomatoes today.\nSam: Tomatoes! Which kind?\n</conversation>');
     expect(stepsOf(events).find(step => step.step === 'title')).toEqual(expect.objectContaining({ ok: true, detail: 'titled "Planting the garden"' }));
     expect((await stored(test, done.conversationId!)).title).toBe('Planting the garden');
 

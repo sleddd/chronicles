@@ -13,7 +13,7 @@ export const AI_PROVIDERS = ['anthropic', 'openai', 'bedrock'] as const;
 export type AiProviderId = typeof AI_PROVIDERS[number];
 
 /** What a model call was for. */
-export const USAGE_PURPOSES = ['chat', 'recap', 'dailySummary', 'tidy', 'letter'] as const;
+export const USAGE_PURPOSES = ['chat', 'recap', 'title', 'dailySummary', 'tidy', 'letter'] as const;
 export type UsagePurpose = typeof USAGE_PURPOSES[number];
 
 /** Tokens one model call used, as the provider reported them. */

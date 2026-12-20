@@ -6,8 +6,9 @@
  *    as a version conflict means the record is already there (moved before, or moved and since deleted): skipped.
  *  - A saved chat's conversation is created, then its turns appended in order, each chained to the one before.
  *    One already there with fewer turns than given (a move cut short) gets the rest. Once its turns are in, the
- *    row's summaryUpdatedAt is set to the last turn's time: an old chat moved today is not "a conversation with
- *    no recap yet" that the next turn would sum up as today's.
+ *    row's summaryUpdatedAt is set to the last moved turn's time (the server's): an old chat moved today is not
+ *    "a conversation with no recap yet" that the next turn would sum up as today's, and turns said in it since
+ *    (a moved chat continued, then moved again) are still owed theirs.
  *  - One record that fails never stops the rest; each failure is listed with the entry it came from. Only what
  *    stops every write stops the move: the store not enabled (thrown), full or too many requests (the rest listed
  *    as not moved, to finish by moving again later).
@@ -98,28 +99,33 @@ async function moveConversation(store: AiStore, id: string, item: LegacyConversa
   }
   if (turns.length === 0) return row ? 'alreadyThere' : 'added';
 
-  // The turns already there (a move cut short leaves some): the rest follow on from the last one
+  // The turns already there (a move cut short leaves some, a chat continued since has more): the rest follow on from the last one
   const existing = row ? await store.turnRows(id) : [];
   let previousCiphertext = existing.length ? existing[existing.length - 1].ciphertext : null;
-  let lastTurnAt = row?.lastTurnAt ?? null;
+  // When the last moved turn was stored (the server's time): turn number turns.length, never a turn said after the move
+  let lastMovedTurnAt = existing.length >= turns.length ? existing[turns.length - 1].createdAt : null;
   for (let index = existing.length; index < turns.length; index++) {
     const turn = turns[index];
     const appended = await store.appendTurnRow(id, newId(), index + 1, { role: turn.role, content: turn.content, memoryChanges: [] }, previousCiphertext);
     previousCiphertext = appended.ciphertext;
-    lastTurnAt = appended.row?.createdAt ?? lastTurnAt;
+    lastMovedTurnAt = appended.row?.createdAt ?? lastMovedTurnAt;
   }
   const appendedAny = existing.length < turns.length;
 
-  // Its turns are in, and no recap is owed for them: the row's lastTurnAt is when they moved, not when they were said
+  // Its turns are in, and no recap is owed for them: the row's lastTurnAt is when they moved, not when they were said.
+  // Marked up to the last moved turn only: turns said since in a continued chat are still owed their recap.
   if (!row || row.summaryUpdatedAt === null) {
     const version = row ? row.version + 1 : 2;
     const stored = row ? (await store.openConversation(row)).value : value;
+    // Its head is the conversation's last turn: the last moved one, or the last said since in a continued chat
+    const lastSeq = Math.max(existing.length, turns.length);
+    const head = previousCiphertext ? await store.headOf(lastSeq, previousCiphertext) : undefined;
     await store.putConversation(id, version, stored, {
       startedAt: row?.startedAt ?? meta.startedAt,
       endedAt: row ? row.endedAt : meta.endedAt,
       summarizedThroughSeq: row?.summarizedThroughSeq ?? 0,
-      summaryUpdatedAt: lastTurnAt,
-    });
+      summaryUpdatedAt: lastMovedTurnAt,
+    }, head);
   }
   return row && !appendedAny ? 'alreadyThere' : 'added';
 }

@@ -128,32 +128,11 @@ export interface SamHost {
 // What Sam gives back
 // ---------------------------------------------------------------------------------------------
 
-/** A journal write Sam proposes. Nothing is written until the person taps Approve; the app writes it. */
-export interface WriteProposal {
-  id: string;
-  kind: 'meal' | 'win' | 'entry';
-  /** The Chronicles topic it goes to. */
-  topic: string;
-  /** What will be written, for the Approve card. */
-  preview: string;
-  /** The fields for the app's write (as the topic's form takes them). */
-  fields: Record<string, unknown>;
-}
-
-/** What the person did with a proposal from the last reply, given with the next turn. */
-export interface ApprovalOutcome {
-  proposalId: string;
-  approved: boolean;
-  /** What happened when the app wrote it (on approval). */
-  result?: 'saved' | 'failed';
-}
-
 export type TurnStep = 'conversation' | 'load' | 'build' | 'infer' | 'remember' | 'save' | 'recap' | 'title';
 
 export type TurnEvent =
   | { type: 'text'; text: string }
   | { type: 'tool'; name: string; status: 'started' | 'done' | 'failed'; detail?: string }
-  | { type: 'proposal'; proposal: WriteProposal }
   /** Each step's outcome and time, for the developer panel. A failed step is always reported, never skipped silently. */
   | { type: 'step'; step: TurnStep; ok: boolean; ms: number; detail?: string }
   | { type: 'error'; message: string; retryable: boolean }
@@ -165,14 +144,15 @@ export interface TurnInput {
   message: string;
   /** The conversation picked in the app; otherwise the last one if recent, else a new one (Extended), or the open chat (Standard). */
   conversationId?: string;
-  /** Write the last reply again (its memory changes are undone first). */
+  /** Write the last reply again (Extended: its memory changes are undone once the new reply is saved). */
   regenerate?: boolean;
   /** "Edit my message" (Extended): the last exchange is withdrawn first, then this message is answered in its place. Standard: the app just leaves the old exchange out of openChat. */
   replacesLast?: boolean;
-  /** Standard: Chronicles' own assistant prompt, built by the app exactly as it always has been (client/src/utils/chatSave.ts
-   *  chatSystemPrompt: persona, topics and save formats, /log rules, notes, medical, age, safe and eating rules). When given,
-   *  Standard sends it as the whole system prompt, unchanged, with no tools, and keeps Chronicles' house style on the reply
-   *  (shared/src/ai/chatStyle.ts: one rewrite without banned phrases, then removal, and the emoji cap). */
+  /** Standard (required there): Chronicles' own assistant prompt, built by the app exactly as it always has been (client/src/utils/chatSave.ts
+   *  chatSystemPrompt: persona, topics and save formats, /log rules, notes, medical, age, safe and eating rules). Standard sends
+   *  it as the whole system prompt, unchanged, with no tools, and keeps Chronicles' house style on the reply
+   *  (shared/src/ai/chatStyle.ts: one rewrite without banned phrases, then removal, and the emoji cap). A Standard turn without
+   *  it stops with an error. */
   standardSystemPrompt?: string;
   /** Extended: the topics a save may go to (shared with AI) and their save formats, for the save instructions
    *  (shared/src/ai/saveCommands.ts). Saving is the person's: the model only suggests `/save` commands. */
@@ -181,7 +161,6 @@ export interface TurnInput {
   spoken?: boolean;
   /** Emoji reactions the person put on (or took off) the assistant's replies since their last message; they go with this message, as Smith sent them. */
   reactions?: ReactionChange[];
-  approvals?: ApprovalOutcome[];
   /** The app's safety screening found risk in this message (stricter rules; see chatSafety). */
   touchesRisk?: boolean;
   /** The app's screening flagged an eating concern in this conversation: Chronicles' eating rules go on top of the safe rules. */
@@ -206,10 +185,10 @@ export interface TurnResult {
   assistantTurnId?: string;
   text: string;
   model: string;
-  /** Exactly what was sent (shield applied), for the developer panel. */
+  /** Exactly what was sent (shield applied, as JSON), for the developer panel and "What was sent". Only in this result, for
+   *  the session that got it: the stored turn keeps a small record of it (model, SHA-256 of the request, its size), never the request. */
   sent: string;
   memoryChanges: AiMemoryChange[];
-  proposals: WriteProposal[];
   /** The whole turn's tokens and estimated cost (all its model calls). Saved on the turn in Extended; never shown in the chat (usage lives in settings). */
   usage: { tokens: TokenCounts; costUsd: number | null; provider: string; model: string };
 }
@@ -336,12 +315,21 @@ export interface Sam {
   conversation(id: string): Promise<ConversationDetail | null>;
   /** Bring conversations up to date (missing or stale recaps, missing titles), tidy memories and write the user summary. Runs when due (once a day) unless `force`. Extended only. */
   dailySummary(options?: { force?: boolean }): Promise<DailySummaryResult>;
+  /**
+   * Drops every section of the user summary Sam wrote when it was written with Chronicles material
+   * (the person's own sections stay), so nothing hidden since stays in it; the next dailySummary
+   * writes it again. Call it when what is hidden from AI changes, or Chronicles access is turned
+   * off. Needs no model call. Answers whether anything was dropped.
+   */
+  forgetChroniclesInSummary(): Promise<boolean>;
   /** Ends a conversation: its final recap. */
   endConversation(conversationId: string): Promise<void>;
   /** Delete the last exchange of a stored conversation (Extended): withdrawn by a marker turn, its memories undone. */
   deleteLastExchange(conversationId: string): Promise<void>;
-  /** "Output the full system prompt": what the next message would send (system prompt in its two parts, and the tools), built as a turn builds it. No model call, nothing saved. */
-  systemPrompt(options?: { conversationId?: string; touchesRisk?: boolean; eatingConcern?: boolean; spoken?: boolean; saveTargets?: SaveTargets }): Promise<string>;
+  /** "Output the full system prompt" (Extended): what the next message would send (system prompt in its two parts, and the tools), built by the
+   *  same functions a turn uses. `message`: the message it would answer, when known (who leads the reply depends on it). No model call,
+   *  nothing saved. Standard sends the app's own prompt (standardSystemPrompt): the app shows that itself. */
+  systemPrompt(options?: { conversationId?: string; touchesRisk?: boolean; eatingConcern?: boolean; spoken?: boolean; saveTargets?: SaveTargets; message?: string }): Promise<string>;
 }
 
 // Re-exported for hosts and apps

@@ -3,7 +3,8 @@ import { systemTextOf } from '../testing/fakeHost.js';
 import { scenario } from './helpers.js';
 
 describe('"Hey back, friend" is banned', () => {
-  for (const mode of ['standard', 'extended'] as const) {
+  // (Standard sends Chronicles' own prompt unchanged; the filter below still takes the phrase out of its replies)
+  for (const mode of ['extended'] as const) {
     it(`${mode}: the rule is in every prompt`, async () => {
       const test = scenario({ mode });
       await test.turn({ message: 'hey' });

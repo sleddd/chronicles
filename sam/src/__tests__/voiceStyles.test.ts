@@ -5,11 +5,14 @@ import { EXAMPLES, TEXTUAL_STYLE, VOICE_AND_AUDIO } from '../prompts/extendedPro
 import { VOICE_REMINDER } from '../prompts/respondTexts.js';
 import { VOICE_LIBRARY } from '../prompts/voiceLibrary.js';
 import { splitSharedInstruction, VOICE_CUES } from '../prompts/voiceStyles.js';
+import { namesFor, stableSystemPrompt } from '../prompts/systemPrompt.js';
 import { systemTextOf } from '../testing/fakeHost.js';
 import { fillNames } from '../util/text.js';
 import { lastReply, scenario } from './helpers.js';
 
 async function promptFor(mode: 'standard' | 'extended', voiceStyle: string | undefined, spoken = false): Promise<string> {
+  // A Standard turn sends Chronicles' own prompt: Sam's Standard prompt is read from the prompt function itself
+  if (mode === 'standard') return stableSystemPrompt({ names: namesFor('Sam'), mode, chroniclesTools: false, summary: null, voice: { voiceStyle, spoken } });
   const test = scenario({ mode });
   if (voiceStyle !== undefined) test.host.settings.voiceStyle = voiceStyle;
   await test.turn({ message: 'Tell me what you think about the plan for the week ahead of us.', spoken });

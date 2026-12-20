@@ -3,6 +3,7 @@
  * never say that, ever). The prompt forbids them; this takes them out of the reply as it streams, so
  * they can't reach the screen, the voice or the stored conversation even when a model ignores the rule.
  */
+import { capitalisedStart } from './text.js';
 
 /** The banned phrases, as they may be written: "Hey back", "Hey back, friend", with any punctuation after. */
 const BANNED = /\bhey,?\s+back\b(?:[\s,]*(?:my\s+)?friend\b)?[\s,.!?—–-]*/gi;
@@ -25,9 +26,19 @@ function partialLength(text: string): number {
   return 0;
 }
 
+/** A banned phrase at the very start of the text (after any spaces). */
+const BANNED_AT_START = new RegExp(`^\\s*${BANNED.source}`, 'i');
+
+/**
+ * One model call's text, with the phrase taken out. `atReplyStart`: this call's text opens the
+ * reply (no earlier text in the turn), so when the phrase is taken out of its very start, what
+ * follows is capitalised; a call that continues the reply after a tool round is never capitalised.
+ */
 export class NeverSayFilter {
   private held = '';
   private started = false;
+
+  constructor(private readonly atReplyStart = true) {}
 
   /** The text that may be shown now. */
   push(chunk: string): string {
@@ -39,25 +50,31 @@ export class NeverSayFilter {
       if (rest === '' || 'friend'.startsWith(rest) || 'my friend'.startsWith(rest)) growing = match.index;
     }
     const settled = growing >= 0 ? raw.slice(0, growing) : raw;
+    const removedAtStart = BANNED_AT_START.test(settled);
     const text = withoutBanned(settled);
     const hold = growing >= 0 ? 0 : partialLength(text);
     this.held = (growing >= 0 ? raw.slice(growing) : '') + text.slice(text.length - hold);
-    return this.lead(text.slice(0, text.length - hold));
+    return this.lead(text.slice(0, text.length - hold), removedAtStart);
   }
 
   /** The stream ended: what is left, with any banned phrase taken out. */
   finish(): string {
+    const removedAtStart = BANNED_AT_START.test(this.held);
     const text = withoutBanned(this.held);
     this.held = '';
-    return this.lead(text);
+    return this.lead(text, removedAtStart);
   }
 
-  /** A reply that began with a banned phrase starts at what follows it, capitalised. */
-  private lead(text: string): string {
+  /**
+   * The first text shown starts without leading space; it is capitalised only when the phrase
+   * was taken out of the very start of the reply ("Hey back, friend! so…" → "So…"), so a reply
+   * that opens with "iPhone" or continues after a tool round keeps its own case.
+   */
+  private lead(text: string, removedAtStart: boolean): string {
     if (this.started || !text) return text;
     const trimmed = text.replace(/^\s+/, '');
     if (!trimmed) return '';
     this.started = true;
-    return trimmed[0].toUpperCase() + trimmed.slice(1);
+    return removedAtStart && this.atReplyStart ? capitalisedStart(trimmed) : trimmed;
   }
 }

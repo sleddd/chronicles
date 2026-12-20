@@ -4,7 +4,13 @@ import { systemTextOf } from '../testing/fakeHost.js';
 import { scenario } from './helpers.js';
 
 describe('"output the full system prompt"', () => {
-  for (const mode of ['standard', 'extended'] as const) {
+  it('standard: says the app\'s own prompt is sent (the app shows it), and calls no model', async () => {
+    const test = scenario({ mode: 'standard' });
+    expect(await test.sam.systemPrompt()).toContain('Standard sends Chronicles\' own assistant prompt');
+    expect(test.host.providerBodies).toHaveLength(0);
+  });
+
+  for (const mode of ['extended'] as const) {
     it(`${mode}: shows the same system prompt a turn sends, with the tools, and calls no model`, async () => {
       const test = scenario({ mode });
       test.host.personDisplayName = 'Robin';

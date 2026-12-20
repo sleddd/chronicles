@@ -111,10 +111,12 @@ describe('The daily summary writes a full, lasting background', () => {
     expect(material).toContain([
       'What the person told Sam about themselves in Settings:',
       '- Interests: science, history, Star Trek',
-      '- Would rather not talk about: politics and society',
       '- Likes: coffee, long walks',
       '- Dislikes: cilantro',
     ].join('\n'));
+    // What they would rather not talk about is never material for the summary
+    expect(material).not.toContain('politics');
+    expect(material).not.toContain('Would rather not talk about');
     expect(material).toContain('They are building a journaling app called Chronicles.');
     expect(material).toContain('Their sister Jo lives nearby.');
     for (let index = 3; index <= 12; index++) expect(material).toContain(`Recap number ${index}.`);

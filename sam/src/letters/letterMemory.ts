@@ -315,9 +315,12 @@ export function triviaOpening(letter: string): boolean {
 // Their rules, read by a second call (LetterRules.broken)
 // ---------------------------------------------------------------------------------------------
 
-/** The broken rules as reasons for a rewrite. Only rules that are on the list; anything unreadable counts as nothing broken. */
-export function brokenRules(answer: string, rules: string[]): string[] {
-  const parsed = firstJsonObject(answer);
+/**
+ * The broken rules as reasons for a rewrite. Only rules that are on the list; anything unreadable counts as nothing broken.
+ * `answer`: the checker's answer as text, or already parsed (completeJson).
+ */
+export function brokenRules(answer: string | Record<string, unknown> | null, rules: string[]): string[] {
+  const parsed = typeof answer === 'string' ? firstJsonObject(answer) : answer;
   const list = parsed && Array.isArray(parsed.broken) ? parsed.broken : [];
   const seen = new Set<number>();
   const reasons: string[] = [];

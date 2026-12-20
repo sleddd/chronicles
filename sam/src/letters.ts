@@ -5,7 +5,7 @@
  *    assistant's; who they are; tone, style and length; their rules, or the kind's built-in ones;
  *    samples) and the message (HenryPrompt.userMessage: the time where they are, what they're
  *    allergic to, what is known about them, their day when the writer draws on it, what they wrote);
- *  - never the same thing twice: this writer's earlier letters are read here (LetterMemory.review):
+ *  - never the same thing twice: this writer's recent letters (the last 50) are read here (LetterMemory.review):
  *    what is known about them that a letter already used is left out of the request, the details
  *    used are named as off limits, and how the recent letters began and ended goes with it;
  *  - every draft is checked (their name, a greeting, endearments, flattery, platitudes, more than
@@ -15,11 +15,14 @@
  *  - its short title, last (LetterTitles), unless the person gave one.
  * Smith's inputs here: "about them" is the user summary; "their day" is Chronicles' today, only when
  * the writer draws on it and the host gives Chronicles access; what they're allergic to is read from
- * the memories and the summary. Every call is recorded with purpose "letter".
+ * the memories and the summary. The subjects they would rather not talk about (Settings, and those
+ * they turned down in conversation) go with the request, never to be raised, and a summary sentence
+ * naming one from Settings is left out. The rules check and the title are the light model's. Every
+ * call is recorded with purpose "letter".
  */
 import {
-  AI_STORE_NOT_ENABLED, LETTER_KIND_PRESETS, USER_SUMMARY_SECTIONS, letterWriterSchema,
-  type AiLetter, type AiUserSummary, type LetterWriter, type UserSummarySection,
+  AI_STORE_NOT_ENABLED, LETTER_KIND_PRESETS, USER_SUMMARY_SECTIONS, aboutThemFrom, aiLetterSchema, letterWriterSchema,
+  type AiLetter, type AiLetterRow, type AiMemory, type AiUserSummary, type LetterWriter, type UserSummarySection,
 } from '@chronicles/shared';
 import type { ProviderInfo, SamHost, Stored } from './contract.js';
 import {
@@ -28,13 +31,15 @@ import {
 } from './letters/letterMemory.js';
 import {
   LETTER_FALLBACK_TITLE, LETTER_RULES_CHECKER, LETTER_RULES_FORMAT, LETTER_RULES_SCHEMA, LETTER_TITLE_INSTRUCTIONS, NO_TRIVIA_RULE,
-  TRIVIA_OPENING_REASON, letterRules, letterSystemPrompt, letterTitleMessage, letterUserMessage, offLimitsLine, recentOpeningsLine,
-  rewriteLine, rulesCheckMessage, signatureOf, LETTER_SAFE_RULES,
+  TRIVIA_OPENING_REASON, letterRules, letterSystemPrompt, letterTitleMessage, letterUserMessage, offLimitsLine, ratherNotLetterLine,
+  recentOpeningsLine, rewriteLine, rulesCheckMessage, signatureOf, LETTER_SAFE_RULES, LETTER_SAFE_RULES_HEADING,
 } from './prompts/letterTexts.js';
 import { USER_SUMMARY_SECTION_TITLES } from './prompts/pipelineTexts.js';
-import { namesFor } from './prompts/systemPrompt.js';
-import { AiHeldError, completeText, RefusalError } from './providers/index.js';
+import { namesFor, ratherNotSubjects } from './prompts/systemPrompt.js';
+import { AiHeldError, completeJson, completeText, RefusalError } from './providers/index.js';
 import { AiStore } from './store/aiStore.js';
+import { AI_ROUTES } from './store/routes.js';
+import { alreadyNamed } from './summary/daily.js';
 import { newId } from './util/ids.js';
 import { cleanString } from './util/text.js';
 
@@ -45,6 +50,8 @@ const RULES_CHECK_MAX_TOKENS = 2_000;
 const TITLE_MAX_TOKENS = 1_000;
 /** Rewrites after the first draft (HenryWriter). */
 const MAX_REWRITES = 2;
+/** This writer's most recent letters read for what was already said (the rest are older than any repetition that matters). */
+const EARLIER_LETTERS_READ = 50;
 /** Earlier letters whose opening and closing lines are named (HenryWriter's prefix(5)). */
 const RECENT_LETTERS_NAMED = 5;
 /** Something they're allergic to counts most when ranking drafts. */
@@ -97,6 +104,41 @@ export function fallbackTitle(body: string): string {
 
 const letterTime = (letter: Stored<AiLetter>): string => letter.value.writtenAt ?? letter.createdAt;
 
+/**
+ * This writer's most recent letters (at most EARLIER_LETTERS_READ), newest first. The writer is
+ * inside each sealed letter, so rows are opened newest first until that many are found: the
+ * others are never opened. A letter that doesn't open is passed over.
+ */
+async function writersRecentLetters(store: AiStore, writerId: string | null): Promise<Stored<AiLetter>[]> {
+  const rows = (await store.listAll<AiLetterRow>(AI_ROUTES.letters))
+    .filter(row => !row.deletedAt && row.ciphertext)
+    .sort((first, second) => second.createdAt.localeCompare(first.createdAt));
+  const found: Stored<AiLetter>[] = [];
+  for (const row of rows) {
+    if (found.length >= EARLIER_LETTERS_READ) break;
+    try {
+      const value = aiLetterSchema.parse(await store.open('letters', row.id, row.version, row));
+      if ((value.writerId ?? null) !== writerId) continue;
+      found.push({ id: row.id, version: row.version, createdAt: row.createdAt, updatedAt: row.updatedAt, value });
+    } catch { /* a letter that doesn't open isn't read */ }
+  }
+  return found.sort((first, second) => letterTime(second).localeCompare(letterTime(first)));
+}
+
+/** The subjects they would rather not talk about: what they said in Settings, then what they turned down in conversation. */
+async function ratherNotForLetters(host: SamHost, memories: Stored<AiMemory>[]): Promise<{ fromSettings: string[]; all: string[] }> {
+  const answers = await host.aboutYou().catch(() => null);
+  const fromSettings = answers ? aboutThemFrom(answers).ratherNotTalkAbout : [];
+  const seen = new Set<string>();
+  const all = [...fromSettings, ...ratherNotSubjects(memories)].filter(subject => {
+    const key = subject.trim().toLowerCase();
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return { fromSettings, all };
+}
+
 export async function writeLetter(host: SamHost, request: { writer?: LetterWriter; prompt: string; title?: string; touchesRisk?: boolean }): Promise<Stored<AiLetter>> {
   const settings = await host.assistant();
   if (settings.mode !== 'extended') throw new Error(AI_STORE_NOT_ENABLED);
@@ -108,18 +150,19 @@ export async function writeLetter(host: SamHost, request: { writer?: LetterWrite
   const theirs = request.prompt.trim();
   const theirName = await host.personName();
 
-  // What is known about them, and what they're allergic to (a part that can't be read is left out)
+  // What is known about them, what they're allergic to and what they'd rather not talk about (a part that can't be read is left out)
   const summary = await store.userSummary().catch(() => null);
   const memories = await store.memories().then(read => read.memories, () => []);
+  const ratherNot = await ratherNotForLetters(host, memories);
   const day = writer.drawOnMyDay && host.chronicles
     ? await host.chronicles.today().then(text => text.trim() || null, () => null)
     : null;
 
-  // This writer's earlier letters, newest first: every one is read here
-  const earlier = (await store.letters())
-    .filter(letter => (given ? letter.value.writerId === given.id : !letter.value.writerId))
-    .sort((first, second) => letterTime(second).localeCompare(letterTime(first)));
-  const facts = summaryFacts(summary?.value ?? null);
+  // This writer's earlier letters, newest first
+  const earlier = await writersRecentLetters(store, given ? given.id : null);
+  // A sentence of the summary that names a subject they'd rather not talk about is left out
+  const facts = summaryFacts(summary?.value ?? null)
+    .filter(fact => !ratherNot.fromSettings.some(subject => alreadyNamed(fact.text, subject)));
   const review = reviewLetters({ letters: earlier.map(letter => letter.value.body), facts: facts.map(fact => fact.text), context: day, theirMessage: theirs });
   const seenAllergies = new Set<string>();
   const allergies = [
@@ -130,12 +173,13 @@ export async function writeLetter(host: SamHost, request: { writer?: LetterWrite
   const leftOut = new Set([...review.usedFacts].filter(index => !mentionsAllergy(facts[index].text)));
   const aboutThem = aboutThemText(facts, leftOut);
 
-  // A sign of risk in what they asked for (the app's screening, as Smith's letters): Smith's letter safe rules go last
-  const system = letterSystemPrompt(writer, assistantName) + (request.touchesRisk ? `\n\n${LETTER_SAFE_RULES}` : '');
+  // A sign of risk in what they asked for (the app's screening, as Smith's letters): Smith's letter safe rules go last, headed as the safety rules
+  const system = letterSystemPrompt(writer, assistantName) + (request.touchesRisk ? `\n\n${LETTER_SAFE_RULES_HEADING}\n${LETTER_SAFE_RULES}` : '');
   // Earlier letters are never shown whole: only how the recent ones opened and closed, so those vary
   const recent = earlier.slice(0, RECENT_LETTERS_NAMED).map(letter => openingAndClosing(letter.value.body));
   let ask = letterUserMessage({ theirMessage: theirs, dayContext: day, aboutThem, allergies, now: host.now() });
   if (review.offLimits.length) ask += offLimitsLine(review.offLimits);
+  if (ratherNot.all.length) ask += ratherNotLetterLine(ratherNot.all);
   if (recent.length) ask += recentOpeningsLine(recent);
 
   const draft = async (extra: string): Promise<string> => {
@@ -194,16 +238,16 @@ export async function writeLetter(host: SamHost, request: { writer?: LetterWrite
   return store.putLetter(newId(), 1, letter);
 }
 
-/** Their rules, read against a draft by a second call (LetterRules). A failed or unreadable check counts as nothing broken. */
+/** Their rules, read against a draft by a second call (LetterRules) on the light model. A failed or unreadable check counts as nothing broken. */
 async function rulesBroken(host: SamHost, info: ProviderInfo, letter: string, rules: string[]): Promise<string[]> {
   if (rules.length === 0) return [];
   try {
-    const { text } = await completeText(host, info, {
-      model: info.model, system: [{ text: `${LETTER_RULES_CHECKER}\n\n${LETTER_RULES_FORMAT}` }],
+    const { json } = await completeJson(host, info, {
+      model: info.lightModel, system: [{ text: `${LETTER_RULES_CHECKER}\n\n${LETTER_RULES_FORMAT}` }],
       messages: [{ role: 'user', content: [{ type: 'text', text: rulesCheckMessage(letter, rules) }] }],
       tools: [], maxTokens: RULES_CHECK_MAX_TOKENS, effort: 'low', jsonSchema: LETTER_RULES_SCHEMA, aiUserId: info.aiUserId,
     }, { purpose: 'letter' });
-    return brokenRules(text, rules);
+    return brokenRules(json, rules);
   } catch (error) {
     if (error instanceof AiHeldError) throw error;
     // A check Sam runs for itself: a declined one is never counted against them
@@ -211,11 +255,11 @@ async function rulesBroken(host: SamHost, info: ProviderInfo, letter: string, ru
   }
 }
 
-/** Its short title, last (LetterTitles); null when the answer is unusable or the call fails. */
+/** Its short title, last (LetterTitles), on the light model; null when the answer is unusable or the call fails. */
 async function letterTitle(host: SamHost, info: ProviderInfo, letter: string): Promise<string | null> {
   try {
     const { text } = await completeText(host, info, {
-      model: info.model, system: [{ text: LETTER_TITLE_INSTRUCTIONS }],
+      model: info.lightModel, system: [{ text: LETTER_TITLE_INSTRUCTIONS }],
       messages: [{ role: 'user', content: [{ type: 'text', text: letterTitleMessage(letter) }] }],
       tools: [], maxTokens: TITLE_MAX_TOKENS, effort: 'low', aiUserId: info.aiUserId,
     }, { purpose: 'letter' });

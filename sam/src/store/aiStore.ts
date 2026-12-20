@@ -5,23 +5,30 @@
  * accounts, or an older version passed off as current, fails to open.
  *  - Memories, letters, conversations and the user summary: saved with version + 1 (1 creates),
  *    opened with the row's own version.
- *  - Turns: append-only, never updated, so always version 1; each carries the SHA-256 of the
- *    previous turn's ciphertext (`previousTurnHash`), checked when turns are read.
+ *  - Turns: append-only, never updated; sealed with `aiTurnAad`, which binds each to its
+ *    conversation and seq as well (turns sealed before that, with `aiRecordAad` at version 1, still
+ *    open); each carries the SHA-256 of the previous turn's ciphertext (`previousTurnHash`),
+ *    checked when turns are read.
+ *  - Conversations also seal what the server could otherwise change unseen: the turn the recap
+ *    covers through, and the conversation's head (its last turn's seq and the SHA-256 of that turn's
+ *    ciphertext), updated whenever turns are appended. A conversation that loads with turns cut
+ *    off its end, a different last turn, or a recap boundary that isn't the sealed one is reported
+ *    (conversationProblems), never opened as if it were whole.
  *  - The user summary is one row per account, always under AI_USER_SUMMARY_ID.
  * Lists come in pages ({ rows, more }): asked again from the last row (since = its updatedAt;
  * turns: afterSeq = its seq) until there are no more, keeping each record's newest version.
  */
 import {
   AI_STORE_FULL, AI_STORE_NOT_ENABLED, AI_TURN_OUT_OF_ORDER, AI_USER_SUMMARY_ID, AI_VERSION_CONFLICT, aiConversationSchema, aiLetterSchema, aiMemorySchema,
-  aiRecordAad, aiTurnSchema, aiUserSummarySchema,
+  aiRecordAad, aiTurnAad, aiTurnSchema, aiUserSummarySchema,
   type AiConversation, type AiConversationRow, type AiLetter, type AiLetterRow, type AiMemory, type AiMemoryRow, type AiTable,
   type AiTurn, type AiTurnRow, type AiUserSummary, type AiUserSummaryRow,
 } from '@chronicles/shared';
-import type { SamHost, Sealed, Stored, WriteProposal } from '../contract.js';
+import type { SamHost, Sealed, Stored } from '../contract.js';
 import { AI_ROUTES } from './routes.js';
 import { errorMessage, isPlainObject } from '../util/text.js';
 
-/** Turns are append-only: sealed once, at this version. */
+/** Turns are append-only: sealed once. Turns sealed with aiRecordAad (before aiTurnAad) were sealed at this version. */
 export const TURN_VERSION = 1;
 /** A guard against a server that keeps saying there is more. */
 const MAX_PAGES = 1_000;
@@ -35,7 +42,19 @@ export class StoreError extends Error {
   }
 }
 
-/** A record that didn't open with its associated data (tampered, swapped, rolled back, or another account's). */
+/**
+ * Whether an error from host.open means the record itself didn't open: authentication failed
+ * (WebCrypto's OperationError: tampered, swapped, rolled back, or another account's), or the sealed
+ * value couldn't be decoded. Anything else (the key locked or not loaded, the host unavailable)
+ * says nothing about the record and is passed on as it is.
+ */
+export function isSealFailure(error: unknown): boolean {
+  if (error instanceof SyntaxError) return true;
+  const name = typeof error === 'object' && error !== null ? (error as { name?: unknown }).name : undefined;
+  return name === 'OperationError' || name === 'InvalidCharacterError' || name === 'DataError';
+}
+
+/** A record that didn't open with its associated data (tampered, swapped, rolled back, or another account's), or didn't decode. */
 export class SealError extends Error {
   constructor(readonly table: AiTable, readonly id: string, cause: unknown) {
     super(`A ${table} record (${id}) could not be opened: ${errorMessage(cause)}`);
@@ -43,17 +62,33 @@ export class SealError extends Error {
   }
 }
 
-/** What an assistant turn keeps beside the shared turn record: the proposals it made, for the next turn's approvals. */
-export type TurnRecord = AiTurn & { proposals?: WriteProposal[] };
+/** A stored turn, as sealed. */
+export type TurnRecord = AiTurn;
 
 export interface OpenedTurn {
   row: AiTurnRow;
   turn: TurnRecord;
 }
 
+/** A conversation's last turn: its seq and the SHA-256 of its ciphertext (as the hash chain takes it). */
+export interface ConversationHead {
+  seq: number;
+  turnHash: string;
+}
+
+/** What a conversation seals beside its value, so the server can't change it unseen. */
+interface ConversationIntegrity {
+  /** The turn the recap covers through, as the row's summarizedThroughSeq was set. */
+  summarizedThroughSeq: number;
+  /** The last turn when this version was saved (absent: saved before turns were appended, or by an older version). */
+  head?: ConversationHead;
+}
+
 export interface OpenedConversation {
   row: AiConversationRow;
   value: AiConversation;
+  /** What it sealed beside its value (absent on a conversation saved before this was kept). */
+  integrity?: ConversationIntegrity;
 }
 
 export interface ChainCheck {
@@ -61,11 +96,14 @@ export interface ChainCheck {
   problem?: string;
 }
 
-const proposalList = (value: unknown): WriteProposal[] | undefined => {
-  if (!Array.isArray(value)) return undefined;
-  return value.filter((item): item is WriteProposal =>
-    isPlainObject(item) && typeof item.id === 'string' && typeof item.kind === 'string' && typeof item.topic === 'string' && typeof item.preview === 'string');
-};
+function integrityOf(plain: unknown): ConversationIntegrity | undefined {
+  if (!isPlainObject(plain) || !isPlainObject(plain.integrity)) return undefined;
+  const { summarizedThroughSeq, head } = plain.integrity;
+  if (typeof summarizedThroughSeq !== 'number') return undefined;
+  const validHead = isPlainObject(head) && typeof head.seq === 'number' && typeof head.turnHash === 'string'
+    ? { seq: head.seq, turnHash: head.turnHash } : undefined;
+  return { summarizedThroughSeq, ...(validHead ? { head: validHead } : {}) };
+}
 
 export class AiStore {
   constructor(private readonly host: SamHost) {}
@@ -132,6 +170,7 @@ export class AiStore {
     try {
       return JSON.parse(await this.host.open({ ciphertext: sealed.ciphertext, iv: sealed.iv }, this.aad(table, id, version)));
     } catch (error) {
+      if (!isSealFailure(error)) throw error;
       throw new SealError(table, id, error);
     }
   }
@@ -232,32 +271,82 @@ export class AiStore {
   }
 
   async openConversation(row: AiConversationRow): Promise<OpenedConversation> {
-    return { row, value: aiConversationSchema.parse(await this.open('conversations', row.id, row.version, row)) };
+    const plain = await this.open('conversations', row.id, row.version, row);
+    const integrity = integrityOf(plain);
+    return { row, value: aiConversationSchema.parse(plain), ...(integrity ? { integrity } : {}) };
   }
 
+  /**
+   * Saves a conversation at `version` (1 creates). Its recap boundary is sealed with it, and its
+   * head when given. Answers the conversation as now stored.
+   */
   async putConversation(
     id: string,
     version: number,
     value: AiConversation,
     meta: { startedAt: string; endedAt: string | null; summarizedThroughSeq: number; summaryUpdatedAt: string | null },
-  ): Promise<void> {
-    const sealed = await this.seal('conversations', id, version, aiConversationSchema.parse(value));
-    await this.call('PUT', AI_ROUTES.conversation(id), { ...sealed, version, ...meta });
+    head?: ConversationHead,
+  ): Promise<OpenedConversation> {
+    const parsed = aiConversationSchema.parse(value);
+    const integrity: ConversationIntegrity = { summarizedThroughSeq: meta.summarizedThroughSeq, ...(head ? { head } : {}) };
+    const sealed = await this.seal('conversations', id, version, { ...parsed, integrity });
+    const stored = this.row<AiConversationRow>(await this.call('PUT', AI_ROUTES.conversation(id), { ...sealed, version, ...meta }));
+    const now = this.host.now().toISOString();
+    const row: AiConversationRow = stored ?? {
+      id, ...sealed, version, createdAt: now, updatedAt: now, lastTurnAt: null, ...meta,
+    };
+    return { row, value: parsed, integrity };
   }
 
-  /** A changed conversation: the next version, with the row's other fields kept unless given. */
+  /**
+   * A changed conversation: the next version, with the row's other fields kept unless given, and
+   * its head kept unless a new one is given. Answers the conversation as now stored.
+   */
   async updateConversation(
     opened: OpenedConversation,
     value: AiConversation,
     change: Partial<{ endedAt: string | null; summarizedThroughSeq: number; summaryUpdatedAt: string | null }> = {},
-  ): Promise<void> {
+    head?: ConversationHead,
+  ): Promise<OpenedConversation> {
     const { row } = opened;
-    await this.putConversation(row.id, row.version + 1, value, {
+    return this.putConversation(row.id, row.version + 1, value, {
       startedAt: row.startedAt,
       endedAt: change.endedAt !== undefined ? change.endedAt : row.endedAt,
       summarizedThroughSeq: change.summarizedThroughSeq ?? row.summarizedThroughSeq,
       summaryUpdatedAt: change.summaryUpdatedAt !== undefined ? change.summaryUpdatedAt : row.summaryUpdatedAt,
-    });
+    }, head ?? opened.integrity?.head);
+  }
+
+  /** The head to seal after appending a turn: its seq and the SHA-256 of its ciphertext. */
+  async headOf(seq: number, ciphertext: string): Promise<ConversationHead> {
+    return { seq, turnHash: await this.host.sha256(ciphertext) };
+  }
+
+  /**
+   * What doesn't match what the conversation sealed, given the turns read (in seq order, the last
+   * of the conversation among them): turns cut off its end, a last turn that isn't the sealed one,
+   * or a recap boundary other than the sealed one. Empty when it matches, or when nothing was sealed.
+   */
+  async conversationProblems(opened: OpenedConversation, rows: AiTurnRow[]): Promise<string[]> {
+    const { integrity, row } = opened;
+    if (!integrity) return [];
+    const problems: string[] = [];
+    if (row.summarizedThroughSeq !== integrity.summarizedThroughSeq) {
+      problems.push(`the recap is said to cover through turn ${row.summarizedThroughSeq}, but the conversation sealed turn ${integrity.summarizedThroughSeq}`);
+    }
+    const { head } = integrity;
+    if (head && head.seq > 0) {
+      const lastSeq = rows.length ? rows[rows.length - 1].seq : 0;
+      if (lastSeq < head.seq) {
+        problems.push(`turns after ${lastSeq} are missing (the conversation sealed turn ${head.seq} as its last)`);
+      } else {
+        const sealedLast = rows.find(candidate => candidate.seq === head.seq);
+        if (sealedLast && await this.host.sha256(sealedLast.ciphertext) !== head.turnHash) {
+          problems.push(`turn ${head.seq} isn't the turn the conversation sealed as its last`);
+        }
+      }
+    }
+    return problems;
   }
 
   async deleteConversation(id: string): Promise<void> {
@@ -280,12 +369,33 @@ export class AiStore {
     return rows.filter(row => row.seq > afterSeq).sort((first, second) => first.seq - second.seq);
   }
 
+  /** The associated data a turn is sealed with: its account, conversation, seq and id. */
+  turnAad(conversationId: string, seq: number, id: string): string {
+    return aiTurnAad(this.host.accountUserId(), conversationId, seq, id);
+  }
+
+  /** Opens a turn with the associated data that binds it to its conversation and seq, or (a turn sealed before that) to its id alone. */
   async openTurn(row: AiTurnRow): Promise<OpenedTurn> {
-    const plain = await this.open('turns', row.id, TURN_VERSION, row);
-    const turn: TurnRecord = aiTurnSchema.parse(plain);
-    const proposals = isPlainObject(plain) ? proposalList(plain.proposals) : undefined;
-    if (proposals?.length) turn.proposals = proposals;
-    return { row, turn };
+    const sealed = { ciphertext: row.ciphertext, iv: row.iv };
+    let plain: string;
+    try {
+      plain = await this.host.open(sealed, this.turnAad(row.conversationId, row.seq, row.id));
+    } catch (bound) {
+      if (!isSealFailure(bound)) throw bound;
+      try {
+        plain = await this.host.open(sealed, this.aad('turns', row.id, TURN_VERSION));
+      } catch (unbound) {
+        if (!isSealFailure(unbound)) throw unbound;
+        throw new SealError('turns', row.id, bound);
+      }
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(plain);
+    } catch (error) {
+      throw new SealError('turns', row.id, error);
+    }
+    return { row, turn: aiTurnSchema.parse(parsed) };
   }
 
   /**
@@ -324,10 +434,8 @@ export class AiStore {
     conversationId: string, id: string, seq: number, turn: Omit<TurnRecord, 'previousTurnHash'>, previousCiphertext: string | null,
   ): Promise<{ ciphertext: string; row: AiTurnRow | undefined }> {
     const previousTurnHash = previousCiphertext ? await this.host.sha256(previousCiphertext) : '';
-    const { proposals, ...record } = turn;
-    const value: TurnRecord = { ...aiTurnSchema.parse({ ...record, previousTurnHash }) };
-    if (proposals?.length) value.proposals = proposals;
-    const sealed = await this.seal('turns', id, TURN_VERSION, value);
+    const value: TurnRecord = aiTurnSchema.parse({ ...turn, previousTurnHash });
+    const sealed = await this.host.seal(JSON.stringify(value), this.turnAad(conversationId, seq, id));
     const row = this.row<AiTurnRow>(await this.call('POST', AI_ROUTES.turns(conversationId), { id, seq, ...sealed }));
     return { ciphertext: sealed.ciphertext, row };
   }

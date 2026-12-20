@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AI_STORE_NOT_ENABLED } from '@chronicles/shared';
-import { STANDARD_MODE_NOTE } from '../prompts/pipelineTexts.js';
 import { messagesOf, systemTextOf } from '../testing/fakeHost.js';
-import { doneOf, scenario, stepsOf, textOfEvents } from './helpers.js';
+import { doneOf, errorOf, scenario, STANDARD_TEST_PROMPT, stepsOf, textOfEvents } from './helpers.js';
 
 describe('Standard mode (the default)', () => {
   it('uses only the open chat: never the AI store, never Chronicles, nothing saved', async () => {
@@ -26,12 +25,17 @@ describe('Standard mode (the default)', () => {
       { role: 'assistant', text: 'What did you plant?' },
       { role: 'user', text: 'The tomatoes came up.' },
     ]);
-    const system = systemTextOf(body);
-    expect(system).toContain(STANDARD_MODE_NOTE.replace('{companion}', 'Sam').replace('{person}', 'the person'));
-    expect(system).not.toContain('## Memory note');
-    expect(system).not.toContain('## What you know about');
-    // Only the tools that show the reply; nothing that reads Chronicles or the store, no proposals
-    expect((body.tools as { name: string }[]).map(tool => tool.name)).toEqual(['express', 'react']);
+    // Chronicles' own prompt, unchanged, and no tools at all
+    expect(systemTextOf(body)).toBe(STANDARD_TEST_PROMPT);
+    expect(body.tools ?? []).toEqual([]);
+  });
+
+  it('without Chronicles\' prompt (the app always sends it) the turn stops: nothing is sent', async () => {
+    const test = scenario({ mode: 'standard' });
+    const events = await test.turn({ message: 'Hi', standardSystemPrompt: undefined });
+    expect(errorOf(events)).toEqual(expect.objectContaining({ retryable: false }));
+    expect(stepsOf(events)).toEqual([expect.objectContaining({ step: 'build', ok: false })]);
+    expect(test.host.providerBodies).toEqual([]);
   });
 
   it('never touches host.chronicles even when the host gives one, and strips a stray memory note', async () => {

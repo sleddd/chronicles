@@ -4,7 +4,7 @@
  *  - sends every text through the host's shield (names, contacts and places swapped for placeholders);
  *  - goes only to the "provider" destination (the host adds the endpoint and the key).
  * What comes back is the provider's own words, placeholders included: callers restore them
- * (streaming text in the turn; whole answers in `completeText`).
+ * (streaming text in the turn; whole answers in `completeText`, JSON answers in `completeJson`).
  */
 import type { PrivacyShield, ProviderInfo, SamHost } from '../contract.js';
 import { ANTHROPIC_PATH, anthropicBody, readAnthropicStream } from './anthropic.js';
@@ -12,7 +12,7 @@ import { bedrockBody, bedrockPath, readBedrockAnswer } from './bedrock.js';
 import { OPENAI_PATH, openaiBody, readOpenaiStream } from './openai.js';
 import { ProviderError, textOf, type ContentBlock, type ModelEvent, type ModelRequest, type ModelResult } from './types.js';
 import { recordModelUsage, type UsageContext } from './usage.js';
-import { isPlainObject } from '../util/text.js';
+import { firstJsonObject, isPlainObject } from '../util/text.js';
 
 export * from './types.js';
 export * from './usage.js';
@@ -116,17 +116,52 @@ export async function runToEnd(call: PreparedCall, signal?: AbortSignal): Promis
   throw new ProviderError('The AI sent no answer.', 0, true);
 }
 
-/**
- * One request, one answer, as text with placeholders restored: summaries, tidying, letters. Its
- * usage is recorded (refused calls too). A refusal throws RefusalError (the caller decides whether
- * it is reported).
- */
-export async function completeText(
+/** One request run to the end with its usage recorded; the answer's text as the provider wrote it (placeholders not restored). */
+async function completeRaw(
   host: SamHost, info: ProviderInfo, request: ModelRequest, usage: UsageContext, signal?: AbortSignal,
-): Promise<{ text: string; model: string; body: Record<string, unknown> }> {
+): Promise<{ rawText: string; model: string; body: Record<string, unknown> }> {
   const call = prepareModelCall(host, info, request);
   const result = await runToEnd(call, signal);
   await recordModelUsage(host, info, request.model, result.tokens, usage);
   if (result.stopReason === 'refusal') throw new RefusalError();
-  return { text: host.shield.restore(textOf(result.content)), model: result.model, body: call.body };
+  return { rawText: textOf(result.content), model: result.model, body: call.body };
+}
+
+/**
+ * One request, one answer, as text with placeholders restored: recaps, letters, titles written as
+ * plain text. Its usage is recorded (refused calls too). A refusal throws RefusalError (the caller
+ * decides whether it is reported). For an answer that is JSON, use completeJson: a restored name
+ * with a quotation mark in it would break the JSON.
+ */
+export async function completeText(
+  host: SamHost, info: ProviderInfo, request: ModelRequest, usage: UsageContext, signal?: AbortSignal,
+): Promise<{ text: string; model: string; body: Record<string, unknown> }> {
+  const { rawText, model, body } = await completeRaw(host, info, request, usage, signal);
+  return { text: host.shield.restore(rawText), model, body };
+}
+
+/** Every string inside a parsed JSON value with placeholders restored (object keys are left as they are). */
+export function restoreStrings(value: unknown, shield: PrivacyShield): unknown {
+  if (typeof value === 'string') return shield.restore(value);
+  if (Array.isArray(value)) return value.map(item => restoreStrings(item, shield));
+  if (isPlainObject(value)) {
+    const copy: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value)) copy[key] = restoreStrings(item, shield);
+    return copy;
+  }
+  return value;
+}
+
+/**
+ * One request whose answer is a JSON object (summaries, tidying, titles, the letter rules check):
+ * the answer is parsed as the provider wrote it, placeholders and all, and only then are the
+ * placeholders restored inside its string values, so a name with quotation marks in it
+ * (Robert "Bob" Smith) can't break the JSON. `json` is null when no JSON object could be read.
+ */
+export async function completeJson(
+  host: SamHost, info: ProviderInfo, request: ModelRequest, usage: UsageContext, signal?: AbortSignal,
+): Promise<{ json: Record<string, unknown> | null; model: string; body: Record<string, unknown> }> {
+  const { rawText, model, body } = await completeRaw(host, info, request, usage, signal);
+  const parsed = firstJsonObject(rawText);
+  return { json: parsed ? restoreStrings(parsed, host.shield) as Record<string, unknown> : null, model, body };
 }

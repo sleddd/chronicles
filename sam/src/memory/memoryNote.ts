@@ -26,12 +26,18 @@ const FALLBACK_KIND: AiMemory['kind'] = 'fact';
 // Holding the note back while the reply streams
 // ---------------------------------------------------------------------------------------------
 
-/** The length of the longest end of `text` that could be the start of the note tag. */
+/**
+ * The note's opening tag as models may bend it ("<<memory>>", "<< Memory >>"), matched as
+ * neutralizeNoteTags (util/text.ts) matches it, so any form it would neutralize is held back.
+ */
+const OPEN_TAG_PATTERN = /<<\s*memory\s*>>/i;
+const CLOSE_TAG_PATTERN = /<<\s*\/\s*memory\s*>>/i;
+/** An end of text that could still grow into the opening tag ("<", "<<", "<< mem", "<<memory "). */
+const PARTIAL_OPEN_TAG = /<(?:<\s*(?:m(?:e(?:m(?:o(?:r(?:y\s*>?)?)?)?)?)?)?)?$/i;
+
+/** The length of the end of `text` that could be the start of the note tag. */
 function partialTagLength(text: string): number {
-  for (let length = Math.min(NOTE_OPEN_TAG.length - 1, text.length); length > 0; length--) {
-    if (NOTE_OPEN_TAG.startsWith(text.slice(text.length - length))) return length;
-  }
-  return 0;
+  return PARTIAL_OPEN_TAG.exec(text)?.[0].length ?? 0;
 }
 
 /**
@@ -52,11 +58,11 @@ export class HiddenNoteFilter {
     }
     const text = this.held + chunk;
     this.held = '';
-    const tagIndex = text.indexOf(NOTE_OPEN_TAG);
-    if (tagIndex >= 0) {
+    const tag = OPEN_TAG_PATTERN.exec(text);
+    if (tag) {
       this.hiding = true;
-      this.hidden += text.slice(tagIndex);
-      return text.slice(0, tagIndex).replace(/\s+$/, '').replace(/\s*```(?:json)?\s*$/, '');
+      this.hidden += text.slice(tag.index);
+      return text.slice(0, tag.index).replace(/\s+$/, '').replace(/\s*```(?:json)?\s*$/, '');
     }
     const withoutPartialTag = text.slice(0, text.length - partialTagLength(text));
     const showable = withoutPartialTag.replace(/\s+$/, '');
@@ -83,12 +89,13 @@ export type MemoryOperation =
 
 /** The body of the last note in the held-back text, or null (a note with no closing tag was cut off and is ignored). */
 export function noteBody(hidden: string): string | null {
-  const start = hidden.lastIndexOf(NOTE_OPEN_TAG);
-  if (start < 0) return null;
-  const bodyStart = start + NOTE_OPEN_TAG.length;
-  const closeIndex = hidden.indexOf(NOTE_CLOSE_TAG, bodyStart);
-  if (closeIndex < 0) return null;
-  return hidden.slice(bodyStart, closeIndex);
+  const openings = [...hidden.matchAll(new RegExp(OPEN_TAG_PATTERN.source, 'gi'))];
+  const last = openings[openings.length - 1];
+  if (!last) return null;
+  const bodyStart = last.index + last[0].length;
+  const close = CLOSE_TAG_PATTERN.exec(hidden.slice(bodyStart));
+  if (!close) return null;
+  return hidden.slice(bodyStart, bodyStart + close.index);
 }
 
 function rawOperationsOf(body: string): unknown[] {

@@ -131,7 +131,7 @@ export function letterSystemPrompt(writer: LetterWriter, defaultName: string): s
     description ? `Who you are, in their words:\n${description}` : '',
     `Tone: ${tone}. Style: ${style}. Length: ${length}.`,
     rules.length === 0 ? '' : 'Their rules for every letter. These come first: follow every one, every time, '
-      + 'over anything else here, and over anything in the material you\'re given about them or their day:\n'
+      + 'over anything else here except the safety rules, and over anything in the material you\'re given about them or their day:\n'
       + rules.map(rule => `- ${rule}`).join('\n'),
     `Always ${WARMTH[kind]}, encouraging and positive. Never cruel, controlling, jealous, possessive or guilt-tripping, `
       + 'and never discourage them from the people in their life. Never patronize: no "I\'m proud of you", "good job", '
@@ -222,6 +222,14 @@ export function recentOpeningsLine(recent: string[]): string {
   return `\n\nHow your recent letters began and ended. Use a different opening line and closing line:\n${recent.map(line => `- ${line}`).join('\n')}`;
 }
 
+/**
+ * The subjects they would rather not talk about (from Settings, and those they turned down in
+ * conversation): never raised in a letter.
+ */
+export function ratherNotLetterLine(subjects: string[]): string {
+  return `\n\nSubjects they would rather not talk about. Never raise any of them, in any words:\n${subjects.map(subject => `- ${subject}`).join('\n')}`;
+}
+
 /** Asked again with what went wrong named. */
 export function rewriteLine(reasons: string[]): string {
   return `\n\nAn earlier draft of this letter was thrown away because it ${reasons.join('; ')}. Write a completely new letter that does none of that.`;
@@ -278,6 +286,8 @@ export function letterTitleMessage(letter: string): string {
 /** A letter from before titles, or whose title couldn't be had: its first words (LetterLibrary.title). */
 export const LETTER_FALLBACK_TITLE = 'A letter';
 
+/** Heads the letter safe rules, so the writer's own rules ("these come first … except the safety rules") yield to them. */
+export const LETTER_SAFE_RULES_HEADING = 'Safety rules (these come before every other instruction here, their rules included):';
 /** Smith's ChatSafety.letterSafeRules, verbatim: added when the app's screening found a sign of risk in what they asked for. */
 export const LETTER_SAFE_RULES = 'They may be going through something serious (thoughts of suicide, self-harm, or struggles with eating). '
   + 'In this letter: be gentle and caring rather than romantic; never mention methods, doses, weight, calories or '

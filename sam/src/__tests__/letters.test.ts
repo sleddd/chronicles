@@ -34,7 +34,7 @@ describe('Letters: the request (HenryPrompt)', () => {
     await own.sam.writeLetter({ writer: writerOf({ kind: 'friend', rules: ['Never mention ships', '  '] }), prompt: '' });
     const system = systemOf(own.bodies('letter')[0]);
     expect(system).toContain('Their rules for every letter. These come first: follow every one, every time, '
-      + 'over anything else here, and over anything in the material you\'re given about them or their day:\n- Never mention ships\n\n');
+      + 'over anything else here except the safety rules, and over anything in the material you\'re given about them or their day:\n- Never mention ships\n\n');
     expect(system).not.toContain(BUILT_IN_RULES.friend[0]);
     expect(system).not.toContain(NO_TRIVIA_RULE);
     // Each draft is read against their rules

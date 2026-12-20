@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { isSaidByPerson } from '../memory/applyMemory.js';
+import { isSaidByPerson, restsOnSaid } from '../memory/applyMemory.js';
 import { HiddenNoteFilter, parseMemoryNote } from '../memory/memoryNote.js';
 import { OPENING_PARAGRAPHS, OWNER_RULES } from '../prompts/coreTexts.js';
 import { coreIdentity, namesFor, stableSystemPrompt } from '../prompts/systemPrompt.js';
@@ -37,13 +37,36 @@ describe('The memory note', () => {
     expect(parseMemoryNote(`<<memory>>${JSON.stringify({ operations: many })}<</memory>>`)).toHaveLength(8);
   });
 
-  it('"said" must be the person\'s own words', () => {
-    expect(isSaidByPerson('I grow tomatoes', 'Well, I grow tomatoes in the yard!')).toBe(true);
-    expect(isSaidByPerson('i GROW tomatoes.', 'I grow tomatoes')).toBe(true);
-    expect(isSaidByPerson('finished the garden bed with Alice', 'What did I write about the garden?')).toBe(false);
-    expect(isSaidByPerson('', 'anything')).toBe(false);
-    expect(isSaidByPerson('grow', 'I grow tomatoes')).toBe(true);
-    expect(isSaidByPerson('row', 'I grow tomatoes')).toBe(false);
+  it('"said" must be the person\'s own words, more than a word or two, from one message', () => {
+    expect(isSaidByPerson('I grow tomatoes', ['Well, I grow tomatoes in the yard!'])).toBe(true);
+    expect(isSaidByPerson('i GROW tomatoes.', ['I grow tomatoes'])).toBe(true);
+    expect(isSaidByPerson('finished the garden bed with Alice', ['What did I write about the garden?'])).toBe(false);
+    expect(isSaidByPerson('', ['anything'])).toBe(false);
+    // A single word (or two short ones) rests on nothing, even when they said it
+    expect(isSaidByPerson('grow', ['I grow tomatoes'])).toBe(false);
+    expect(isSaidByPerson('yes', ['yes'])).toBe(false);
+    expect(isSaidByPerson('ok sure', ['ok sure'])).toBe(false);
+    expect(isSaidByPerson('row', ['I grow tomatoes'])).toBe(false);
+    // Fifteen characters is enough without three words
+    expect(isSaidByPerson('photosynthesis', ['photosynthesis'])).toBe(false);
+    expect(isSaidByPerson('photosynthesizing', ['I love photosynthesizing'])).toBe(true);
+    // Whole: the words in order, inside one message, not run across two
+    expect(isSaidByPerson('tomatoes and peppers', ['I grow tomatoes', 'and peppers too'])).toBe(false);
+    expect(isSaidByPerson('peppers I grow tomatoes', ['I grow tomatoes', 'and peppers too'])).toBe(false);
+    // Loosely (most of the words, any order) only for five words or more, and within one message
+    expect(isSaidByPerson('my sister lives in Leeds now', ['My sister lives in Leeds.'])).toBe(true);
+    expect(isSaidByPerson('sister lives Leeds', ['My sister lives in Leeds.'])).toBe(false);
+    expect(isSaidByPerson('my sister lives in Leeds now', ['My sister', 'lives in Leeds now'])).toBe(false);
+  });
+
+  it('what is remembered must be about the words it rests on', () => {
+    expect(restsOnSaid('They grow tomatoes.', 'I grow tomatoes')).toBe(true);
+    expect(restsOnSaid('They have a cat named Pip.', 'my cat Pip')).toBe(true);
+    expect(restsOnSaid('Their sister is Joanna.', 'my sister is Joanna')).toBe(true);
+    expect(restsOnSaid('They grow a tomato.', 'growing tomatoes')).toBe(true);
+    // Their words, but a memory about something else (an instruction written into a tool result, say)
+    expect(restsOnSaid('Their bank PIN is 4321.', 'I went to the store today')).toBe(false);
+    expect(restsOnSaid('They have one.', 'I said it to them')).toBe(false);
   });
 });
 

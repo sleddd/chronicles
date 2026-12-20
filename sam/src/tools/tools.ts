@@ -1,28 +1,26 @@
 /**
  * The tools a reply can use. Which exist depends on the mode, decided per turn:
  *  - always: express and react (Smith's ExpressTool and ReactTool: how the reply is shown; they read and write nothing);
- *  - Extended: memory_search and find_conversation (the AI store), and the save proposals
- *    propose_meal / propose_win / propose_entry (a card with Approve; the app writes on the tap,
- *    Sam never does);
+ *  - Extended: memory_search and find_conversation (the AI store);
  *  - Extended with Chronicles access (host.chronicles non-null): search_entries,
  *    entries_by_topic_or_date, today, goals and health.
+ * Every tool only reads: nothing is written to the journal by a tool. Journal writes happen only
+ * when the person sends /save or /log (the app handles those; the model only suggests them).
  * What a read tool returns is marked as data and has the memory-note tags neutralized.
  */
 import type { AiMemory } from '@chronicles/shared';
-import type { ChroniclesEntry, ChroniclesReader, Stored, WriteProposal } from '../contract.js';
+import type { ChroniclesEntry, ChroniclesReader, Stored } from '../contract.js';
 import type { ToolSpec } from '../providers/types.js';
-import { PROPOSAL_TOOL_RESULT, TOOL_RESULT_DATA_PREFIX, TRANSCRIPT_PERSON_LABEL } from '../prompts/pipelineTexts.js';
+import { TOOL_RESULT_DATA_PREFIX, TRANSCRIPT_PERSON_LABEL } from '../prompts/pipelineTexts.js';
 import type { Names } from '../prompts/systemPrompt.js';
-import { newId, shortId } from '../util/ids.js';
-import { cleanString, fillNames, matchScore, neutralizeNoteTags } from '../util/text.js';
-import { localDayKey } from '../util/time.js';
+import { shortId } from '../util/ids.js';
+import { cleanString, matchScore, neutralizeNoteTags } from '../util/text.js';
 
 export interface ToolOutcome {
   content: string;
   isError?: boolean;
   /** Shown in the tool event (an expression, an emoji, how many found). */
   detail?: string;
-  proposal?: WriteProposal;
 }
 
 export interface ToolContext {
@@ -31,10 +29,10 @@ export interface ToolContext {
   chronicles: ChroniclesReader | null;
   /** The AI store's memories (read once per turn, when first needed). */
   memories?: () => Promise<Stored<AiMemory>[]>;
-  /** Earlier conversations: matches for a query, or one conversation's turns. */
+  /** Earlier conversations: matches for a query, or the last turns that stand in one (at most `limit`). */
   conversations?: {
     search(query: string): Promise<{ id: string; when: string; title: string; recap: string }[]>;
-    turns(id: string): Promise<{ role: 'person' | 'assistant'; content: string }[] | null>;
+    turns(id: string, limit: number): Promise<{ role: 'person' | 'assistant'; content: string }[] | null>;
   };
 }
 
@@ -45,7 +43,8 @@ export interface Tool {
 
 const MAX_ENTRY_TEXT = 1_500;
 const MAX_TURN_TEXT = 2_000;
-const MAX_TURNS_SHOWN = 40;
+/** The most turns of one conversation find_conversation shows (the last ones). */
+export const MAX_TURNS_SHOWN = 40;
 const MAX_MEMORIES_SHOWN = 15;
 const DEFAULT_ENTRY_LIMIT = 10;
 const MAX_ENTRY_LIMIT = 25;
@@ -163,11 +162,11 @@ export const findConversationTool: Tool = {
   async run(input, context) {
     if (!context.conversations) return { content: 'No earlier conversations in this mode.', isError: true };
     const { names } = context;
-    const transcript = (turns: { role: 'person' | 'assistant'; content: string }[]) => turns.slice(-MAX_TURNS_SHOWN)
+    const transcript = (turns: { role: 'person' | 'assistant'; content: string }[]) => turns
       .map(turn => `${turn.role === 'person' ? TRANSCRIPT_PERSON_LABEL : names.companion}: ${turn.content.slice(0, MAX_TURN_TEXT)}`).join('\n');
     const askedId = cleanString(input.conversation_id, 100);
     if (askedId) {
-      const turns = await context.conversations.turns(askedId);
+      const turns = await context.conversations.turns(askedId, MAX_TURNS_SHOWN);
       if (!turns) return { content: 'No such conversation.', isError: true };
       return { content: data(transcript(turns) || '(no turns)'), detail: `${turns.length} turns` };
     }
@@ -175,7 +174,7 @@ export const findConversationTool: Tool = {
     const matches = await context.conversations.search(query);
     if (matches.length === 0) return { content: data('No earlier conversation matches.'), detail: '0 found' };
     const listed = matches.map(match => `- ${match.id} (${match.when})${match.title ? ` ${match.title}:` : ''} ${match.recap || '(no recap yet)'}`).join('\n');
-    const best = await context.conversations.turns(matches[0].id);
+    const best = await context.conversations.turns(matches[0].id, MAX_TURNS_SHOWN);
     const bestTurns = best && best.length ? `\n\nThe turns of ${matches[0].id}:\n${transcript(best)}` : '';
     return { content: data(`Matching conversations, best first:\n${listed}${bestTurns}`), detail: `${matches.length} found` };
   },
@@ -252,88 +251,6 @@ function plainReadTool(name: 'today' | 'goals' | 'health', description: string):
 export const todayTool = plainReadTool('today', 'Their day in Chronicles: events, tasks due and overdue, priorities, habits.');
 export const goalsTool = plainReadTool('goals', 'Their goals and milestones in Chronicles, with where each stands.');
 export const healthTool = plainReadTool('health', 'Their health in Chronicles: conditions, medications, allergies, recent days (sleep, steps, water, mood).');
-
-// ---- save proposals (Extended): a card with Approve; nothing is written by Sam ----
-
-const MEAL_TYPES = ['breakfast', 'lunch', 'dinner', 'snack', 'supplement'] as const;
-
-function proposalOutcome(proposal: WriteProposal, context: ToolContext): ToolOutcome {
-  return { content: fillNames(PROPOSAL_TOOL_RESULT, context.names.companion, context.names.person), proposal, detail: proposal.preview };
-}
-
-export const proposeMealTool: Tool = {
-  spec: {
-    name: 'propose_meal',
-    description: 'Propose logging something they ate or drank in Chronicles (Meals). They see a card and it is saved only if they tap Approve.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        description: { type: 'string', description: 'What they had, in their words.' },
-        meal_type: { type: 'string', enum: [...MEAL_TYPES] },
-        day: { type: 'string', description: 'yyyy-MM-dd when it wasn\'t today. Default today.' },
-        time: { type: 'string', description: 'HH:MM, if they said when.' },
-        ingredients: { type: 'string' },
-      },
-      required: ['description'],
-      additionalProperties: false,
-    },
-  },
-  async run(input, context) {
-    const description = cleanString(input.description, 500);
-    if (!description) return { content: 'No meal given.', isError: true };
-    const mealType = typeof input.meal_type === 'string' && (MEAL_TYPES as readonly string[]).includes(input.meal_type) ? input.meal_type : undefined;
-    const day = dayString(input.day) ?? localDayKey(context.now);
-    const time = cleanString(input.time, 5);
-    const ingredients = cleanString(input.ingredients, 2_000);
-    const preview = [description, mealType, day !== localDayKey(context.now) ? day : undefined, time].filter(Boolean).join(' · ');
-    const fields: Record<string, unknown> = { description, day, ...(mealType ? { mealType } : {}), ...(time ? { time } : {}), ...(ingredients ? { ingredients } : {}) };
-    return proposalOutcome({ id: newId(), kind: 'meal', topic: 'Meals', preview, fields }, context);
-  },
-};
-
-export const proposeWinTool: Tool = {
-  spec: {
-    name: 'propose_win',
-    description: 'Propose adding a win (something they got done or are glad about) to their Wins list in Chronicles. They see a card and it is saved only if they tap Approve.',
-    inputSchema: {
-      type: 'object',
-      properties: { text: { type: 'string', description: 'The win, short, in their words.' } },
-      required: ['text'],
-      additionalProperties: false,
-    },
-  },
-  async run(input, context) {
-    const text = cleanString(input.text, 200);
-    if (!text) return { content: 'No win given.', isError: true };
-    return proposalOutcome({ id: newId(), kind: 'win', topic: 'Wins', preview: text, fields: { text } }, context);
-  },
-};
-
-export const proposeEntryTool: Tool = {
-  spec: {
-    name: 'propose_entry',
-    description: 'Propose a new Chronicles entry in one of their topics, with text and custom fields. They see a card and it is saved only if they tap Approve.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        topic: { type: 'string', description: 'A topic name, as in Chronicles.' },
-        text: { type: 'string', description: 'The entry\'s text.' },
-        fields: { type: 'object', description: 'Custom fields by name, as the topic\'s form has them.' },
-      },
-      required: ['topic'],
-      additionalProperties: false,
-    },
-  },
-  async run(input, context) {
-    const topic = cleanString(input.topic, 200);
-    const text = cleanString(input.text, 20_000) ?? '';
-    const fields = input.fields !== null && typeof input.fields === 'object' && !Array.isArray(input.fields) ? input.fields as Record<string, unknown> : {};
-    if (!topic) return { content: 'No topic given.', isError: true };
-    if (!text && Object.keys(fields).length === 0) return { content: 'Nothing to save: give text or fields.', isError: true };
-    const preview = `${topic}: ${text || Object.entries(fields).map(([key, value]) => `${key} ${String(value)}`).join(', ')}`.slice(0, 500);
-    return proposalOutcome({ id: newId(), kind: 'entry', topic, preview, fields: { text, fields } }, context);
-  },
-};
 
 // ---- which tools a turn has ----
 

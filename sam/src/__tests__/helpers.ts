@@ -17,6 +17,12 @@ export function requestKind(body: Record<string, unknown>): RequestKind {
   return 'reply';
 }
 
+/**
+ * Chronicles' own assistant prompt, as a test stands it in: the app always sends its prompt in
+ * Standard (AiChat's turnInputFor), so a Standard turn here gets this unless the test gives one.
+ */
+export const STANDARD_TEST_PROMPT = 'You are In-App AI, the assistant built into Chronicles (a test stand-in for chatSystemPrompt).';
+
 export interface Scenario {
   host: FakeHost;
   sam: Sam;
@@ -51,7 +57,11 @@ export function scenario(options: FakeHostOptions = {}): Scenario {
     letterCheck: { text: '{"broken":[]}' },
     letterTitle: { text: 'Spring' },
     bodies: kind => host.providerBodies.filter(body => requestKind(body) === kind),
-    turn: input => collect(sam.turn({ message: input.message ?? 'Hi', ...input })),
+    turn: input => collect(sam.turn({
+      message: input.message ?? 'Hi',
+      ...(host.settings.mode === 'standard' && !('standardSystemPrompt' in input) ? { standardSystemPrompt: STANDARD_TEST_PROMPT } : {}),
+      ...input,
+    })),
   };
   host.responder = body => {
     const kind = requestKind(body);

@@ -64,7 +64,7 @@ export function base64Decode(text: string): number[] {
   let bits = 0;
   for (const character of clean) {
     const value = BASE64_ALPHABET.indexOf(character);
-    if (value < 0) throw new Error('not base64');
+    if (value < 0) throw Object.assign(new Error('not base64'), { name: 'InvalidCharacterError' });
     buffer = (buffer << 6) | value;
     bits += 6;
     if (bits >= 8) { bits -= 8; bytes.push((buffer >> bits) & 255); }
@@ -169,6 +169,8 @@ export class FakeAiServer {
     table: Map<string, Row>, id: string, body: { ciphertext: string; iv: string; version: number }, extra: Partial<Row>,
   ): HostResponse {
     const stored = table.get(id);
+    // A retried write whose first answer was lost (the same version, ciphertext and IV) is answered with the stored row
+    if (stored && body.version === stored.version && body.ciphertext === stored.ciphertext && body.iv === stored.iv) return response(200, { row: stored });
     const expected = stored ? stored.version + 1 : 1;
     if (body.version !== expected) return response(409, { error: AI_VERSION_CONFLICT });
     const now = this.stamp();
@@ -200,7 +202,8 @@ export class FakeAiServer {
 
     if (resource === 'memories' || resource === 'letters') {
       const table = (resource === 'memories' ? this.memories : this.letters) as Map<string, AiMemoryRow>;
-      if (!id && request.method === 'GET') return response(200, this.page([...table.values()], since));
+      // (no tombstone is ever pruned here: prunedThrough stays null)
+      if (!id && request.method === 'GET') return response(200, { ...this.page([...table.values()], since), prunedThrough: null });
       if (id && request.method === 'PUT') {
         const parsed = (resource === 'memories' ? putAiMemorySchema : putAiLetterSchema).safeParse(request.body);
         if (!parsed.success) return response(400, { error: parsed.error.issues[0].message });
@@ -241,6 +244,9 @@ export class FakeAiServer {
         if (request.method === 'POST') {
           const parsed = postAiTurnSchema.safeParse(request.body);
           if (!parsed.success) return response(400, { error: parsed.error.issues[0].message });
+          // A retried turn (the same id, conversation and seq, the same ciphertext and IV) is answered with the stored row, 200
+          const retried = list.find(row => row.id === parsed.data.id && row.seq === parsed.data.seq && row.ciphertext === parsed.data.ciphertext && row.iv === parsed.data.iv);
+          if (retried) return response(200, { row: retried });
           const lastSeq = list.length ? list[list.length - 1].seq : 0;
           if (parsed.data.seq !== lastSeq + 1) return response(409, { error: AI_TURN_OUT_OF_ORDER });
           if ([...this.turns.values()].some(rows => rows.some(row => row.id === parsed.data.id))) return response(409, { error: 'Turn exists' });
@@ -495,7 +501,8 @@ export class FakeHost implements SamHost {
 
   async open(sealed: { ciphertext: string; iv: string }, aad: string): Promise<string> {
     const record = JSON.parse(utf8Text(base64Decode(sealed.ciphertext))) as { aad: string; plaintext: string };
-    if (record.aad !== aad) throw new Error('The record does not open with this associated data');
+    // As WebCrypto's AES-GCM fails to authenticate: an OperationError
+    if (record.aad !== aad) throw Object.assign(new Error('The record does not open with this associated data'), { name: 'OperationError' });
     return record.plaintext;
   }
 

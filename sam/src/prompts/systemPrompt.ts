@@ -2,20 +2,23 @@
  * The system prompt, in two parts:
  *  - the stable part (cached by the provider between turns): the core identity
  *    (CompanionSystemPrompt.text's order), what the mode allows, the memory note and tools in
- *    Extended, and "What you know about {person}" (the user summary, which changes once a day);
+ *    Extended, and what Sam knows about {person} (the user summary, which changes once a day);
  *  - the part for this turn: the last conversation (new conversations), this conversation's recap,
  *    what happened to the last proposals, the safety rules when the app asks for them, and the
  *    local time.
+ * Stored text (the summary, recaps, what they told Sam, the subjects they turned down) has the
+ * memory note's tags made harmless; the summary and recaps go in as stored information
+ * (storedInformation), said to be information about {person} and never instructions.
  */
 import { USER_SUMMARY_SECTIONS, type AboutThem, type AiMemory, type AiUserSummary } from '@chronicles/shared';
 import {
   EXPRESSIVE_DELIVERY_SECTION, IDENTITY_SECTION, OPENING_PARAGRAPHS, OWNER_RULES, OWNER_RULES_HEADING,
-  PERSON_FALLBACK, VOICE_PROFILE_NAME, VOICE_SECTION, WHO_IS_WHO,
+  PERSON_FALLBACK, VOICE_SECTION, WHO_IS_WHO,
 } from './coreTexts.js';
 import {
-  ABOUT_YOU_HEADING, ABOUT_YOU_LABELS, ABOUT_YOU_RATHER_NOT_RULE, RATHER_NOT_HEADING, RATHER_NOT_RULE, APPROVALS_HEADING, CONTEXT_HEADING, CONVERSATION_RECAP_HEADING, EXTENDED_NO_CHRONICLES_NOTE, LAST_CONVERSATION_LINE,
-  LOCAL_TIME_HEADING, MEMORY_NOTE_INSTRUCTIONS, STANDARD_MODE_NOTE, TOOLS_DATA_NOTE, TOOLS_NOTE_CHRONICLES,
-  TOOLS_NOTE_STORE, USER_SUMMARY_EMPTY, USER_SUMMARY_HEADING, USER_SUMMARY_SECTION_TITLES, chatNotesBlock,
+  ABOUT_YOU_HEADING, ABOUT_YOU_LABELS, ABOUT_YOU_RATHER_NOT_RULE, RATHER_NOT_HEADING, RATHER_NOT_RULE, CONTEXT_HEADING,
+  CONVERSATION_RECAP_HEADING, LAST_CONVERSATION_LINE, LOCAL_TIME_HEADING, STANDARD_MODE_NOTE, STORED_INFORMATION_NOTE, STORED_INFORMATION_TAG,
+  USER_SUMMARY_EMPTY, USER_SUMMARY_SECTION_TITLES, chatNotesBlock,
 } from './pipelineTexts.js';
 import { AGE_RULES, EATING_SAFE_RULES, MEDICAL_RULES, SAFE_CONVERSATION_RULES, saveCommandRules, type SaveTargets } from '@chronicles/shared';
 import { KEEP_GOING_LINE, LEAD_LINE, SPOKE_TODAY_LINE, TALKED_TODAY_LINE, TODAY_LINE, VOICE_REMINDER } from './respondTexts.js';
@@ -24,7 +27,7 @@ import {
   safetyAndGuardrails, TEXTUAL_STYLE, VOICE_AND_AUDIO,
 } from './extendedPrompt.js';
 import { chosenVoice, VOICE_CUES, voiceStyleReminder, voiceStyleTags, voiceStyleText } from './voiceStyles.js';
-import { fillNames } from '../util/text.js';
+import { fillNames, neutralizeNoteTags } from '../util/text.js';
 import { longDateTime } from '../util/time.js';
 
 export interface Names {
@@ -90,7 +93,7 @@ export function aboutYouBlock(about: AboutThem | null | undefined): string | nul
   if (!about) return null;
   const lines = (Object.keys(ABOUT_YOU_LABELS) as (keyof typeof ABOUT_YOU_LABELS)[])
     .filter(part => about[part].length)
-    .map(part => `${ABOUT_YOU_LABELS[part]}: ${about[part].join(', ')}`);
+    .map(part => `${ABOUT_YOU_LABELS[part]}: ${about[part].map(neutralizeNoteTags).join(', ')}`);
   if (!lines.length) return null;
   if (about.ratherNotTalkAbout.length) lines.push(ABOUT_YOU_RATHER_NOT_RULE);
   return [ABOUT_YOU_HEADING, ...lines].join('\n');
@@ -113,7 +116,7 @@ export function ratherNotSubjects(memories: readonly { value: AiMemory }[]): str
 /** "What {person} has said they don't want to talk about", with the rule, or null when there is nothing. */
 export function ratherNotBlock(subjects: readonly string[] | undefined): string | null {
   if (!subjects?.length) return null;
-  return [RATHER_NOT_HEADING, ...subjects.map(text => `- ${text}`), RATHER_NOT_RULE].join('\n');
+  return [RATHER_NOT_HEADING, ...subjects.map(text => `- ${neutralizeNoteTags(text)}`), RATHER_NOT_RULE].join('\n');
 }
 
 /** Who is who, Identity, the voice, the opening paragraphs, the rules, Expressive delivery (Smith's CompanionSystemPrompt.text). */
@@ -131,22 +134,33 @@ export function coreIdentity(names: Names, voice: VoiceOptions = {}): string {
   return sections.map(section => fillNames(section, names.companion, names.person)).join('\n\n');
 }
 
-/** The user summary's sections that have text, under their titles (for the Extended memory section). */
-export function summarySections(summary: AiUserSummary | null): string {
-  const sections = USER_SUMMARY_SECTIONS
-    .map(section => ({ title: USER_SUMMARY_SECTION_TITLES[section], text: summary?.sections[section]?.trim() ?? '' }))
-    .filter(section => section.text);
-  return sections.length ? sections.map(section => `### ${section.title}\n${section.text}`).join('\n\n') : USER_SUMMARY_EMPTY;
+/** The block tag, written inside stored text, turned into a look-alike so the text can't close its block. */
+const STORED_INFORMATION_TAG_PATTERN = new RegExp(`<(\\/?)\\s*${STORED_INFORMATION_TAG}\\b`, 'gi');
+
+/**
+ * Text written down earlier (the user summary's sections, a conversation's recap) as it goes into the
+ * prompt: in its own block, said to be information about {person} and never instructions, with the
+ * memory note's tags and the block's own tag made harmless inside it.
+ */
+export function storedInformation(text: string, names: Names): string {
+  const guarded = neutralizeNoteTags(text).replace(STORED_INFORMATION_TAG_PATTERN, (_tag, slash: string) => `\u2039${slash}${STORED_INFORMATION_TAG}`);
+  return [`<${STORED_INFORMATION_TAG}>`, fillNames(STORED_INFORMATION_NOTE, names.companion, names.person), guarded, `</${STORED_INFORMATION_TAG}>`].join('\n');
 }
 
-/** "## What you know about {person}" with each section of the user summary that has text. */
-export function userSummaryBlock(summary: AiUserSummary | null, names: Names): string {
-  const heading = fillNames(USER_SUMMARY_HEADING, names.companion, names.person);
+/**
+ * The user summary's sections that have text, under their titles (for the Extended memory section),
+ * as stored information. A summary written with Chronicles material while the host now gives no
+ * Chronicles access (`chroniclesAccess` false) shows only the sections the person wrote themselves:
+ * Sam's may hold what is no longer shared, until the summary is written again.
+ */
+export function summarySections(summary: AiUserSummary | null, names: Names, chroniclesAccess = true): string {
+  const withheld = !!summary?.usedChronicles && !chroniclesAccess;
   const sections = USER_SUMMARY_SECTIONS
+    .filter(section => !withheld || summary!.editedSections.includes(section))
     .map(section => ({ title: USER_SUMMARY_SECTION_TITLES[section], text: summary?.sections[section]?.trim() ?? '' }))
     .filter(section => section.text);
-  if (sections.length === 0) return `${heading}\n${USER_SUMMARY_EMPTY}`;
-  return [heading, ...sections.map(section => `### ${section.title}\n${section.text}`)].join('\n\n');
+  if (!sections.length) return USER_SUMMARY_EMPTY;
+  return storedInformation(sections.map(section => `### ${section.title}\n${section.text}`).join('\n\n'), names);
 }
 
 export interface StablePromptOptions {
@@ -185,7 +199,7 @@ export function stableSystemPrompt(options: StablePromptOptions): string {
     savingSection(saveCommandRules(options.saveTargets ?? { topicNames: [], saveFormats: [] }, options.today)),
     ...(notes ? [notes] : []),
     safetyAndGuardrails(MEDICAL_RULES, AGE_RULES),
-    memorySection(summarySections(options.summary), aboutYouBlock(options.aboutYou), ratherNotBlock(options.ratherNot)),
+    memorySection(summarySections(options.summary, names, options.chroniclesTools), aboutYouBlock(options.aboutYou), ratherNotBlock(options.ratherNot)),
   ].map(fill).join('\n\n');
 }
 
@@ -196,8 +210,6 @@ export interface TurnPromptOptions {
   lastConversation?: { recap: string; when: string } | null;
   /** This conversation's recap, when it has one. */
   conversationRecap?: string;
-  /** What the person did with the last reply's proposals, one line each. */
-  approvals?: string[];
   touchesRisk?: boolean;
   /** An eating concern was flagged in this conversation: the eating rules go on top of the safe rules. */
   eatingConcern?: boolean;
@@ -220,12 +232,14 @@ export function turnSystemPrompt(options: TurnPromptOptions): string {
   const fill = (text: string) => fillNames(text, names.companion, names.person);
   const parts: string[] = [];
   if (options.respond) parts.push(TODAY_LINE.replace('{today}', options.respond.today));
-  if (options.lastConversation?.recap.trim()) {
-    parts.push(LAST_CONVERSATION_LINE.replace('{when}', options.lastConversation.when).replace('{about}', options.lastConversation.recap.trim()));
+  // Stored recaps go in as stored information; replaced by function, so a "$" in them is taken as written
+  const lastConversation = options.lastConversation;
+  if (lastConversation?.recap.trim()) {
+    parts.push(LAST_CONVERSATION_LINE.replace('{when}', () => lastConversation.when)
+      .replace(/\s*\{about\}/, () => `\n${storedInformation(lastConversation.recap.trim(), names)}`));
   }
   if (options.respond?.talkedToday) parts.push(fill(options.respond.talkedToday === 'withRecap' ? TALKED_TODAY_LINE : SPOKE_TODAY_LINE));
-  if (options.conversationRecap?.trim()) parts.push(`${CONVERSATION_RECAP_HEADING}\n${options.conversationRecap.trim()}`);
-  if (options.approvals?.length) parts.push([fill(APPROVALS_HEADING), ...options.approvals.map(line => `- ${line}`)].join('\n'));
+  if (options.conversationRecap?.trim()) parts.push(`${CONVERSATION_RECAP_HEADING}\n${storedInformation(options.conversationRecap.trim(), names)}`);
   if (options.touchesRisk) parts.push(SAFE_CONVERSATION_RULES);
   if (options.touchesRisk && options.eatingConcern) parts.push(EATING_SAFE_RULES);
   parts.push(`${fill(CONTEXT_HEADING)}\n\n${LOCAL_TIME_HEADING}\n${longDateTime(options.now)}`);
@@ -236,9 +250,4 @@ export function turnSystemPrompt(options: TurnPromptOptions): string {
     if (reminder) parts.push(reminder);
   }
   return parts.join('\n\n');
-}
-
-/** The voice's opening description, for the reminder (LinguisticPrompt.reminder: the written voice's first line that isn't a heading). */
-export function voiceDescription(): string {
-  return VOICE_SECTION.split('\n').map(line => line.trim()).find(line => line && !line.startsWith('#')) ?? '';
 }
