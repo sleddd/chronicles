@@ -7,7 +7,7 @@
  * Chronicles reader that counts its calls. Plain TypeScript, like the library.
  */
 import {
-  AI_STORE_NOT_ENABLED, AI_TURN_OUT_OF_ORDER, AI_USER_SUMMARY_ID, AI_VERSION_CONFLICT, disableAiStoreSchema, postAiTurnSchema,
+  AI_STORE_NOT_ENABLED, AI_TURN_OUT_OF_ORDER, AI_USER_SUMMARY_ID, AI_VERSION_CONFLICT, disableAiStoreSchema, postAiExchangeSchema, postAiTurnSchema,
   putAiConversationSchema, putAiLetterSchema, putAiMemorySchema, putAiUserSummarySchema, resealAiTurnSchema,
   type AiConversationRow, type AiLetterRow, type AiMemoryRow, type AiTurnRow, type AiUserSummaryRow, type AssistantSettings,
 } from '@chronicles/shared';
@@ -122,9 +122,10 @@ export function sha256Base64(text: string): string {
 // The fake AI store server
 // ---------------------------------------------------------------------------------------------
 
-function response(status: number, body: unknown, lines: string[] = []): HostResponse {
+function response(status: number, body: unknown, lines: string[] = []): HostResponse & { body: unknown } {
   return {
     status,
+    body,
     json: async () => body,
     lines: async function* () { for (const line of lines) yield line; },
   };
@@ -179,6 +180,38 @@ export class FakeAiServer {
     return response(200, { row });
   }
 
+  /** POST …/turns, for one turn (also each turn of an exchange). */
+  private appendTurn(id: string, body: unknown): HostResponse & { body: unknown } {
+    const conversation = this.conversations.get(id);
+    if (!conversation) return response(404, { error: 'Not found' });
+    const list = this.turns.get(id) ?? [];
+    const parsed = postAiTurnSchema.safeParse(body);
+    if (!parsed.success) return response(400, { error: parsed.error.issues[0].message });
+    // A retried turn (the same id, conversation and seq, the same ciphertext and IV) is answered with the stored row, 200
+    const retried = list.find(row => row.id === parsed.data.id && row.seq === parsed.data.seq && row.ciphertext === parsed.data.ciphertext && row.iv === parsed.data.iv);
+    if (retried) return response(200, { row: retried });
+    const lastSeq = list.length ? list[list.length - 1].seq : 0;
+    if (parsed.data.seq !== lastSeq + 1) return response(409, { error: AI_TURN_OUT_OF_ORDER });
+    if ([...this.turns.values()].some(rows => rows.some(row => row.id === parsed.data.id))) return response(409, { error: 'Turn exists' });
+    const now = this.stamp();
+    const row: TurnRowStored = { id: parsed.data.id, conversationId: id, seq: parsed.data.seq, ciphertext: parsed.data.ciphertext, iv: parsed.data.iv, createdAt: now };
+    this.turns.set(id, [...list, row]);
+    this.conversations.set(id, { ...conversation, lastTurnAt: now, updatedAt: now });
+    return response(201, { row });
+  }
+
+  /** PUT a conversation. */
+  private putConversation(id: string, body: unknown): HostResponse & { body: unknown } {
+    const parsed = putAiConversationSchema.safeParse(body);
+    if (!parsed.success) return response(400, { error: parsed.error.issues[0].message });
+    const { ciphertext, iv, version, ...meta } = parsed.data;
+    const stored = this.conversations.get(id);
+    return this.putSealed(this.conversations, id, { ciphertext, iv, version }, { ...meta, lastTurnAt: stored?.lastTurnAt ?? null }) as HostResponse & { body: unknown };
+  }
+
+  /** false: a server from before POST …/exchange (it answers 404 No such route). */
+  exchangeRoute = true;
+
   handle(request: HostRequest): HostResponse {
     this.log.push({ method: request.method, path: request.path, ...(request.body !== undefined ? { body: request.body } : {}) });
     for (const [key, status] of this.failNext) {
@@ -232,12 +265,21 @@ export class FakeAiServer {
     }
     if (resource === 'conversations') {
       if (!id && request.method === 'GET') return response(200, this.page([...this.conversations.values()], since));
-      if (id && !sub && request.method === 'PUT') {
-        const parsed = putAiConversationSchema.safeParse(request.body);
+      if (id && !sub && request.method === 'PUT') return this.putConversation(id, request.body);
+      // A chat turn in one request: the turns in order (stopping at the first refused), then the conversation
+      if (id && sub === 'exchange' && request.method === 'POST' && this.exchangeRoute) {
+        const parsed = postAiExchangeSchema.safeParse(request.body);
         if (!parsed.success) return response(400, { error: parsed.error.issues[0].message });
-        const { ciphertext, iv, version, ...meta } = parsed.data;
-        const stored = this.conversations.get(id);
-        return this.putSealed(this.conversations, id, { ciphertext, iv, version }, { ...meta, lastTurnAt: stored?.lastTurnAt ?? null });
+        const saved: unknown[] = [];
+        for (const turn of parsed.data.turns) {
+          const appended = this.appendTurn(id, turn);
+          const answer = appended.body as { row?: unknown };
+          if (appended.status >= 300) return response(appended.status, { ...(answer as object), ...(saved.length ? { savedTurns: saved } : {}) });
+          saved.push(answer.row);
+        }
+        const put = this.putConversation(id, parsed.data.conversation);
+        if (put.status >= 300) return response(200, { turns: saved, conversationError: { status: put.status, ...(put.body as object) } });
+        return response(200, { turns: saved, conversation: put.body });
       }
       if (id && !sub && request.method === 'DELETE') {
         this.conversations.delete(id);
@@ -254,21 +296,7 @@ export class FakeAiServer {
           const after = list.filter(row => row.seq > afterSeq);
           return response(200, { rows: after.slice(0, Math.min(limit, this.pageSize)), more: after.length > Math.min(limit, this.pageSize) });
         }
-        if (request.method === 'POST') {
-          const parsed = postAiTurnSchema.safeParse(request.body);
-          if (!parsed.success) return response(400, { error: parsed.error.issues[0].message });
-          // A retried turn (the same id, conversation and seq, the same ciphertext and IV) is answered with the stored row, 200
-          const retried = list.find(row => row.id === parsed.data.id && row.seq === parsed.data.seq && row.ciphertext === parsed.data.ciphertext && row.iv === parsed.data.iv);
-          if (retried) return response(200, { row: retried });
-          const lastSeq = list.length ? list[list.length - 1].seq : 0;
-          if (parsed.data.seq !== lastSeq + 1) return response(409, { error: AI_TURN_OUT_OF_ORDER });
-          if ([...this.turns.values()].some(rows => rows.some(row => row.id === parsed.data.id))) return response(409, { error: 'Turn exists' });
-          const now = this.stamp();
-          const row: TurnRowStored = { id: parsed.data.id, conversationId: id, seq: parsed.data.seq, ciphertext: parsed.data.ciphertext, iv: parsed.data.iv, createdAt: now };
-          this.turns.set(id, [...list, row]);
-          this.conversations.set(id, { ...conversation, lastTurnAt: now, updatedAt: now });
-          return response(201, { row });
-        }
+        if (request.method === 'POST') return this.appendTurn(id, request.body);
       }
     }
     if (resource === 'user-summary') {

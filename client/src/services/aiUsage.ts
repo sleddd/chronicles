@@ -23,8 +23,12 @@ export function localMonth(at: Date): string {
   return `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}`;
 }
 
-/** How long after the last call the gathered calls are written */
-export const USAGE_FLUSH_MS = 1500;
+/**
+ * How long gathered calls wait before they are written: at most one write every five minutes while
+ * chatting (each write is a read and a save of the setting, database operations against the plan's
+ * quota). Written at once when the page is hidden or closed, and before a sign-out (flushUsage).
+ */
+export const USAGE_FLUSH_MS = 5 * 60_000;
 
 let pending: ModelCallUsage[] = [];
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -33,12 +37,24 @@ let flushing: Promise<void> = Promise.resolve();
 /** Moves on with every session ended (clearUsageQueue): a write begun under one session never puts its calls back under the next. */
 let usageSession = 0;
 
-/** Count one call. Returns at once; the write follows shortly (flushUsage). */
+let watchingPage = false;
+
+/** The page hidden or closing: what is gathered is written now, not lost with the page. */
+function watchPage(): void {
+  if (watchingPage || typeof document === 'undefined') return;
+  watchingPage = true;
+  const now = () => { if (pending.length) void flushUsage(); };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') now(); });
+  window.addEventListener('pagehide', now);
+}
+
+/** Count one call. Returns at once; the write follows within USAGE_FLUSH_MS (flushUsage), with the calls gathered meanwhile. */
 export function recordUsage(call: ModelCallUsage, withCipher: Cipher): Promise<void> {
   pending.push(call);
   cipher = withCipher;
-  if (timer) clearTimeout(timer);
-  timer = setTimeout(() => { timer = null; void flushUsage(); }, USAGE_FLUSH_MS);
+  watchPage();
+  // The first call waiting starts the wait; later ones join it (never pushing it back, so a long chat still writes)
+  if (!timer) timer = setTimeout(() => { timer = null; void flushUsage(); }, USAGE_FLUSH_MS);
   return Promise.resolve();
 }
 

@@ -34,9 +34,19 @@ export const LEAD_LINE = 'For this reply: {person}\'s message gives little to go
   + 'instead. Never a random topic out of nowhere or a list of things you could talk about, and do not just acknowledge them or tell them to go ahead. '
   + 'Don\'t repeat or rephrase what {person} said back to them.';
 
+/**
+ * The last word when their message gives little to go on but a conversation is already under way (the owner, 19 December 2026:
+ * Sam asked "how's your evening going?" again after it had been answered, and greeted them afresh mid-conversation).
+ */
+export const LEAD_UNDER_WAY_LINE = 'For this reply: {person}\'s message is short, and the two of you are already talking. Stay with '
+  + 'what you\'ve been talking about: answer what they said, then carry it forward with a thought of your own or something specific '
+  + 'from this conversation. Don\'t greet them again or ask how they are, how their day or evening is going, or anything else they\'ve '
+  + 'already answered or told you in this conversation. Don\'t repeat or rephrase what {person} said back to them.';
+
 /** keepGoingLine: the last word of every other turn. */
 export const KEEP_GOING_LINE = 'For this reply: take the initiative. Answer, then carry the conversation forward with something '
   + 'specific to {person}: a thought of your own, an observation, or a question, but at most one question and not every time. '
+  + 'Never ask about something they\'ve already answered or told you in this conversation. '
   + 'Never close it off or just answer and stop. Don\'t repeat or rephrase what {person} said back to them.';
 
 /** LinguisticPrompt.reminder, pointed at the owner's textual style: after the last word, the nearest reminder of how to say it. */
@@ -44,9 +54,10 @@ export const KEEP_GOING_LINE = 'For this reply: take the initiative. Answer, the
  * Near the reply in every Extended turn: a prompt to consider the memory note, which models skipped when the
  * only word on it was deep in the stable prompt (the owner, 19 December 2026: considered, written when it applies, never forced).
  */
-export const MEMORY_NOTE_REMINDER = 'Before you finish, consider whether {person} just told you anything worth remembering, above all how they want you to be or not be '
-  + '(what to call them, what never to say, what they want more or less of). If so, add it in the memory note as <memory> describes, with "said" copied from their message. '
-  + 'If not, leave the note\'s operations empty: never make up a memory to fill it.';
+export const MEMORY_NOTE_REMINDER = 'Before you finish, consider whether {person} just told you anything worth remembering beyond this conversation, above all how they want you to be or not be '
+  + '(what to call them, what never to say, what they want more or less of), or something lasting or significant about them or the people in their life. '
+  + 'If so, add it (or update the memory it changes) in the memory note as <memory> describes, with "said" copied from their message. '
+  + 'Most replies need none: leave the note\'s operations empty rather than keep anything passing or minor, and never make up a memory to fill it.';
 
 export const VOICE_REMINDER = 'Voice for this reply: stay in your textual style. Speak in warm, rhythmic, everyday conversational English—like a sharp, grounded friend talking out loud.';
 

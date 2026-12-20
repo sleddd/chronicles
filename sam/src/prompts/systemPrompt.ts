@@ -21,7 +21,7 @@ import {
   USER_SUMMARY_EMPTY, USER_SUMMARY_SECTION_TITLES, chatNotesBlock,
 } from './pipelineTexts.js';
 import { AGE_RULES, EATING_SAFE_RULES, MEDICAL_RULES, SAFE_CONVERSATION_RULES, saveCommandRules, type SaveTargets } from '@chronicles/shared';
-import { KEEP_GOING_LINE, LEAD_LINE, MEMORY_NOTE_REMINDER, SPOKE_TODAY_LINE, TALKED_TODAY_LINE, TODAY_LINE, VOICE_REMINDER } from './respondTexts.js';
+import { KEEP_GOING_LINE, LEAD_LINE, LEAD_UNDER_WAY_LINE, MEMORY_NOTE_REMINDER, SPOKE_TODAY_LINE, TALKED_TODAY_LINE, TODAY_LINE, VOICE_REMINDER } from './respondTexts.js';
 import {
   CHARACTER_PROFILE, conversationRules, isRatherNot, savingSection, EXAMPLES, LOOKUP_WITH_CHRONICLES, LOOKUP_WITHOUT_CHRONICLES, memorySection, NEVER_SAY_RULE,
   safetyAndGuardrails, TEXTUAL_STYLE, VOICE_AND_AUDIO,
@@ -222,7 +222,7 @@ export interface TurnPromptOptions {
     /** A new conversation after one earlier today: with its recap, or without one yet. */
     talkedToday?: 'withRecap' | 'withoutRecap';
     /** The message gives little to go on (lead) or not (keep going). */
-    lastWord: 'lead' | 'keepGoing';
+    lastWord: 'lead' | 'leadUnderWay' | 'keepGoing';
   };
 }
 
@@ -246,7 +246,7 @@ export function turnSystemPrompt(options: TurnPromptOptions): string {
   // Last, nearest the reply: who leads this reply, then how to say it
   if (options.respond) {
     parts.push(fill(MEMORY_NOTE_REMINDER));
-    parts.push(fill(options.respond.lastWord === 'lead' ? LEAD_LINE : KEEP_GOING_LINE));
+    parts.push(fill({ lead: LEAD_LINE, leadUnderWay: LEAD_UNDER_WAY_LINE, keepGoing: KEEP_GOING_LINE }[options.respond.lastWord]));
     const reminder = voiceReminder(options.voiceStyle);
     if (reminder) parts.push(reminder);
   }

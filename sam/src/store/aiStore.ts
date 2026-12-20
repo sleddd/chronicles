@@ -31,6 +31,43 @@ import type { Sealed, StoreHost, Stored } from '../contract.js';
 import { AI_ROUTES } from './routes.js';
 import { errorMessage, isPlainObject } from '../util/text.js';
 
+/**
+ * The memories and the user summary, kept between chat turns so a turn doesn't download them again
+ * (every request costs database operations against the plan's quota). Shared by every AiStore on a
+ * host, and only for the account that read them. A read made without `cached` refreshes them; a
+ * memory written or deleted here is put in place; any other write that could change them (and any
+ * write refused) drops them. Changes made on another device show within CACHE_MS.
+ */
+export const CACHE_MS = 5 * 60_000;
+interface Kept<Value> { account: string; at: number; value: Value }
+interface StoreCache {
+  memories?: Kept<{ memories: Stored<AiMemory>[]; unreadable: number }>;
+  summary?: Kept<(Stored<AiUserSummary> & { compiledAt: string }) | null>;
+}
+const caches = new WeakMap<object, StoreCache>();
+/** Hosts whose server has no POST …/exchange yet (a chat turn is then saved in three requests). */
+const noExchangeRoute = new WeakSet<object>();
+
+/** Forget what was kept for this host (the session ended). */
+export function clearAiStoreCache(host: object): void {
+  caches.delete(host);
+}
+
+/** A turn to save in an exchange: its id, its seq and its value (chained when sealed). */
+export interface ExchangeTurn {
+  id: string;
+  seq: number;
+  turn: Omit<TurnRecord, 'previousTurnHash'>;
+}
+
+export interface ExchangeSaved {
+  /** Each turn's ciphertext, in order (the last is the next turn's link). */
+  ciphertexts: string[];
+  /** The conversation as now stored, or null when it was refused once the turns were saved (`conversationError`). */
+  conversation: OpenedConversation | null;
+  conversationError?: StoreError;
+}
+
 /** Turns are append-only: sealed once. Turns sealed with aiRecordAad (before aiTurnAad) were sealed at this version. */
 export const TURN_VERSION = 1;
 /** A guard against a server that keeps saying there is more. */
@@ -111,10 +148,50 @@ function integrityOf(plain: unknown): ConversationIntegrity | undefined {
 export class AiStore {
   constructor(private readonly host: StoreHost) {}
 
+  // ---- what is kept between turns ----
+
+  private get cache(): StoreCache {
+    let cache = caches.get(this.host);
+    if (!cache) { cache = {}; caches.set(this.host, cache); }
+    return cache;
+  }
+
+  private fresh<Value>(kept: Kept<Value> | undefined): Value | undefined {
+    if (!kept || kept.account !== this.host.accountUserId()) return undefined;
+    return this.host.now().getTime() - kept.at <= CACHE_MS ? kept.value : undefined;
+  }
+
+  private keep<Value>(value: Value): Kept<Value> {
+    return { account: this.host.accountUserId(), at: this.host.now().getTime(), value };
+  }
+
+  private dropCache(): void {
+    caches.delete(this.host);
+  }
+
+  /** The kept memories, changed in place (when there are any, for this account). */
+  private changeKeptMemories(change: (memories: Stored<AiMemory>[]) => Stored<AiMemory>[]): void {
+    const kept = this.cache.memories;
+    if (!kept || kept.account !== this.host.accountUserId()) return;
+    kept.value = { ...kept.value, memories: change(kept.value.memories) };
+  }
+
   // ---- the wire ----
 
-  async call(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<unknown> {
-    const response = await this.host.request({ destination: 'chronicles', method, path, ...(body !== undefined ? { body } : {}) });
+  /**
+   * `keepsCache`: a write that changes neither the memories nor the summary, or one whose caller
+   * puts its result in place; any other write drops what is kept, and so does any write refused.
+   */
+  async call(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown, keepsCache = false): Promise<unknown> {
+    if (method !== 'GET' && !keepsCache) this.dropCache();
+    let response: Awaited<ReturnType<StoreHost['request']>>;
+    try {
+      response = await this.host.request({ destination: 'chronicles', method, path, ...(body !== undefined ? { body } : {}) });
+    } catch (error) {
+      if (method !== 'GET') this.dropCache();
+      throw error;
+    }
+    if (method !== 'GET' && (response.status < 200 || response.status >= 300)) this.dropCache();
     let data: unknown = null;
     try { data = await response.json(); } catch { data = null; }
     if (response.status < 200 || response.status >= 300) {
@@ -188,8 +265,13 @@ export class AiStore {
 
   // ---- memories ----
 
-  /** Every memory that isn't deleted, opened; those that don't open are counted, not returned. */
-  async memories(): Promise<{ memories: Stored<AiMemory>[]; unreadable: number }> {
+  /**
+   * Every memory that isn't deleted, opened; those that don't open are counted, not returned.
+   * `cached`: what was kept, when fresh (a chat turn); otherwise read and kept.
+   */
+  async memories(options: { cached?: boolean } = {}): Promise<{ memories: Stored<AiMemory>[]; unreadable: number }> {
+    const kept = options.cached ? this.fresh(this.cache.memories) : undefined;
+    if (kept) return { memories: [...kept.memories], unreadable: kept.unreadable };
     const rows = await this.listAll<AiMemoryRow>(AI_ROUTES.memories);
     const memories: Stored<AiMemory>[] = [];
     let unreadable = 0;
@@ -202,18 +284,22 @@ export class AiStore {
         unreadable++;
       }
     }
+    this.cache.memories = this.keep({ memories: [...memories], unreadable });
     return { memories, unreadable };
   }
 
   async putMemory(id: string, version: number, memory: AiMemory): Promise<Stored<AiMemory>> {
     const value = aiMemorySchema.parse(memory);
     const sealed = await this.seal('memories', id, version, value);
-    const row = this.row<AiMemoryRow>(await this.call('PUT', AI_ROUTES.memory(id), { ...sealed, version }));
-    return { id, version, createdAt: row?.createdAt ?? this.host.now().toISOString(), updatedAt: row?.updatedAt ?? this.host.now().toISOString(), value };
+    const row = this.row<AiMemoryRow>(await this.call('PUT', AI_ROUTES.memory(id), { ...sealed, version }, true));
+    const saved: Stored<AiMemory> = { id, version, createdAt: row?.createdAt ?? this.host.now().toISOString(), updatedAt: row?.updatedAt ?? this.host.now().toISOString(), value };
+    this.changeKeptMemories(memories => [...memories.filter(memory => memory.id !== id), saved]);
+    return saved;
   }
 
   async deleteMemory(id: string): Promise<void> {
-    await this.call('DELETE', AI_ROUTES.memory(id));
+    await this.call('DELETE', AI_ROUTES.memory(id), undefined, true);
+    this.changeKeptMemories(memories => memories.filter(memory => memory.id !== id));
   }
 
   // ---- letters ----
@@ -247,12 +333,22 @@ export class AiStore {
   /** The summary's id: one row per account, always the same id. */
   private readonly summaryId = AI_USER_SUMMARY_ID;
 
-  async userSummary(): Promise<(Stored<AiUserSummary> & { compiledAt: string }) | null> {
+  /** `cached`: what was kept, when fresh (a chat turn); otherwise read and kept. */
+  async userSummary(options: { cached?: boolean } = {}): Promise<(Stored<AiUserSummary> & { compiledAt: string }) | null> {
+    if (options.cached) {
+      const kept = this.cache.summary;
+      if (this.fresh(kept) !== undefined && kept) return kept.value;
+    }
     const data = await this.call('GET', AI_ROUTES.userSummary);
     const row = isPlainObject(data) ? (data.row as AiUserSummaryRow | null | undefined) ?? null : null;
-    if (!row || !isPlainObject(row) || !row.ciphertext) return null;
+    if (!row || !isPlainObject(row) || !row.ciphertext) {
+      this.cache.summary = this.keep(null);
+      return null;
+    }
     const value = aiUserSummarySchema.parse(await this.open('userSummary', this.summaryId, row.version, row));
-    return { id: row.id, version: row.version, createdAt: row.createdAt, updatedAt: row.updatedAt, compiledAt: row.compiledAt, value };
+    const summary = { id: row.id, version: row.version, createdAt: row.createdAt, updatedAt: row.updatedAt, compiledAt: row.compiledAt, value };
+    this.cache.summary = this.keep(summary);
+    return summary;
   }
 
   /** The stored summary's version without opening it (to replace one that doesn't open), or 0. */
@@ -294,7 +390,7 @@ export class AiStore {
     const parsed = aiConversationSchema.parse(value);
     const integrity: ConversationIntegrity = { summarizedThroughSeq: meta.summarizedThroughSeq, ...(head ? { head } : {}) };
     const sealed = await this.seal('conversations', id, version, { ...parsed, integrity });
-    const stored = this.row<AiConversationRow>(await this.call('PUT', AI_ROUTES.conversation(id), { ...sealed, version, ...meta }));
+    const stored = this.row<AiConversationRow>(await this.call('PUT', AI_ROUTES.conversation(id), { ...sealed, version, ...meta }, true));
     const now = this.host.now().toISOString();
     const row: AiConversationRow = stored ?? {
       id, ...sealed, version, createdAt: now, updatedAt: now, lastTurnAt: null, ...meta,
@@ -448,7 +544,80 @@ export class AiStore {
     const previousTurnHash = previousCiphertext ? await this.host.sha256(previousCiphertext) : '';
     const value: TurnRecord = aiTurnSchema.parse({ ...turn, previousTurnHash });
     const sealed = await this.host.seal(JSON.stringify(value), this.turnAad(conversationId, seq, id));
-    const row = this.row<AiTurnRow>(await this.call('POST', AI_ROUTES.turns(conversationId), { id, seq, ...sealed }));
+    const row = this.row<AiTurnRow>(await this.call('POST', AI_ROUTES.turns(conversationId), { id, seq, ...sealed }, true));
     return { ciphertext: sealed.ciphertext, row };
+  }
+
+  /**
+   * A chat turn saved in one request: `turns` sealed and chained from `previousCiphertext`, appended
+   * in order, then the conversation saved at its next version with `value` (and `change`) and its
+   * new head. A turn refused throws, as appendTurn would. A conversation refused once the turns are
+   * saved is answered as `conversationError`, the turns standing. A server without the route (or an
+   * AI app session whose allowlist predates it) gets the same writes as separate requests.
+   */
+  async saveExchange(
+    opened: OpenedConversation,
+    turns: ExchangeTurn[],
+    previousCiphertext: string | null,
+    value: AiConversation,
+    change: Partial<{ endedAt: string | null; summarizedThroughSeq: number; summaryUpdatedAt: string | null }> = {},
+  ): Promise<ExchangeSaved> {
+    const conversationId = opened.row.id;
+    const sealedTurns: { id: string; seq: number; ciphertext: string; iv: string }[] = [];
+    let previous = previousCiphertext;
+    for (const { id, seq, turn } of turns) {
+      const previousTurnHash = previous ? await this.host.sha256(previous) : '';
+      const record: TurnRecord = aiTurnSchema.parse({ ...turn, previousTurnHash });
+      const sealed = await this.host.seal(JSON.stringify(record), this.turnAad(conversationId, seq, id));
+      sealedTurns.push({ id, seq, ...sealed });
+      previous = sealed.ciphertext;
+    }
+    const last = sealedTurns[sealedTurns.length - 1];
+    const head = await this.headOf(last.seq, last.ciphertext);
+    const { row } = opened;
+    const meta = {
+      startedAt: row.startedAt,
+      endedAt: change.endedAt !== undefined ? change.endedAt : row.endedAt,
+      summarizedThroughSeq: change.summarizedThroughSeq ?? row.summarizedThroughSeq,
+      summaryUpdatedAt: change.summaryUpdatedAt !== undefined ? change.summaryUpdatedAt : row.summaryUpdatedAt,
+    };
+    const version = row.version + 1;
+    const parsed = aiConversationSchema.parse(value);
+    const integrity: ConversationIntegrity = { summarizedThroughSeq: meta.summarizedThroughSeq, head };
+    const sealedConversation = await this.seal('conversations', conversationId, version, { ...parsed, integrity });
+    const conversationBody = { ...sealedConversation, version, ...meta };
+    const ciphertexts = sealedTurns.map(turn => turn.ciphertext);
+    const opening = (stored: AiConversationRow | undefined): OpenedConversation => {
+      const now = this.host.now().toISOString();
+      return { row: stored ?? { id: conversationId, ...sealedConversation, version, createdAt: row.createdAt, updatedAt: now, lastTurnAt: now, ...meta }, value: parsed, integrity };
+    };
+
+    if (!noExchangeRoute.has(this.host)) {
+      try {
+        const data = await this.call('POST', AI_ROUTES.exchange(conversationId), { turns: sealedTurns, conversation: conversationBody }, true);
+        const record = isPlainObject(data) ? data : {};
+        if (isPlainObject(record.conversationError)) {
+          const refused = record.conversationError;
+          const code = typeof refused.error === 'string' ? refused.error : undefined;
+          const status = typeof refused.status === 'number' ? refused.status : 500;
+          return { ciphertexts, conversation: null, conversationError: new StoreError(`The AI store answered ${status}${code ? `: ${code}` : ''}`, status, code) };
+        }
+        return { ciphertexts, conversation: opening(this.row<AiConversationRow>(record.conversation)) };
+      } catch (error) {
+        // Refused before anything was written: a server from before the route (404 Not found), or an allowlist without it (403)
+        const routeMissing = error instanceof StoreError
+          && ((error.status === 404 && error.code !== AI_STORE_NOT_ENABLED && error.code !== 'Conversation not found') || error.status === 403);
+        if (!routeMissing) throw error;
+        noExchangeRoute.add(this.host);
+      }
+    }
+    for (const turn of sealedTurns) await this.call('POST', AI_ROUTES.turns(conversationId), turn, true);
+    try {
+      const stored = this.row<AiConversationRow>(await this.call('PUT', AI_ROUTES.conversation(conversationId), conversationBody, true));
+      return { ciphertexts, conversation: opening(stored) };
+    } catch (error) {
+      if (!(error instanceof StoreError)) throw error;
+      return { ciphertexts, conversation: null, conversationError: error };
+    }
   }
 }

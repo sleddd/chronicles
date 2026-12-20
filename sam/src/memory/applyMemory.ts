@@ -26,6 +26,10 @@ const SAID_MIN_WORDS = 3;
 const SAID_MIN_CHARACTERS = 15;
 /** The loose match (most of the words, in any order) is only for a longer "said". */
 const SAID_MIN_WORDS_FOR_LOOSE_MATCH = 4;
+/** At most this many new memories from one reply: a memory is for what matters, not a log of the conversation. */
+export const MAX_NEW_MEMORIES_PER_TURN = 3;
+/** A new memory whose meaningful words are this much the same as a current one's is the same memory said again. */
+const SAME_MEMORY = 0.8;
 /** Two words count as the same when they share this long a start ("tomato", "tomatoes"). */
 const SHARED_STEM_LENGTH = 4;
 
@@ -118,6 +122,20 @@ export function isSaidByPerson(said: string, personMessages: string[]): boolean 
   return false;
 }
 
+/**
+ * Whether two memories say the same thing: their meaningful words (stopwords aside, a typo or a
+ * word's ending allowed) nearly all shared, both ways — "Joanna, their sister, lives in Leeds"
+ * and "Their sister Joanna lives in Leeds", never "They like coffee" and "They don't like coffee".
+ */
+export function saysTheSame(first: string, second: string): boolean {
+  const firstWords = [...new Set(contentWords(first))];
+  const secondWords = [...new Set(contentWords(second))];
+  if (firstWords.length < 2 || secondWords.length < 2) return normalized(first) === normalized(second);
+  const shared = firstWords.filter(word => secondWords.some(other => sameWord(word, other))).length;
+  const union = firstWords.length + secondWords.length - shared;
+  return shared / union >= SAME_MEMORY;
+}
+
 /** Whether what is remembered is about the words it rests on: the memory's text shares a content word with "said". */
 export function restsOnSaid(memoryText: string, said: string): boolean {
   const saidWords = contentWords(said);
@@ -142,6 +160,7 @@ export async function applyMemoryOperations(options: {
   const { store, operations, personMessages, conversationId, memories: byId } = options;
   const changes: AiMemoryChange[] = [];
   const declined: string[] = [];
+  let added = 0;
 
   for (const operation of operations) {
     try {
@@ -159,8 +178,10 @@ export async function applyMemoryOperations(options: {
     }
     if (operation.op === 'add') {
       if (!restsOnSaid(operation.text, operation.said)) { declined.push('add: the memory isn\'t about what the person said'); return; }
-      const duplicate = [...byId.values()].some(memory => memory.value.state === 'current' && normalized(memory.value.text) === normalized(operation.text));
+      const duplicate = [...byId.values()].some(memory => memory.value.state === 'current' && saysTheSame(memory.value.text, operation.text));
       if (duplicate) { declined.push('add: already remembered'); return; }
+      if (added >= MAX_NEW_MEMORIES_PER_TURN) { declined.push(`add: more than ${MAX_NEW_MEMORIES_PER_TURN} new memories in one reply`); return; }
+      added++;
       const memory: AiMemory = {
         text: operation.text,
         kind: operation.kind,
@@ -210,9 +231,9 @@ export async function applyMemoryOperations(options: {
 
 const sameMemory = (first: AiMemory, second: AiMemory): boolean => JSON.stringify(first) === JSON.stringify(second);
 
-/** The memories by id, listed and opened from the store. */
-export async function memoriesById(store: AiStore): Promise<Map<string, Stored<AiMemory>>> {
-  const { memories } = await store.memories();
+/** The memories by id, listed and opened from the store (`cached`: what was kept, when fresh — a chat turn). */
+export async function memoriesById(store: AiStore, options: { cached?: boolean } = {}): Promise<Map<string, Stored<AiMemory>>> {
+  const { memories } = await store.memories(options);
   return new Map(memories.map(memory => [memory.id, memory]));
 }
 

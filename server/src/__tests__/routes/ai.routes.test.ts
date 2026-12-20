@@ -73,6 +73,10 @@ const STORE_ROUTES: [string, string, unknown?][] = [
   ['get', `/api/ai/conversations/${ID}/turns`],
   ['post', `/api/ai/conversations/${ID}/turns`, { id: TURN_ID, seq: 1, ciphertext: CIPHER, iv: IV }],
   ['put', `/api/ai/conversations/${ID}/turns/${TURN_ID}`, { seq: 1, ciphertext: CIPHER, iv: IV }],
+  ['post', `/api/ai/conversations/${ID}/exchange`, {
+    turns: [{ id: TURN_ID, seq: 1, ciphertext: CIPHER, iv: IV }],
+    conversation: { ...putBody(2), startedAt: T0.toISOString(), endedAt: null, summarizedThroughSeq: 0, summaryUpdatedAt: null },
+  }],
   ['get', '/api/ai/user-summary'],
   ['put', '/api/ai/user-summary', { ...putBody(), compiledAt: T0.toISOString() }],
 ];
@@ -359,6 +363,71 @@ describe('AI store routes', () => {
       (appendAiTurn as any).mockResolvedValueOnce({ row: { id: TURN_ID, conversationId: ID, seq: 1, ciphertext: CIPHER_BYTES, iv: IV_BYTES, createdAt: T0 } });
       const res = await request(app).post(`/api/ai/conversations/${ID}/turns`).send({ id: TURN_ID, seq: 1, ciphertext: 'A'.repeat(AI_SEALED_MAX.turns), iv: IV });
       expect(res.status).toBe(201);
+    });
+
+    describe('POST exchange (a chat turn in one request)', () => {
+      const REPLY_ID = '8b1c2a64-8d1e-4f5a-9b2c-0d1e2f3a4b5c';
+      const turnRow = (id: string, seq: number) => ({ id, conversationId: ID, seq, ciphertext: CIPHER_BYTES, iv: IV_BYTES, createdAt: T0 });
+      const exchange = {
+        turns: [{ id: TURN_ID, seq: 5, ciphertext: CIPHER, iv: IV }, { id: REPLY_ID, seq: 6, ciphertext: CIPHER, iv: IV }],
+        conversation: { ...convBody, version: 3 },
+      };
+      const post = (body: unknown = exchange) => request(app).post(`/api/ai/conversations/${ID}/exchange`).send(body as object);
+
+      it('appends the message and the reply in order, then saves the conversation', async () => {
+        (appendAiTurn as any).mockResolvedValueOnce({ row: turnRow(TURN_ID, 5) }).mockResolvedValueOnce({ row: turnRow(REPLY_ID, 6) });
+        (putAiRecord as any).mockResolvedValue({ row: storedMemory({ version: 3 }) });
+        const res = await post();
+        expect(res.status).toBe(200);
+        expect(res.body.turns.map((t: { seq: number }) => t.seq)).toEqual([5, 6]);
+        expect(res.body.conversation.row).toMatchObject({ id: ID, version: 3 });
+        expect((appendAiTurn as any).mock.calls.map((c: any[]) => [c[1].id, c[1].seq])).toEqual([[TURN_ID, 5], [REPLY_ID, 6]]);
+        expect((appendAiTurn as any).mock.calls[0][2]).toBe(AI_STORE_LIMIT_BYTES);
+        const [, table, input] = (putAiRecord as any).mock.calls[0];
+        expect([table, input.id, input.version]).toEqual(['conversations', ID, 3]);
+        expect(input.readable).toContainEqual({ column: 'summarized_through_seq', value: 4, cast: 'int' });
+        // The conversation is saved only after both turns
+        expect((appendAiTurn as any).mock.invocationCallOrder[1]).toBeLessThan((putAiRecord as any).mock.invocationCallOrder[0]);
+      });
+
+      it('stops at the first turn refused, answered as the turn route would, with the turns saved before it', async () => {
+        (appendAiTurn as any).mockResolvedValueOnce({ row: turnRow(TURN_ID, 5) }).mockResolvedValueOnce('out-of-order');
+        const res = await post();
+        expect(res.status).toBe(409);
+        expect(res.body.error).toBe(AI_TURN_OUT_OF_ORDER);
+        expect(res.body.savedTurns.map((t: { seq: number }) => t.seq)).toEqual([5]);
+        expect(putAiRecord).not.toHaveBeenCalled();
+        (appendAiTurn as any).mockResolvedValueOnce('full');
+        expect((await post()).status).toBe(413);
+      });
+
+      it('a conversation refused after the turns: 200, the turns standing, with conversationError', async () => {
+        (appendAiTurn as any).mockResolvedValueOnce({ row: turnRow(TURN_ID, 5) }).mockResolvedValueOnce({ row: turnRow(REPLY_ID, 6) });
+        (putAiRecord as any).mockResolvedValue('conflict');
+        const res = await post();
+        expect(res.status).toBe(200);
+        expect(res.body.turns).toHaveLength(2);
+        expect(res.body.conversationError).toEqual({ status: 409, error: AI_VERSION_CONFLICT });
+      });
+
+      it('refuses before the database: no turns, three turns, a bad turn, a conversation without its fields', async () => {
+        for (const body of [
+          { ...exchange, turns: [] },
+          { ...exchange, turns: [...exchange.turns, exchange.turns[0]] },
+          { ...exchange, turns: [{ ...exchange.turns[0], seq: 0 }] },
+          { ...exchange, conversation: putBody(3) },
+        ]) expect((await post(body)).status).toBe(400);
+        expect(appendAiTurn).not.toHaveBeenCalled();
+        expect(putAiRecord).not.toHaveBeenCalled();
+      });
+
+      it('two turns at their sealed maximum and the conversation fit the body limit', async () => {
+        (appendAiTurn as any).mockResolvedValue({ row: turnRow(TURN_ID, 5) });
+        (putAiRecord as any).mockResolvedValue({ row: storedMemory() });
+        const big = 'A'.repeat(AI_SEALED_MAX.turns);
+        const res = await post({ ...exchange, turns: exchange.turns.map(t => ({ ...t, ciphertext: big })) });
+        expect(res.status).toBe(200);
+      });
     });
 
     it('a turn is never deleted or patched; the one change is its sealed value, replaced in place', async () => {

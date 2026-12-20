@@ -28,7 +28,7 @@ vi.mock('../../services/privateSettings.js', () => ({
   },
 }));
 
-import { flushUsage, recordUsage, setPriceOverride, usagePrices, clearUsageQueue } from '../../services/aiUsage.js';
+import { flushUsage, recordUsage, setPriceOverride, usagePrices, clearUsageQueue, USAGE_FLUSH_MS } from '../../services/aiUsage.js';
 import { settings as settingsApi } from '../../services/api.js';
 import { clearEncryptedSettings } from '../../hooks/useEncryptedSetting.js';
 import { parseUsageSetting } from '@chronicles/shared';
@@ -65,6 +65,32 @@ describe('recording usage', () => {
     await recordUsage(call({ at: new Date(2026, 10, 30, 23, 30).toISOString() }), cipher);
     await flushUsage();
     expect(stored().months.map(m => m.month)).toEqual(['2026-11']);
+  });
+
+  it('a chat’s calls wait up to five minutes and are written together, the wait never pushed back by more calls', async () => {
+    vi.useFakeTimers();
+    try {
+      void recordUsage(call(), cipher);
+      await vi.advanceTimersByTimeAsync(USAGE_FLUSH_MS - 60_000);
+      void recordUsage(call(), cipher);
+      expect(server.puts).toBe(0);
+      await vi.advanceTimersByTimeAsync(60_000);
+      // The write itself, to its end (it has waits of its own)
+      await vi.runAllTimersAsync();
+      await flushUsage();
+      expect(server.puts).toBe(1);
+      expect(stored().months[0].providers.anthropic!.totals.calls).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('the page hidden: what is gathered is written at once', async () => {
+    void recordUsage(call(), cipher);
+    const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    hidden.mockRestore();
+    await vi.waitFor(() => expect(server.puts).toBe(1));
   });
 
   it('calls close together are written once, together', async () => {

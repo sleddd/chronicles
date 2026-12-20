@@ -185,6 +185,8 @@ export const ASSISTANT_RULES: Rule[] = [
   { method: 'DELETE', path: new RegExp(`^/api/ai/(memories|letters)/${UUID}$`) },
   { method: 'GET', path: new RegExp(`^/api/ai/conversations/${UUID}/turns$`) },
   { method: 'POST', path: new RegExp(`^/api/ai/conversations/${UUID}/turns$`) },
+  // A chat turn in one request: the same appends and conversation save as the two above
+  { method: 'POST', path: new RegExp(`^/api/ai/conversations/${UUID}/exchange$`) },
   { method: 'GET', path: /^\/api\/ai\/user-summary$/ },
   { method: 'PUT', path: /^\/api\/ai\/user-summary$/ },
 

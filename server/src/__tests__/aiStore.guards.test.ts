@@ -63,7 +63,7 @@ describe('An assistant session and the AI store', () => {
 
   it('the AI store rules are exactly these', () => {
     const rules = ASSISTANT_RULES.filter(r => /api\\?\/ai\\?\//.test(r.path.source)).map(r => r.method);
-    expect(rules.sort()).toEqual(['DELETE', 'GET', 'GET', 'GET', 'GET', 'POST', 'PUT', 'PUT']);
+    expect(rules.sort()).toEqual(['DELETE', 'GET', 'GET', 'GET', 'GET', 'POST', 'POST', 'PUT', 'PUT']);
   });
 });
 

@@ -87,8 +87,8 @@ export interface ConversationContext {
 
 /**
  * Reads the chosen conversation and the previous one's recap.
- *  - turns 'sinceRecap': from the last turn the recap covers (the chain's anchor) on, so every turn
- *    after it is checked; 'all': every turn (writing a reply again, which may reach past the recap);
+ *  - turns 'sinceRecap': from VERBATIM_TURNS before the last turn the recap covers on (the turn before them the chain's
+ *    anchor), so every turn after it is checked and the latest turns always go as they were said;
  *    'none': no turns (the readout).
  *  - refreshPreviousRecap: a previous recap that is behind its last turn is written now (a model
  *    call, saved); without it, the recap is used as it stands and a note says so.
@@ -117,7 +117,8 @@ export async function loadConversationContext(options: {
     conversation = await store.openConversation(choice.chosen);
     const covered = choice.chosen.summarizedThroughSeq;
     if (options.turns !== 'none') {
-      const readFrom = options.turns === 'all' ? 0 : Math.max(0, covered - 1);
+      // The last VERBATIM_TURNS the recap covers are read too: the latest turns always go as they were said
+      const readFrom = options.turns === 'all' ? 0 : Math.max(0, covered - VERBATIM_TURNS - 1);
       rows = await store.turnRows(choice.chosen.id, readFrom);
       const records = new Map<string, TurnRecord>();
       for (const row of rows) {
@@ -217,6 +218,8 @@ export async function buildExtendedPrompt(options: {
   lastConversation: ConversationContext['lastConversation'];
   talkedToday: ConversationContext['talkedToday'];
   lastMessage: string | null;
+  /** Earlier turns of this conversation stand before the message (or a recap covers some): a short message carries on, never a fresh hello. */
+  underWay?: boolean;
   saveTargets?: SaveTargets;
   spoken?: boolean;
   touchesRisk?: boolean;
@@ -246,7 +249,7 @@ export async function buildExtendedPrompt(options: {
       // How to respond, this turn: the date, earlier today, and who leads (the message, or the last one when writing again)
       respond: {
         today: longDate(now), talkedToday: options.talkedToday,
-        lastWord: options.lastMessage !== null && givesLittle(options.lastMessage) ? 'lead' : 'keepGoing',
+        lastWord: options.lastMessage !== null && givesLittle(options.lastMessage) ? (options.underWay ? 'leadUnderWay' : 'lead') : 'keepGoing',
       },
     }),
   };

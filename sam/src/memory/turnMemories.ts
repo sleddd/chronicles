@@ -19,10 +19,10 @@ export class TurnMemories {
   /** `replacing`: the memory changes of the reply this turn writes again (none otherwise). */
   constructor(private readonly store: AiStore, private readonly replacing: AiMemoryChange[] = []) {}
 
-  /** The memories as stored, by id (read once; a read that fails is tried again next time). */
+  /** The memories as stored, by id (read once, or kept from an earlier turn while fresh; a read that fails is tried again next time). */
   stored(): Promise<Map<string, Stored<AiMemory>>> {
     if (!this.storedLoad) {
-      this.storedLoad = memoriesById(this.store);
+      this.storedLoad = memoriesById(this.store, { cached: true });
       this.storedLoad.catch(() => { this.storedLoad = null; this.viewLoad = null; });
     }
     return this.storedLoad;

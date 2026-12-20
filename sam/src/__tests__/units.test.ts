@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { isSaidByPerson, restsOnSaid } from '../memory/applyMemory.js';
+import { isSaidByPerson, restsOnSaid, saysTheSame } from '../memory/applyMemory.js';
 import { HiddenNoteFilter, parseMemoryNote } from '../memory/memoryNote.js';
 import { OPENING_PARAGRAPHS, OWNER_RULES } from '../prompts/coreTexts.js';
 import { coreIdentity, namesFor, stableSystemPrompt } from '../prompts/systemPrompt.js';
@@ -64,6 +64,14 @@ describe('The memory note', () => {
     // A slip per word, not different words
     expect(isSaidByPerson('my brother lives in York', ['my sister lives in Leeds'])).toBe(false);
     expect(isSaidByPerson("don't call me buddy", ['dont call me friedn'])).toBe(false);
+  });
+
+  it('a memory that says the same as one already kept is the same memory; a refinement or the opposite is not', () => {
+    expect(saysTheSame('Their sister Joanna lives in Leeds.', 'Joanna, their sister, lives in Leeds')).toBe(true);
+    expect(saysTheSame('Never call them friend.', 'Never call them "friend".')).toBe(true);
+    expect(saysTheSame('They like coffee.', 'They don’t like coffee.')).toBe(false);
+    expect(saysTheSame('They grow tomatoes.', 'They grow cherry tomatoes on the balcony.')).toBe(false);
+    expect(saysTheSame('They have a cat named Pip.', 'They have a dog named Rex.')).toBe(false);
   });
 
   it('what is remembered must be about the words it rests on', () => {

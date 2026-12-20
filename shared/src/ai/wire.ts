@@ -106,6 +106,18 @@ export const postAiTurnSchema = z.object({
   iv: IV_FIELD,
 });
 /**
+ * POST /api/ai/conversations/:id/exchange: a chat turn saved in one request — the person's message and the reply
+ * appended in order (each exactly as POST …/turns would), then the conversation saved with its new head (as PUT
+ * /api/ai/conversations/:id would). It stops at the first turn refused, with that route's answer; a conversation
+ * refused after the turns were saved is answered 200 with `conversationError`, as the turns stand.
+ */
+export const postAiExchangeSchema = z.object({
+  turns: z.array(postAiTurnSchema).min(1).max(2),
+  conversation: putAiConversationSchema,
+});
+export type PostAiExchange = z.infer<typeof postAiExchangeSchema>;
+
+/**
  * PUT /api/ai/conversations/:id/turns/:turnId: the one change a turn ever has — its sealed value replaced when the
  * AI store moves from the master key to the AI data key (Sam's moveToAiKey), with the previous-turn hash it carries
  * recomputed. Only an existing turn, at the same id, conversation and seq; never a new one, and never by the

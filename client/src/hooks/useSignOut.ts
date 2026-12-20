@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext.js';
 import { useEncryption } from '../contexts/EncryptionContext.js';
 import { useEntriesStore } from '../stores/entriesStore.js';
+import { flushUsage } from '../services/aiUsage.js';
 
 /**
  * Sign out of this browser — the person pressed it: drop the master key, end
@@ -17,6 +18,8 @@ export function useSignOut(): () => Promise<void> {
   const navigate = useNavigate();
 
   return useCallback(async () => {
+    // AI usage gathered since the last write, saved while the session still is
+    await flushUsage();
     clearKey();
     clearAll();
     await logout();

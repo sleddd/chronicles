@@ -50,7 +50,7 @@ export const ABOUT_YOU_RATHER_NOT_RULE = 'Leave the subjects {person} would rath
 /** The previous conversation's recap, in a new conversation (EngineTexts.lastConversationLine, verbatim). */
 export const LAST_CONVERSATION_LINE = 'Last conversation ({when}): {about}';
 /** This conversation's own recap, ahead of its recent turns. */
-export const CONVERSATION_RECAP_HEADING = 'Earlier in this conversation (a recap; the turns since follow as messages):';
+export const CONVERSATION_RECAP_HEADING = 'Earlier in this conversation (a recap; the latest turns follow as messages, the first of them covered by it too):';
 
 /**
  * Around what was written down earlier (the user summary's sections, a conversation's recap) where

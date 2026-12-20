@@ -37,7 +37,7 @@ import { namesFor, type Names } from '../prompts/systemPrompt.js';
 import {
   AiHeldError, alternating, completeText, ProviderError, RefusalError, sumUsage, type ModelMessage, type ModelRequest, type RecordedUsage,
 } from '../providers/index.js';
-import { AiStore, SealError, StoreError, type OpenedConversation, type OpenedTurn, type TurnRecord } from '../store/aiStore.js';
+import { AiStore, SealError, StoreError, type ExchangeTurn, type OpenedConversation, type OpenedTurn, type TurnRecord } from '../store/aiStore.js';
 import { titleConversation } from '../summary/conversations.js';
 import { RECAP_EVERY_TURNS, recapConversation } from '../summary/recap.js';
 import { MAX_TURNS_SHOWN, type Tool, type ToolContext } from '../tools/tools.js';
@@ -373,7 +373,8 @@ async function* loadStep(turn: ExtendedTurn, choice: ConversationChoice): AsyncG
   const startedAt = Date.now();
   const usage: RecordedUsage[] = [];
   try {
-    const summary = await store.userSummary();
+    // Kept from an earlier turn while fresh: it changes once a day (or when edited, which drops it)
+    const summary = await store.userSummary({ cached: true });
     const context = await loadConversationContext({
       host, info: turn.info, store, names: turn.names, choice, now: turn.now,
       // Writing a reply again reads every turn: the reply it replaces may be one the recap already covers
@@ -424,8 +425,13 @@ async function* buildStep(turn: ExtendedTurn, choice: ConversationChoice, loaded
     }
   }
   const sinceRecap = answering.filter(entry => entry.row.seq > messagesAfter);
-  const verbatimTurns = sinceRecap.slice(-VERBATIM_TURNS);
-  const leftOut = sinceRecap.length - verbatimTurns.length;
+  // The recap stands in for older turns, but the latest still go as they were said (right after a recap
+  // there were none, and the reply lost what had just been said); not past a recap the person rewrote
+  const recentCovered = conversation?.value.editedByPerson
+    ? []
+    : answering.filter(entry => entry.row.seq <= messagesAfter).slice(-Math.max(0, VERBATIM_TURNS - sinceRecap.length));
+  const verbatimTurns = [...recentCovered, ...sinceRecap.slice(-VERBATIM_TURNS)].slice(-VERBATIM_TURNS);
+  const leftOut = sinceRecap.length - Math.min(sinceRecap.length, VERBATIM_TURNS);
   const messages = alternating([
     ...verbatimTurns.map(entry => textMessage(entry.turn.role === 'person' ? 'user' : 'assistant', entry.turn.content)),
     ...(input.regenerate ? [] : [textMessage('user', withReactions(input.message, input.reactions))]),
@@ -439,6 +445,7 @@ async function* buildStep(turn: ExtendedTurn, choice: ConversationChoice, loaded
     host, settings: turn.settings, names, now, summary: loaded.summary, memories,
     conversationRecap: resetRecap ? undefined : conversation?.value.summary,
     lastConversation: context.lastConversation, talkedToday: context.talkedToday, lastMessage,
+    underWay: covered > 0 || answering.length > (input.regenerate ? 1 : 0),
     saveTargets: input.saveTargets, spoken: input.spoken, touchesRisk: input.touchesRisk, eatingConcern: input.eatingConcern,
   });
   const { system, tools } = prompt;
@@ -551,28 +558,40 @@ async function* saveStep(
   let personTurnId: string | undefined;
   const cancelled = () => input.signal?.aborted === true;
   let replySaved = false;
+  let headProblem: unknown = null;
   try {
     if (!conversation) {
       conversation = await store.putConversation(built.conversationId, 1, { title: '', app: host.app, summary: '', editedByPerson: false }, {
         startedAt: now.toISOString(), endedAt: null, summarizedThroughSeq: 0, summaryUpdatedAt: null,
       });
     }
-    if (!input.regenerate) {
-      personTurnId = newId();
-      seq++;
-      const personTurn = { role: 'person' as const, content: input.message, memoryChanges: [] };
-      previousCiphertext = await store.appendTurn(built.conversationId, personTurnId, seq, personTurn, previousCiphertext);
-      known.set(seq, { ...personTurn, previousTurnHash: '' });
-    }
-    if (!cancelled()) {
-      seq++;
+    const personTurn = input.regenerate ? null : { role: 'person' as const, content: input.message, memoryChanges: [] };
+    if (personTurn) personTurnId = newId();
+    if (cancelled()) {
+      // Cancelled before the reply: the person's message alone, as its own request
+      if (personTurn && personTurnId) {
+        seq++;
+        previousCiphertext = await store.appendTurn(built.conversationId, personTurnId, seq, personTurn, previousCiphertext);
+        known.set(seq, { ...personTurn, previousTurnHash: '' });
+      }
+    } else {
+      // The message, the reply and the conversation's head in one request (each request costs database operations)
       const assistantTurn = {
         role: 'assistant' as const, content: outcome.text, model: outcome.model, memoryChanges, usage: turnUsage(turn.info, outcome),
         sent: await sentRecord(host, outcome, sent),
       };
-      previousCiphertext = await store.appendTurn(built.conversationId, assistantTurnId, seq, assistantTurn, previousCiphertext);
-      known.set(seq, { ...assistantTurn, previousTurnHash: '' });
+      const turns: ExchangeTurn[] = [];
+      if (personTurn && personTurnId) turns.push({ id: personTurnId, seq: seq + 1, turn: personTurn });
+      turns.push({ id: assistantTurnId, seq: seq + turns.length + 1, turn: assistantTurn });
+      // A recap that held the replaced reply is cleared, to be written again
+      const exchange = built.resetRecap
+        ? await store.saveExchange(conversation, turns, previousCiphertext, { ...conversation.value, summary: '' }, { summarizedThroughSeq: 0, summaryUpdatedAt: null })
+        : await store.saveExchange(conversation, turns, previousCiphertext, conversation.value);
+      for (const { turn: saved } of turns) known.set(++seq, { ...saved, previousTurnHash: '' });
+      previousCiphertext = exchange.ciphertexts[exchange.ciphertexts.length - 1];
       replySaved = true;
+      if (exchange.conversation) conversation = exchange.conversation;
+      else headProblem = exchange.conversationError ?? new Error('the conversation wasn\'t saved');
     }
   } catch (error) {
     // Nothing of this reply stays half-kept: its memory changes go back (the reply it would have replaced keeps its own)
@@ -585,28 +604,23 @@ async function* saveStep(
     // Cancelled before the reply was saved: the person's message stays (its head sealed), the reply and its memory changes don't
     await built.memories.undoWritten(memoryChanges).catch(() => 0);
     const kept = personTurnId && previousCiphertext ? `their message kept as turn ${seq}` : 'nothing kept';
-    let headProblem = '';
+    let headNote = '';
     if (personTurnId && previousCiphertext) {
       try {
         await store.updateConversation(conversation, conversation.value, {}, await store.headOf(seq, previousCiphertext));
       } catch (error) {
-        headProblem = `; the conversation's head couldn't be sealed: ${errorMessage(error)}`;
+        headNote = `; the conversation's head couldn't be sealed: ${errorMessage(error)}`;
       }
     }
-    yield stepEvent('save', startedAt, false, `the turn was cancelled before its reply was saved: the reply isn't kept; ${kept}${headProblem}`);
+    yield stepEvent('save', startedAt, false, `the turn was cancelled before its reply was saved: the reply isn't kept; ${kept}${headNote}`);
     return null;
   }
 
   const notes = [`turns saved through ${seq}`];
   const problems: string[] = [];
-  // The conversation's head, sealed (and a recap that held the replaced reply cleared, to be written again)
-  try {
-    const head = await store.headOf(seq, previousCiphertext);
-    conversation = built.resetRecap
-      ? await store.updateConversation(conversation, { ...conversation.value, summary: '' }, { summarizedThroughSeq: 0, summaryUpdatedAt: null }, head)
-      : await store.updateConversation(conversation, conversation.value, {}, head);
-  } catch (error) {
-    problems.push(`the conversation's head couldn't be sealed${built.resetRecap ? ' (and the recap holding the replaced reply wasn\'t cleared)' : ''}: ${errorMessage(error)}`);
+  // The conversation's head, sealed with the turns (and a recap that held the replaced reply cleared, to be written again)
+  if (headProblem !== null) {
+    problems.push(`the conversation's head couldn't be sealed${built.resetRecap ? ' (and the recap holding the replaced reply wasn\'t cleared)' : ''}: ${errorMessage(headProblem)}`);
   }
   if (built.replacing) {
     const replaced = built.replacing.turn.memoryChanges.length;

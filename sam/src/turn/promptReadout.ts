@@ -66,6 +66,8 @@ export async function systemPromptReadout(host: SamHost, options: PromptReadoutO
     host, settings, names, now, summary, memories: new TurnMemories(store),
     conversationRecap: context.conversation?.value.summary,
     lastConversation: context.lastConversation, talkedToday: context.talkedToday, lastMessage: options.message ?? null,
+    // (Its turns aren't read here: a conversation with any turn is under way, as a turn would find it)
+    underWay: !!context.conversation && (context.conversation.row.lastTurnAt !== null || context.conversation.row.summarizedThroughSeq > 0),
     saveTargets: options.saveTargets, spoken: options.spoken, touchesRisk: options.touchesRisk, eatingConcern: options.eatingConcern,
   });
   notes.push(...prompt.problems.map(problem => `Left out: ${problem}.`));

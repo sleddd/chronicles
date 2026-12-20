@@ -3,6 +3,7 @@ import { useAuth } from '../contexts/AuthContext.js';
 import { useEncryption } from '../contexts/EncryptionContext.js';
 import { auth as authApi, lastRequestTime } from '../services/api.js';
 import { flushDrafts } from '../services/drafts.js';
+import { flushUsage } from '../services/aiUsage.js';
 import { ACTIVITY_EVENT, ACTIVITY_STORE_KEY, IDLE_SIGN_OUT_MS, isIdle, lastActivity, markActivity } from '../services/activity.js';
 import { useEndSession } from './useSignOut.js';
 
@@ -66,7 +67,7 @@ export function useIdleSignOut(): { signOutAt: number | null; stay: () => void }
       if (ending) return;
       ending = true;
       // Anything still being typed is sealed first (it is also sealed as it's typed)
-      void flushDrafts().catch(() => {}).then(() => { if (!lockRef.current?.()) void endRef.current(); });  // signed out quietly: no note on the sign-in page
+      void Promise.all([flushDrafts().catch(() => {}), flushUsage()]).then(() => { if (!lockRef.current?.()) void endRef.current(); });  // signed out quietly: no note on the sign-in page
     };
     let warnTimer: ReturnType<typeof setTimeout> | null = null;
     const clearWarning = () => {

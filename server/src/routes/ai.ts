@@ -14,13 +14,13 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import {
   AI_SEALED_MAX, AI_STORE_FULL, AI_STORE_NOT_ENABLED, AI_TURN_OUT_OF_ORDER, AI_VERSION_CONFLICT,
-  aiMemoryRowSchema, disableAiStoreSchema, postAiTurnSchema, resealAiTurnSchema,
+  aiMemoryRowSchema, disableAiStoreSchema, postAiExchangeSchema, postAiTurnSchema, resealAiTurnSchema,
   putAiConversationSchema, putAiLetterSchema, putAiMemorySchema, putAiUserSummarySchema,
 } from '@chronicles/shared';
 import {
   AI_USER_SUMMARY_ID, aiStoreEnabled, aiStoreStatus, appendAiTurn, deleteAiConversation, dropAiStoreTables, ensureAiStoreTables,
   getAiUserSummary, isMissingAiTable, listAiRecords, listAiTurns, putAiRecord, resealAiTurn, switchOffAiStore, tombstoneAiRecord,
-  type AiListedTable, type PutAiRecordResult, type StoredAiRow, type StoredAiTurn,
+  type AiListedTable, type AppendAiTurnResult, type PutAiRecordResult, type StoredAiRow, type StoredAiTurn,
 } from '../db/aiStoreQueries.js';
 import { AI_STORE_LIMIT_BYTES } from '../utils/storageLimits.js';
 import { aiStoreSwitchLimiter } from '../middleware/rateLimiter.js';
@@ -285,6 +285,32 @@ for (const [path, table, schema] of [
 // GET /api/ai/conversations?since=ISO
 router.get('/conversations', listGate, listRoute('conversations'));
 
+/** A conversation saved: its sealed part and its readable fields, at its version. */
+function putConversation(
+  schemaName: string, id: string, data: { version: number; startedAt: string; endedAt: string | null; summarizedThroughSeq: number; summaryUpdatedAt: string | null },
+  sealed: { ciphertext: Buffer; iv: Buffer },
+): Promise<PutAiRecordResult> {
+  return putAiRecord(schemaName, 'conversations', {
+    id, ...sealed, version: data.version,
+    readable: [
+      { column: 'started_at', value: data.startedAt, cast: 'timestamptz' },
+      { column: 'ended_at', value: data.endedAt, cast: 'timestamptz' },
+      { column: 'summarized_through_seq', value: data.summarizedThroughSeq, cast: 'int' },
+      { column: 'summary_updated_at', value: data.summaryUpdatedAt, cast: 'timestamptz' },
+    ],
+  }, AI_STORE_LIMIT_BYTES);
+}
+
+/** A refused turn append as its route answers it (status and body), or null when the turn was saved. */
+function turnRefusal(result: AppendAiTurnResult): { status: number; body: Record<string, unknown> } | null {
+  if (result === 'not-enabled') return { status: 404, body: NOT_ENABLED };
+  if (result === 'no-conversation') return { status: 404, body: { error: 'Conversation not found' } };
+  if (result === 'out-of-order') return { status: 409, body: { error: AI_TURN_OUT_OF_ORDER } };
+  if (result === 'id-taken') return { status: 409, body: { error: 'That turn id is taken' } };
+  if (result === 'full') return { status: 413, body: STORE_FULL };
+  return null;
+}
+
 // PUT /api/ai/conversations/:id — the sealed part (title, app, recap) and its readable fields; same version rule
 router.put('/conversations/:id', async (req, res) => {
   const id = parseId(req, res);
@@ -298,15 +324,7 @@ router.put('/conversations/:id', async (req, res) => {
   const sealed = sealedBytes(res, body.data.ciphertext, body.data.iv);
   if (!sealed) return;
   try {
-    answerPut(res, await putAiRecord(req.auth!.tenantSchemaName, 'conversations', {
-      id, ...sealed, version: body.data.version,
-      readable: [
-        { column: 'started_at', value: body.data.startedAt, cast: 'timestamptz' },
-        { column: 'ended_at', value: body.data.endedAt, cast: 'timestamptz' },
-        { column: 'summarized_through_seq', value: body.data.summarizedThroughSeq, cast: 'int' },
-        { column: 'summary_updated_at', value: body.data.summaryUpdatedAt, cast: 'timestamptz' },
-      ],
-    }, AI_STORE_LIMIT_BYTES));
+    answerPut(res, await putConversation(req.auth!.tenantSchemaName, id, body.data, sealed));
   } catch (error) {
     fail(res, 'save conversation', error, 'Failed to save');
   }
@@ -375,14 +393,61 @@ router.post('/conversations/:id/turns', async (req, res) => {
   try {
     const result = await appendAiTurn(req.auth!.tenantSchemaName,
       { conversationId, id: body.data.id, seq: body.data.seq, ...sealed }, AI_STORE_LIMIT_BYTES);
-    if (result === 'not-enabled') { res.status(404).json(NOT_ENABLED); return; }
-    if (result === 'no-conversation') { res.status(404).json({ error: 'Conversation not found' }); return; }
-    if (result === 'out-of-order') { res.status(409).json({ error: AI_TURN_OUT_OF_ORDER }); return; }
-    if (result === 'id-taken') { res.status(409).json({ error: 'That turn id is taken' }); return; }
-    if (result === 'full') { res.status(413).json(STORE_FULL); return; }
+    const refused = turnRefusal(result);
+    if (refused) { res.status(refused.status).json(refused.body); return; }
+    if (typeof result === 'string') return;
     res.status(result.repeated ? 200 : 201).json({ row: serializeTurn(result.row) });
   } catch (error) {
     fail(res, 'append turn', error, 'Failed to save the turn');
+  }
+});
+
+// POST /api/ai/conversations/:id/exchange { turns, conversation } — a chat turn
+// in one request (each request costs database operations: the session, the
+// store's switch and the write): the person's message and the reply appended in
+// order, then the conversation with its new head. Stops at the first turn
+// refused, answered as POST …/turns would answer it (with `savedTurns`, the
+// ones before it). A conversation refused once the turns are saved is answered
+// 200 with `conversationError` ({ status, error }): the reply stands
+router.post('/conversations/:id/exchange', async (req, res) => {
+  const conversationId = parseId(req, res);
+  if (!conversationId) return;
+  const body = postAiExchangeSchema.safeParse(req.body);
+  if (!body.success) {
+    res.status(400).json({ error: body.error.issues[0].message });
+    return;
+  }
+  const { turns, conversation } = body.data;
+  if (refuseIfTooLarge(res, { seqs: [...turns.map(turn => turn.seq), conversation.summarizedThroughSeq], versions: [conversation.version] })) return;
+  const sealedTurns = turns.map(turn => ({ turn, bytes: decodeSealed(turn.ciphertext), iv: decodeSealed(turn.iv) }));
+  const conversationBytes = { ciphertext: decodeSealed(conversation.ciphertext), iv: decodeSealed(conversation.iv) };
+  if (sealedTurns.some(turn => !turn.bytes || !turn.iv) || !conversationBytes.ciphertext || !conversationBytes.iv) {
+    res.status(400).json({ error: 'Invalid ciphertext' });
+    return;
+  }
+  const schemaName = req.auth!.tenantSchemaName;
+  const saved: ReturnType<typeof serializeTurn>[] = [];
+  try {
+    for (const { turn, bytes, iv } of sealedTurns) {
+      const result = await appendAiTurn(schemaName, { conversationId, id: turn.id, seq: turn.seq, ciphertext: bytes!, iv: iv! }, AI_STORE_LIMIT_BYTES);
+      const refused = turnRefusal(result);
+      if (refused) { res.status(refused.status).json({ ...refused.body, ...(saved.length ? { savedTurns: saved } : {}) }); return; }
+      if (typeof result === 'string') return;
+      saved.push(serializeTurn(result.row));
+    }
+  } catch (error) {
+    fail(res, 'append turn', error, 'Failed to save the turn');
+    return;
+  }
+  try {
+    const result = await putConversation(schemaName, conversationId, conversation, { ciphertext: conversationBytes.ciphertext, iv: conversationBytes.iv });
+    if (result === 'conflict') { res.json({ turns: saved, conversationError: { status: 409, ...VERSION_CONFLICT } }); return; }
+    if (result === 'full') { res.json({ turns: saved, conversationError: { status: 413, ...STORE_FULL } }); return; }
+    if (result === 'not-enabled') { res.json({ turns: saved, conversationError: { status: 404, ...NOT_ENABLED } }); return; }
+    res.json({ turns: saved, conversation: { row: serializeRow(result.row) } });
+  } catch (error) {
+    if (!isMissingAiTable(error)) logError('save conversation', error);
+    res.json({ turns: saved, conversationError: { status: 500, error: 'Failed to save' } });
   }
 });
 
@@ -459,6 +524,6 @@ router.put('/user-summary', async (req, res) => {
 });
 
 /** The largest body a route here takes: a turn at its sealed maximum, with room for the rest of the body. */
-export const AI_BODY_LIMIT_BYTES = AI_SEALED_MAX.turns + 64 * 1024;
+export const AI_BODY_LIMIT_BYTES = 2 * AI_SEALED_MAX.turns + AI_SEALED_MAX.conversations + 64 * 1024;
 
 export default router;

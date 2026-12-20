@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AI_STORE_FULL, AI_STORE_NOT_ENABLED, AI_VERSION_CONFLICT, type AiMemory } from '@chronicles/shared';
 import type { HostRequest, HostResponse, TurnEvent } from '../contract.js';
 import { createSam } from '../sam.js';
-import { AiStore, SealError, StoreError, type TurnRecord } from '../store/aiStore.js';
+import { AiStore, CACHE_MS, SealError, StoreError, type TurnRecord } from '../store/aiStore.js';
 import { standingTurns } from '../summary/recap.js';
 import { collect, FakeHost, messagesOf, sha256Base64, systemTextOf } from '../testing/fakeHost.js';
 import { ReplyFilters } from '../turn/infer.js';
@@ -18,12 +18,12 @@ const storedTurns = (test: Scenario, conversationId: string) =>
 const currentMemories = async (test: Scenario): Promise<AiMemory[]> => (await test.sam.store.memories()).map(memory => memory.value);
 const answer = (status: number, body: unknown): HostResponse => ({ status, json: async () => body, lines: async function* () { /* none */ } });
 
-/** Makes the fake server refuse turn appends (POST …/turns) while `failing` holds. */
+/** Makes the fake server refuse turn appends (POST …/turns, and a chat turn's POST …/exchange) while `failing` holds. */
 function failTurnAppends(test: Scenario): { failing: boolean } {
   const switchboard = { failing: true };
   const handle = test.host.server.handle.bind(test.host.server);
   test.host.server.handle = (request: HostRequest) =>
-    (switchboard.failing && request.method === 'POST' && request.path.endsWith('/turns') ? answer(500, { error: 'failed on purpose' }) : handle(request));
+    (switchboard.failing && request.method === 'POST' && /\/(turns|exchange)$/.test(request.path) ? answer(500, { error: 'failed on purpose' }) : handle(request));
   return switchboard;
 }
 
@@ -200,7 +200,8 @@ describe('The memory note', () => {
     const before = test.host.server.log.length;
     doneOf(await test.turn({ regenerate: true, conversationId: id }));
     const lists = test.host.server.log.slice(before).filter(entry => entry.method === 'GET' && entry.path.startsWith('/api/ai/memories'));
-    expect(lists).toHaveLength(1);
+    // Kept from the turn before (the memory it wrote put in place), so not downloaded again
+    expect(lists).toHaveLength(0);
     // memory_search didn't offer the replaced reply's memory
     expect(JSON.stringify(lastReply(test).messages)).not.toContain('They ran 10k on Saturday.');
     expect((await currentMemories(test)).map(memory => memory.text)).toEqual(['They run on Saturdays.']);
@@ -441,5 +442,67 @@ describe('"Output the full system prompt" shows what a turn sends', () => {
     expect(test.host.providerBodies.length).toBe(calls);
     expect(readout).toContain('The previous conversation\'s recap is behind its last turn');
     expect(readout).toContain('Part 2 is shown as for a next message that says more than a few words');
+  });
+});
+
+describe('A chat turn’s requests to the server', () => {
+  const asked = (test: Scenario, before: number) =>
+    test.host.server.log.slice(before).filter(entry => !entry.path.startsWith('/api/ai/enable')).map(entry => `${entry.method} ${entry.path.split('?')[0]}`);
+
+  it('a turn in an ongoing conversation: the list, its new turns, and the save in one request', async () => {
+    const test = scenario();
+    const id = await exchanges(test, 1);
+    const before = test.host.server.log.length;
+    test.replies = [{ text: 'Reply 2' }];
+    doneOf(await test.turn({ message: 'Message 2', conversationId: id }));
+    expect(asked(test, before)).toEqual([
+      'GET /api/ai/conversations',
+      `GET /api/ai/conversations/${id}/turns`,
+      `POST /api/ai/conversations/${id}/exchange`,
+    ]);
+    // Saved as before: both turns, chained, and the head sealed
+    expect(storedTurns(test, id).map(turn => turn.content)).toEqual(['Message 1', 'Reply 1', 'Message 2', 'Reply 2']);
+    test.replies = [{ text: 'Reply 3' }];
+    expect(stepsOf(await test.turn({ message: 'Message 3', conversationId: id })).every(step => step.ok)).toBe(true);
+  });
+
+  it('the memories and the summary are read again once they are five minutes old', async () => {
+    const test = scenario();
+    const id = await exchanges(test, 1);
+    test.host.advance(CACHE_MS + MINUTE);
+    const before = test.host.server.log.length;
+    test.replies = [{ text: 'Reply 2' }];
+    doneOf(await test.turn({ message: 'Message 2', conversationId: id }));
+    expect(asked(test, before)).toEqual(expect.arrayContaining(['GET /api/ai/memories', 'GET /api/ai/user-summary']));
+  });
+
+  it('a memory changed in the app between turns is what the next turn sees', async () => {
+    const test = scenario();
+    test.replies = [{ text: `Noted.\n${memoryNote([{ op: 'add', kind: 'fact', text: 'They grow tomatoes.', said: 'I grow tomatoes' }])}` }];
+    const id = doneOf(await test.turn({ message: 'I grow tomatoes.' })).conversationId!;
+    const [memory] = await test.sam.store.memories();
+    await test.sam.store.saveMemory({ ...memory.value, text: 'They grow cherry tomatoes.' }, memory);
+    test.replies = [{ toolCalls: [{ name: 'memory_search', input: { query: 'tomatoes' } }] }, { text: 'Cherry ones!' }];
+    doneOf(await test.turn({ message: 'What do I grow?', conversationId: id }));
+    expect(JSON.stringify(lastReply(test).messages)).toContain('They grow cherry tomatoes.');
+  });
+
+  it('a server without the one-request save gets the same writes as separate requests, and isn’t asked again', async () => {
+    const test = scenario();
+    test.host.server.exchangeRoute = false;
+    // The first turn finds the route missing (refused, so what was kept is dropped once)
+    const id = await exchanges(test, 2);
+    expect(test.host.server.log.filter(entry => entry.path.endsWith('/exchange'))).toHaveLength(1);
+    const before = test.host.server.log.length;
+    test.replies = [{ text: 'Reply 3' }];
+    doneOf(await test.turn({ message: 'Message 3', conversationId: id }));
+    expect(asked(test, before)).toEqual([
+      'GET /api/ai/conversations',
+      `GET /api/ai/conversations/${id}/turns`,
+      `POST /api/ai/conversations/${id}/turns`,
+      `POST /api/ai/conversations/${id}/turns`,
+      `PUT /api/ai/conversations/${id}`,
+    ]);
+    expect(storedTurns(test, id).map(turn => turn.content)).toEqual(['Message 1', 'Reply 1', 'Message 2', 'Reply 2', 'Message 3', 'Reply 3']);
   });
 });
