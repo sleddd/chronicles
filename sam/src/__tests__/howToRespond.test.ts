@@ -11,13 +11,14 @@ describe('Extended: how to respond, in the one prompt', () => {
     await test.turn({ message: 'Hello there, I was thinking about the trip again today.' });
     expect(test.bodies('reply')).toHaveLength(1);
     const system = systemTextOf(test.bodies('reply')[0]);
-    const order = ['<character_profile>', '<backstory>', '<textual_style>', '<examples>', '<voice_and_audio>', '<conversation_rules>', '<safety_and_guardrails>', '<memory>'];
+    const order = ['<character_profile>', '<textual_style>', '<examples>', '<voice_and_audio>', '<conversation_rules>', '<saving>', '<safety_and_guardrails>', '<memory>'];
     const positions = order.map(tag => system.indexOf(tag));
     expect(positions.every(position => position >= 0)).toBe(true);
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
-    expect(system).toContain('Name: Sam\nRole: Assistant and companion to Robin\'s life.');
-    expect(system).toContain('much like a Smith from the Netflix movie Atlas or Jarvis from Iron Man');
-    expect(system).toContain('pick up on what someone close to them who cared about them would naturally pick up on');
+    expect(system).toContain('Name: Sam\nRole: You are In-App AI, the companion and assistant built into Chronicles');
+    expect(system).not.toContain('<backstory>');
+    expect(system).toContain('think about the recent conversation and what you know about Robin and use that to craft thoughtful responses');
+    expect(system).toContain('Never use these words or phrases, in any capitalization: "got it", "ha"');
     expect(system).toMatch(/Today is \w+day \d+ \w+ \d{4}\. Every date here is counted from today/);
     expect(lastPart(system)).toContain('For this reply: take the initiative.');
     expect(lastPart(system).trim().split('\n\n').pop()).toBe('Voice for this reply: stay in your textual style. Speak in warm, rhythmic, everyday conversational English—like a sharp, grounded friend talking out loud.');

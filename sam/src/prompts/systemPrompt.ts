@@ -20,7 +20,7 @@ import {
 import { AGE_RULES, EATING_SAFE_RULES, MEDICAL_RULES, SAFE_CONVERSATION_RULES, saveCommandRules, type SaveTargets } from '@chronicles/shared';
 import { KEEP_GOING_LINE, LEAD_LINE, SPOKE_TODAY_LINE, TALKED_TODAY_LINE, TODAY_LINE, VOICE_REMINDER } from './respondTexts.js';
 import {
-  BACKSTORY, CHARACTER_PROFILE, conversationRules, savingSection, EXAMPLES, LOOKUP_WITH_CHRONICLES, LOOKUP_WITHOUT_CHRONICLES, memorySection, NEVER_SAY_RULE,
+  CHARACTER_PROFILE, conversationRules, savingSection, EXAMPLES, LOOKUP_WITH_CHRONICLES, LOOKUP_WITHOUT_CHRONICLES, memorySection, NEVER_SAY_RULE,
   safetyAndGuardrails, TEXTUAL_STYLE, VOICE_AND_AUDIO,
 } from './extendedPrompt.js';
 import { chosenVoice, VOICE_CUES, voiceStyleReminder, voiceStyleTags, voiceStyleText } from './voiceStyles.js';
@@ -158,7 +158,7 @@ export function stableSystemPrompt(options: StablePromptOptions): string {
   }
   // Extended: the owner's character card (extendedPrompt.ts), in their order
   return [
-    CHARACTER_PROFILE, BACKSTORY, ...extendedVoiceSections(options.voice), voiceAndAudio(options.voice?.spoken),
+    CHARACTER_PROFILE, ...extendedVoiceSections(options.voice), voiceAndAudio(options.voice?.spoken),
     conversationRules(options.chroniclesTools ? LOOKUP_WITH_CHRONICLES : LOOKUP_WITHOUT_CHRONICLES),
     savingSection(saveCommandRules(options.saveTargets ?? { topicNames: [], saveFormats: [] }, options.today)),
     ...(notes ? [notes] : []),
