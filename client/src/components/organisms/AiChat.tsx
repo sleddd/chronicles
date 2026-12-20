@@ -332,6 +332,8 @@ export function AiChat() {
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
+  // Inside Smith: the words the microphone is hearing right now, shown in the message box before they settle
+  const [liveWords, setLiveWords] = useState('');
   // "Edit my message": their last message is back in the box, and sending it replaces that exchange
   const [editing, setEditing] = useState(false);
   const [picker, setPicker] = useState<null | { state: 'loading' } | { state: 'error'; message: string } | { state: 'list'; items: ConversationListItem[] }>(null);
@@ -894,7 +896,9 @@ export function AiChat() {
           <Input
             ref={inputRef}
             rows={1}
-            value={input}
+            // While speaking, the words show as they are heard, after what is already written
+            value={liveWords ? (input.trim() ? `${input.trimEnd()} ${liveWords}` : liveWords) : input}
+            readOnly={!!liveWords}
             onChange={event => setInput(event.target.value)}
             onKeyDown={onKeyDown}
             placeholder={chatOn ? `Message ${name}, or /save topic text` : '/save topic text'}
@@ -902,7 +906,7 @@ export function AiChat() {
           />
           {/* Audio first inside Smith, the native app: speak the message (never in a browser) */}
           {voiceOn && nativeSpeechAvailable() && (
-            <ChatMic disabled={busy} onText={heard => setInput(current => (current.trim() ? `${current.trimEnd()} ${heard}` : heard))} />
+            <ChatMic disabled={busy} onLiveWords={setLiveWords} onText={heard => setInput(current => (current.trim() ? `${current.trimEnd()} ${heard}` : heard))} />
           )}
           <PillButton type="button" onClick={() => void send()} disabled={busy || !input.trim()} style={{ minWidth: 0, padding: '9px 16px' }}>
             Send
