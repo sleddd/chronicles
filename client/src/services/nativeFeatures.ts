@@ -165,6 +165,16 @@ export function reportRoute(route: string): void {
   void callNative('nav.setRoute', { route }).catch(() => { /* the tab bar just keeps its last tab */ });
 }
 
+/**
+ * The assistant's name and avatar, for Smith's Sam tab (`nav.setAssistant`). `art` is the
+ * avatar picture's path inside the app (its look's picture, e.g. /assets/orb_wry_sphere-….webp),
+ * or null for the standard drawn orb, which Smith draws itself.
+ */
+export function reportAssistant(assistant: { name: string; look: string; art: string | null }): void {
+  if (!isNativeApp()) return;
+  void callNative('nav.setAssistant', assistant).catch(() => { /* the tab keeps its last look */ });
+}
+
 /** A tab was tapped in Smith: go to its route. Returns the function that stops listening. */
 export function onNativeNavigate(navigate: (route: string) => void): () => void {
   return onNativeEvent<{ route?: unknown }>('nav.go', payload => {

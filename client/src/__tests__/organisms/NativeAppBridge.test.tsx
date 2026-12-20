@@ -7,6 +7,7 @@ import { useDictation } from '../../hooks/useDictation.js';
 import { publicWebOrigin, CHRONICLES_WEB_ORIGIN } from '../../services/publicOrigin.js';
 import { trustedScriptURL } from '../../security/trustedTypes.js';
 import { chroniclesRequester } from '../../services/samHost.js';
+import { useAssistantStore } from '../../stores/assistantStore.js';
 
 let smith: FakeSmith | null = null;
 afterEach(() => { smith?.remove(); smith = null; });
@@ -56,6 +57,25 @@ describe('NativeAppBridge inside Smith', () => {
     fireEvent.click(view.getByText('Journal'));
     await flush();
     expect(smith.calls('nav.setRoute').map(call => call.params.route)).toEqual(['/dashboard', '/assistant', '/journal']);
+  });
+
+  it('tells Smith the assistant\'s name and avatar for the Sam tab, again when either changes', async () => {
+    smith = installFakeSmith();
+    app();
+    await flush();
+    const first = smith.calls('nav.setAssistant').at(-1)!.params;
+    expect(first.name).toBe(useAssistantStore.getState().settings.name);
+    expect(typeof first.look).toBe('string');
+    act(() => useAssistantStore.setState(state => ({ settings: { ...state.settings, name: 'Juniper', look: 'wry_sphere' } })));
+    await flush();
+    const latest = smith.calls('nav.setAssistant').at(-1)!.params;
+    expect(latest.name).toBe('Juniper');
+    expect(latest.look).toBe('wry_sphere');
+    // A look with a picture sends the picture's path inside the app; the standard orb sends none
+    expect(latest.art === null || (typeof latest.art === 'string' && (latest.art as string).startsWith('/'))).toBe(true);
+    act(() => useAssistantStore.setState(state => ({ settings: { ...state.settings, look: 'familiar_sphere' } })));
+    await flush();
+    expect(smith.calls('nav.setAssistant').at(-1)!.params.art).toBeNull();
   });
 
   it('sends outside links to the system and opens its own pages in place', async () => {

@@ -1,7 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { isNativeApp } from '../../services/nativeBridge.js';
-import { onNativeNavigate, openExternalLink, reportRoute } from '../../services/nativeFeatures.js';
+import { onNativeNavigate, openExternalLink, reportAssistant, reportRoute } from '../../services/nativeFeatures.js';
+import { useAssistantStore } from '../../stores/assistantStore.js';
+import { orbArtUrl, orbLook } from '../../utils/orbAvatars.js';
 import { decideLink } from '../../utils/nativeLinks.js';
 
 /*
@@ -26,6 +28,15 @@ function NativeAppBridgeInside() {
   navigateRef.current = navigate;
 
   useEffect(() => { reportRoute(pathname); }, [pathname]);
+
+  // The Sam tab shows the assistant's own name and the avatar chosen for it
+  const assistantName = useAssistantStore(state => state.settings.name);
+  const assistantLook = useAssistantStore(state => state.settings.look);
+  useEffect(() => {
+    const look = orbLook(assistantLook);
+    const art = orbArtUrl(look);
+    reportAssistant({ name: assistantName, look: look.id, art: art ? new URL(art, window.location.href).pathname : null });
+  }, [assistantName, assistantLook]);
 
   useEffect(() => onNativeNavigate(route => navigateRef.current(route)), []);
 
