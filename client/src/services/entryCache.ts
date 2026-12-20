@@ -111,7 +111,24 @@ export async function applyToCache(scope: string, cursor: string, upserts: WireE
 }
 
 /** Erase the browser's copy of every journal (sign-out, account deletion). */
+/**
+ * The account's cache label (the server's `scope`), remembered for this page once a full load or a
+ * check has been told it, so the minute-by-minute check for changes doesn't ask the server for it
+ * every time (one request in two, each a database query against the plan's quota). Forgotten when
+ * the copy is erased, or when the server's answer names another label.
+ */
+let rememberedScope: string | null = null;
+
+export function rememberScope(scope: string | null): void {
+  rememberedScope = scope;
+}
+
+export function knownScope(): string | null {
+  return rememberedScope;
+}
+
 export async function clearEntryCache(): Promise<void> {
+  rememberedScope = null;
   if (!entryCacheAvailable()) return;
   const pending = dbPromise;
   dbPromise = null;

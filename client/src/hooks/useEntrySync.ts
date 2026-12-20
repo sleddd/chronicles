@@ -6,8 +6,12 @@ import { entries as entriesApi } from '../services/api.js';
 import { validEntryRows } from '../utils/entryRows.js';
 import { keyGone } from '../utils/decryptEntries.js';
 
-/** How often an open, visible tab asks what changed */
-export const ENTRY_SYNC_MS = 60_000;
+/**
+ * How often an open, visible tab asks what changed: every five minutes (each check costs database
+ * queries against the plan's quota, and a tab can sit visible behind other windows all day).
+ * Coming back to the tab or focusing it still asks at once.
+ */
+export const ENTRY_SYNC_MS = 5 * 60_000;
 /** Coming back to the tab asks at once, but not more often than this */
 const MIN_GAP_MS = 10_000;
 
@@ -29,7 +33,7 @@ function toEncrypted(e: Record<string, unknown>): EncryptedPost {
 /**
  * Entries written elsewhere — another device, the Chronicles AI app — reach an
  * open tab without signing in again: when the tab comes back into view and
- * once a minute while it's visible, only what changed since this browser's
+ * every five minutes while it's visible, only what changed since this browser's
  * copy is downloaded, opened and merged into the store. An entry this tab
  * holds a newer copy of (a save that landed after the request) is kept.
  * The editor never switches on store updates (JournalView `shownRef`), so

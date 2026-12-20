@@ -124,3 +124,31 @@ describe('entries.getAll with the browser cache', () => {
     expect(await readCache(SCOPE_A)).toBeNull();
   });
 });
+
+describe('checking for changes made elsewhere', () => {
+  it('asks only /changes once the page knows its label, and asks for the label again when told another', async () => {
+    server({ scope: SCOPE_A, cursor: '100', journal: [row(1, 4)] });
+    await entries.getAll();
+
+    const calls = server({ scope: SCOPE_A, cursor: '100', journal: [], changes: { reset: false, scope: SCOPE_A, cursor: '120', entries: [row(2, 5)], deleted: [] } });
+    expect((await entries.changesSince())?.entries.map(e => e.id)).toEqual([2]);
+    expect(calls).toEqual(['/entries/changes?since=100']);
+
+    // The server names another label: nothing is applied, and the next check asks for the label
+    const other = server({ scope: SCOPE_A, cursor: '120', journal: [], changes: { reset: false, scope: SCOPE_B, cursor: '9', entries: [row(7, 5)], deleted: [] } });
+    expect(await entries.changesSince()).toBeNull();
+    expect(other).toEqual(['/entries/changes?since=120']);
+    const again = server({ scope: SCOPE_A, cursor: '120', journal: [], changes: { reset: false, scope: SCOPE_A, cursor: '130', entries: [], deleted: [] } });
+    await entries.changesSince();
+    expect(again).toEqual(['/entries/cursor', '/entries/changes?since=120']);
+  });
+
+  it('forgets the label when the copy is erased', async () => {
+    server({ scope: SCOPE_A, cursor: '100', journal: [row(1, 4)] });
+    await entries.getAll();
+    await clearEntryCache();
+    const calls = server({ scope: SCOPE_A, cursor: '100', journal: [], changes: { reset: false, scope: SCOPE_A, cursor: '110', entries: [], deleted: [] } });
+    expect(await entries.changesSince()).toBeNull();
+    expect(calls).toEqual(['/entries/cursor']);
+  });
+});

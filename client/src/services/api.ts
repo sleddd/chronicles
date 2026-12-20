@@ -5,7 +5,7 @@
 
 import type { AiChatStatus, AnalyticsEvent, PublicShelfItem, PutPublicShelf } from '@shared/validation/schemas.js';
 import { SETTING_EXISTS } from '@shared/validation/schemas.js';
-import { entryCacheAvailable, readCache, replaceCache, applyToCache, type WireEntry } from './entryCache.js';
+import { entryCacheAvailable, readCache, replaceCache, applyToCache, knownScope, rememberScope, type WireEntry } from './entryCache.js';
 import { recordCipher } from './recordCipher.js';
 import { sealSetting } from './settingCipher.js';
 import { sealMarkerHeld, noteSealMarker, legacyMigrationAllowed } from './sealedFormats.js';
@@ -472,6 +472,7 @@ export const entries = {
   getAll: async (): Promise<Record<string, unknown>[]> => {
     if (!entryCacheAvailable()) return allEntryPages();
     const { cursor, scope } = await request<{ cursor: string; scope: string }>('/entries/cursor');
+    rememberScope(scope);
     const cached = await readCache(scope).catch(() => null);
     if (cached) {
       const changes = await request<EntryChanges>(`/entries/changes?since=${cached.cursor}`);
@@ -503,11 +504,17 @@ export const entries = {
    */
   changesSince: async (): Promise<{ entries: WireEntry[]; deleted: number[] } | null> => {
     if (!entryCacheAvailable()) return null;
-    const { scope } = await request<{ cursor: string; scope: string }>('/entries/cursor');
+    // The label is asked for only when this page hasn't been told it yet (/changes names it too)
+    let scope = knownScope();
+    if (!scope) {
+      scope = (await request<{ cursor: string; scope: string }>('/entries/cursor')).scope;
+      rememberScope(scope);
+    }
     const cached = await readCache(scope).catch(() => null);
     if (!cached) return null;
     const changes = await request<EntryChanges>(`/entries/changes?since=${cached.cursor}`);
-    if (changes.reset || changes.scope !== scope) return null;
+    if (changes.scope !== scope) { rememberScope(null); return null; }
+    if (changes.reset) return null;
     await applyToCache(scope, changes.cursor, changes.entries, changes.deleted).catch(() => {});
     return { entries: changes.entries, deleted: changes.deleted };
   },
