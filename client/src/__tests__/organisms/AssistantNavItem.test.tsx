@@ -147,8 +147,9 @@ describe('the assistant on phones and tablets', () => {
     menu.open = false;
     renderAt(<MobileChrome />);
     const orb = screen.getByRole('button', { name: 'Chat with Juniper', hidden: true });
-    const barEnd = orb.parentElement!;
-    expect(barEnd.lastElementChild).toBe(orb);
+    const pair = orb.closest('[data-assistant-header]')!;
+    const barEnd = pair.parentElement!;
+    expect(barEnd.lastElementChild).toBe(pair);
     expect(barEnd.firstElementChild).toHaveAttribute('id', TOP_BAR_SLOT_ID);
     expect(Array.from(barEnd.children).indexOf(screen.getByTestId('bell'))).toBe(1);
   });

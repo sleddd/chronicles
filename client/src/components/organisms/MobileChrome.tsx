@@ -11,6 +11,7 @@ import { useMenuItems, useNavItems, type NavItem } from '../../hooks/useNavItems
 import { useSignOut } from '../../hooks/useSignOut.js';
 import { useNavSections } from '../../hooks/useNavSections.js';
 import { Icon } from '../atoms/core/Icon.jsx';
+import { nativeHas } from '../../services/nativeBridge.js';
 import { AssistantHeader, HeaderOrb, useAssistantMain, useOrbButton } from './AssistantHeader.js';
 import { useEffect } from 'react';
 
@@ -405,6 +406,8 @@ function AssistantMenuItem({ item, shown, onToggle, onClose, go }: {
   const { chatOn, name, open, label, activate } = useAssistantMain(onClose);
   const orbButton = useOrbButton(activate);
   const listId = 'mobile-views-assistant';
+  // Inside Smith on iPhone and iPad the assistant is on the tab bar (and under More), not in this menu
+  if (nativeHas('tabs')) return null;
   return (
     <SectionBox data-open={shown ? '' : undefined} data-assistant-item="">
       <SectionWrap>

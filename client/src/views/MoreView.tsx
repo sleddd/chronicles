@@ -5,6 +5,8 @@ import { SettingsGroup } from '../components/molecules/SettingsGroup.js';
 import { Page, Inner, Head, Title } from '../components/molecules/HistoryKit.js';
 import { MaterialIcon } from '../components/atoms/MaterialIcon.js';
 import { Icon } from '../components/atoms/core/Icon.jsx';
+import { ASSISTANT_SETTINGS_PATH } from '../components/organisms/AssistantHeader.js';
+import { useAssistantName } from '../stores/assistantStore.js';
 import { useMenuItems, type NavItem } from '../hooks/useNavItems.js';
 import { useSignOut } from '../hooks/useSignOut.js';
 
@@ -69,6 +71,7 @@ export function MoreView() {
   const navigate = useNavigate();
   const signOut = useSignOut();
   const { main, settings } = useMenuItems();
+  const assistantName = useAssistantName();
 
   const row = (destination: Destination) => (
     <Row key={destination.key} type="button" $active={destination.active} aria-current={destination.active ? 'page' : undefined}
@@ -87,6 +90,11 @@ export function MoreView() {
             <Title>More</Title>
           </Head>
           <List>
+            {/* The assistant: its page, and its settings */}
+            <SettingsGroup label={assistantName}>
+              {row({ key: 'assistant', label: assistantName, icon: 'auto_awesome', path: '/assistant', active: false })}
+              {row({ key: 'assistant-settings', label: `${assistantName} settings`, icon: 'tune', path: ASSISTANT_SETTINGS_PATH, active: false })}
+            </SettingsGroup>
             {moreGroups(main).map(group => (
               <SettingsGroup key={group.key} label={group.label}>
                 {group.rows.map(row)}

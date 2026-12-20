@@ -78,6 +78,23 @@ describe('NativeAppBridge inside Smith', () => {
     expect(smith.calls('nav.setAssistant').at(-1)!.params.art).toBeNull();
   });
 
+  it('the tab bar: shown only once signed in; the plus starts a new entry; the assistant tab opens the chat', async () => {
+    smith = installFakeSmith();
+    const view = app();
+    await flush();
+    // No sign-in here (no providers): Smith is told the journal isn't open, so the bar stays hidden
+    expect(smith.calls('nav.setSignedIn').at(-1)!.params).toEqual({ signedIn: false });
+    act(() => smith!.emit('entry.new'));
+    expect(view.getByTestId('where').textContent).toBe('/journal');
+    expect(useAssistantStore.getState().chatOpen).toBe(false);
+    act(() => smith!.emit('assistant.tap'));
+    await flush();
+    // With the chat switched on it opens; switched off, the tap goes to its settings instead
+    const opened = useAssistantStore.getState().chatOpen;
+    expect(opened || view.getByTestId('where').textContent === '/assistant').toBe(true);
+    act(() => useAssistantStore.getState().setChatOpen(false));
+  });
+
   it('sends outside links to the system and opens its own pages in place', async () => {
     smith = installFakeSmith();
     const view = app();

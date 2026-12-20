@@ -42,7 +42,10 @@ function menuDestinations() {
 /** The More page's groups: a titled group per section, and the rows of the untitled ones */
 function moreDestinations() {
   renderWithRouter(<MoreView />, { route: '/more' });
-  const groups = screen.getAllByRole('region');
+  // The assistant's own group comes first (its page and its settings); the rest is the menu's
+  const [assistantGroup, ...groups] = screen.getAllByRole('region');
+  expect(assistantGroup).toHaveAttribute('aria-label', 'Sam');
+  expect(within(assistantGroup).getAllByRole('button').map(button => button.querySelector('span:nth-child(2)')?.textContent)).toEqual(['Sam', 'Sam settings']);
   const sections = groups.map(group => ({
     name: group.getAttribute('aria-label') ?? '',
     views: within(group).getAllByRole('button').map(button => button.querySelector('span:nth-child(2)')?.textContent),

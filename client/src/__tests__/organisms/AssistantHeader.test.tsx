@@ -37,6 +37,12 @@ describe('the assistant in the phone top bar', () => {
     expect(useAssistantStore.getState().chatOpen).toBe(false);
   });
 
+  it('the name goes to the assistant\'s settings, and leaves the chat as it is', () => {
+    renderHeader();
+    fireEvent.click(screen.getByRole('button', { name: 'Juniper’s settings' }));
+    expect(useAssistantStore.getState().chatOpen).toBe(false);
+  });
+
   it('nothing while the chat is switched off', () => {
     chat.on = false;
     renderHeader();

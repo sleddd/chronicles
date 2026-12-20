@@ -5,6 +5,7 @@ import { ChatOrb } from '../atoms/ChatOrb.js';
 import { useAiChatSwitch } from '../../hooks/useAiReady.js';
 import { useAssistantStore } from '../../stores/assistantStore.js';
 import { orbLook } from '../../utils/orbAvatars.js';
+import { nativeHas } from '../../services/nativeBridge.js';
 
 /*
  * The assistant's orb and name (the one the person gave it, "Sam" by default), as in the iOS app.
@@ -24,8 +25,7 @@ const BarButton = styled.button`
   align-items: center;
   gap: 8px;
   height: 40px;
-  max-width: 40vw;
-  padding: 0 6px 0 2px;
+  padding: 0 2px;
   border: none;
   border-radius: 20px;
   background: transparent;
@@ -37,11 +37,6 @@ const BarButton = styled.button`
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
   &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-  & > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* The smallest phones: just the orb (its name stays for screen readers) */
-  @media (max-width: 400px) {
-    & > span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
-  }
 `;
 
 /** The rub-to-giggle and the click that isn't a rub (the top bar's orb and the nav item's orb) */
@@ -96,6 +91,33 @@ const ListeningRing = styled.span<{ $late?: boolean }>`
     opacity: ${({ $late }) => ($late ? 0 : 0.7)};
     transform: scale(1.25);
   }
+`;
+
+const HeaderPair = styled.span`
+  display: inline-flex;
+  align-items: center;
+  max-width: 40vw;
+`;
+
+/* The assistant's name in the top bar: its settings. Hidden on the narrowest phones, as the name always was */
+const NameButton = styled.button`
+  min-width: 0;
+  height: 40px;
+  padding: 0 6px 0 4px;
+  border: none;
+  border-radius: 20px;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  font-weight: 300;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  @media (max-width: 400px) { display: none; }
 `;
 
 export function HeaderOrb({ size }: { size: number }) {
@@ -153,11 +175,18 @@ export function useAssistantMain(after?: () => void) {
 export function AssistantHeader() {
   const { chatOn, name, open, label, activate } = useAssistantMain();
   const orbButton = useOrbButton(activate);
-  if (!chatOn) return null;
+  const navigate = useNavigate();
+  // Inside Smith on iPhone and iPad the assistant is on the tab bar at the bottom, not up here
+  if (!chatOn || nativeHas('tabs')) return null;
+  // Two buttons: the orb is the chat (and its listening); the name goes to the assistant's settings
   return (
-    <BarButton type="button" aria-label={label} aria-expanded={open} data-assistant-header="" {...orbButton}>
-      <HeaderOrb size={28} />
-      <span aria-hidden="true">{name}</span>
-    </BarButton>
+    <HeaderPair data-assistant-header="">
+      <BarButton type="button" aria-label={label} aria-expanded={open} {...orbButton}>
+        <HeaderOrb size={28} />
+      </BarButton>
+      <NameButton type="button" aria-label={`${name}’s settings`} onClick={() => navigate(ASSISTANT_SETTINGS_PATH)}>
+        {name}
+      </NameButton>
+    </HeaderPair>
   );
 }

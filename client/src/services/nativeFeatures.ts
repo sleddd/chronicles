@@ -209,11 +209,32 @@ export function reportRoute(route: string): void {
 /**
  * The assistant's name and avatar, for Smith's Sam tab (`nav.setAssistant`). `art` is the
  * avatar picture's path inside the app (its look's picture, e.g. /assets/orb_wry_sphere-….webp),
- * or null for the standard drawn orb, which Smith draws itself.
+ * or null for the standard drawn orb, which Smith draws itself. `state` is what it is doing
+ * (the tab's avatar shows its rings while it listens), and `listeningOn` whether listening is
+ * switched on (also while a reply is on its way).
  */
-export function reportAssistant(assistant: { name: string; look: string; art: string | null }): void {
+export function reportAssistant(assistant: {
+  name: string; look: string; art: string | null;
+  state: 'idle' | 'listening' | 'thinking'; listeningOn: boolean;
+}): void {
   if (!isNativeApp()) return;
   void callNative('nav.setAssistant', assistant).catch(() => { /* the tab keeps its last look */ });
+}
+
+/** Whether the journal is open (signed in and unlocked): Smith shows its tab bar only then (`nav.setSignedIn`). */
+export function reportSignedIn(signedIn: boolean): void {
+  if (!isNativeApp()) return;
+  void callNative('nav.setSignedIn', { signedIn }).catch(() => { /* the tab bar keeps its last state */ });
+}
+
+/** The assistant's tab was tapped in Smith (`assistant.tap`): the chat opens and listens. Returns the function that stops listening. */
+export function onNativeAssistantTap(tapped: () => void): () => void {
+  return onNativeEvent('assistant.tap', () => tapped());
+}
+
+/** The tab bar's plus was tapped in Smith (`entry.new`): a new entry starts. Returns the function that stops listening. */
+export function onNativeNewEntry(start: () => void): () => void {
+  return onNativeEvent('entry.new', () => start());
 }
 
 /** A tab was tapped in Smith: go to its route. Returns the function that stops listening. */
