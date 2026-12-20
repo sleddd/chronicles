@@ -114,7 +114,7 @@ describe('The core identity (ported from Smith)', () => {
   });
 
   it('the voice\'s examples are kept verbatim', () => {
-    expect(coreIdentity(namesFor('Sam'))).toContain('User: I bought another book. I have absolutely nowhere to put it.\nAssistant: Look at you, bringing home another book with nowhere to put it! Those books are about to claim the whole place.');
+    expect(coreIdentity(namesFor('Sam'))).toContain('User: I bought another book. I have absolutely nowhere to put it.\nAssistant: Oh my. A stack on the floor is just a bookshelf that hasn\'t been bought YET, girl. I\'d call that planning ahead.');
   });
 
   it('Standard says plainly what Sam can\'t see; Extended adds the tools, the note and what Sam knows', () => {
