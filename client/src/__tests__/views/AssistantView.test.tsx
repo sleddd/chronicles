@@ -166,12 +166,39 @@ describe('the assistant’s page', () => {
     expect(screen.getByRole('region', { name: 'Critical' })).toHaveTextContent('Allergic to penicillin');
   });
 
+  it('each section of the memories and the summary folds and opens, remembered per browser', async () => {
+    setMode('extended');
+    const { unmount } = view(<AssistantView />);
+    // Summary sections start folded
+    const where = await screen.findByRole('button', { name: /Where things stand/i });
+    expect(where).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText('Busy month, moving soon.')).not.toBeVisible();
+    fireEvent.click(where);
+    expect(where).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Busy month, moving soon.')).toBeVisible();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Memories' }));
+    const events = await screen.findByRole('button', { name: /Events/ });
+    expect(events).toHaveAttribute('aria-expanded', 'false');
+    expect(events).toHaveTextContent('1');
+    expect(screen.getByText('Moving to Leeds in March')).not.toBeVisible();
+    fireEvent.click(events);
+    expect(screen.getByText('Moving to Leeds in March')).toBeVisible();
+    expect(screen.getByText('Allergic to penicillin')).not.toBeVisible();
+
+    unmount();
+    view(<AssistantView />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Memories' }));
+    expect(await screen.findByRole('button', { name: /Events/ })).toHaveAttribute('aria-expanded', 'true');
+  });
+
   it('a memory edited here is saved as the person’s, over the version it was', async () => {
     setMode('extended');
     view(<AssistantView />);
     fireEvent.click(screen.getByRole('tab', { name: 'Memories' }));
     await screen.findByText('Allergic to penicillin');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[1]);
+    fireEvent.click(screen.getByRole('button', { name: /Critical/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     fireEvent.change(screen.getByLabelText('Memory'), { target: { value: 'Allergic to penicillin and amoxicillin' } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
     expect(sam.store.saveMemory).toHaveBeenCalledWith(

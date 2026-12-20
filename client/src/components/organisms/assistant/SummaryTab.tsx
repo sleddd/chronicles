@@ -8,12 +8,15 @@ import { Textarea } from '../../atoms/Textarea.js';
 import { FormField } from '../../molecules/FormField.js';
 import { QuietLink } from '../../molecules/SettingsGroup.js';
 import { ChatMarkdown } from '../../molecules/ChatMarkdown.js';
-import { Actions, Card, CardLabel, Edited, Loading, Note, Prose, problemText } from './parts.js';
+import { Actions, Card, CardLabel, FoldCard, Loading, Note, Prose, problemText } from './parts.js';
 
 /* The daily summary of the person, section by section: what the assistant has in every prompt.
    Each section can be edited (kept as written until the edit is cleared — the daily summary never
    writes over it); Update now writes it again (sam.dailySummary({ force: true })). When it last
    ran, and any failure — the last good summary stays — are shown quietly at the top. */
+
+/** Which sections are open, per browser: all folded to start, so the summary reads one section at a time */
+const FOLDS_KEY = 'assistant-summary-open-v1';
 
 export const SECTION_LABELS: Record<UserSummarySection, string> = {
   whereThingsStand: 'Where things stand',
@@ -104,11 +107,8 @@ export function SummaryTab() {
         </Actions>
       </Card>
       {USER_SUMMARY_SECTIONS.map(section => (
-        <Card key={section} aria-label={SECTION_LABELS[section]}>
-          <CardLabel>
-            <span>{SECTION_LABELS[section]}</span>
-            {edited.has(section) && <Edited>Edited by you</Edited>}
-          </CardLabel>
+        <FoldCard key={section} id={section} storageKey={FOLDS_KEY} title={SECTION_LABELS[section]}
+          aside={edited.has(section) ? 'Edited by you' : !sections[section]?.trim() ? 'Empty' : undefined}>
           {editing === section ? (
             <>
               <FormField label={SECTION_LABELS[section]} htmlFor={`summary-${section}`}>
@@ -132,7 +132,7 @@ export function SummaryTab() {
               </Actions>
             </>
           )}
-        </Card>
+        </FoldCard>
       ))}
     </>
   );

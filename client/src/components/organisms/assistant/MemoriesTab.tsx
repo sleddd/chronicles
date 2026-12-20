@@ -7,9 +7,10 @@ import { Textarea } from '../../atoms/Textarea.js';
 import { Select } from '../../atoms/Select.js';
 import { FormField } from '../../molecules/FormField.js';
 import { QuietLink } from '../../molecules/SettingsGroup.js';
-import { Actions, Card, CardLabel, DeleteLink, Loading, Note, Row, RowMeta, RowTitle, problemText } from './parts.js';
+import { Actions, DeleteLink, FoldCard, Loading, Note, Row, RowMeta, RowTitle, problemText } from './parts.js';
 
-/* What the assistant remembers, grouped by kind (facts, events, topics, critical). Each memory's
+/* What the assistant remembers, grouped by kind (facts, events, topics, critical), each kind a card
+   that opens and folds (with its count). Each memory's
    text, kind and state can be changed (marked as edited by the person, so the daily tidying leaves
    it alone) or it can be deleted. */
 
@@ -19,6 +20,9 @@ type State = AiMemory['state'];
 const KIND_LABELS: Record<Kind, string> = { fact: 'Facts', event: 'Events', topic: 'Topics', critical: 'Critical' };
 const KIND_NAMES: Record<Kind, string> = { fact: 'Fact', event: 'Event', topic: 'Topic', critical: 'Critical' };
 const STATE_NAMES: Record<State, string> = { current: 'Current', superseded: 'Replaced by a newer one', historical: 'In the past' };
+
+/** Which kinds are open, per browser: all folded to start, so the list reads one kind at a time */
+const FOLDS_KEY = 'assistant-memories-open-v1';
 
 const day = (iso: string | undefined) => {
   if (!iso) return '';
@@ -83,8 +87,7 @@ export function MemoriesTab() {
         const ofKind = memories.filter(m => m.value.kind === kind);
         if (!ofKind.length) return null;
         return (
-          <Card key={kind} aria-label={KIND_LABELS[kind]}>
-            <CardLabel><span>{KIND_LABELS[kind]}</span></CardLabel>
+          <FoldCard key={kind} id={kind} storageKey={FOLDS_KEY} title={KIND_LABELS[kind]} aside={ofKind.length}>
             {ofKind.map(memory => (
               <Row key={memory.id}>
                 {editing === memory.id ? (
@@ -126,7 +129,7 @@ export function MemoriesTab() {
                 )}
               </Row>
             ))}
-          </Card>
+          </FoldCard>
         );
       })}
     </>

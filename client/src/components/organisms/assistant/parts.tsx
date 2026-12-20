@@ -1,9 +1,10 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import styled from 'styled-components';
 import { AI_STORE_FULL, AI_STORE_NOT_ENABLED } from '@chronicles/shared';
 import { cardLabel } from '../../../styles/cardLabel.js';
 import { entryRowPlain } from '../../../styles/entryRow.js';
 import { QuietLink } from '../../molecules/SettingsGroup.js';
+import { Icon } from '../../atoms/core/Icon.jsx';
 
 /* Shared pieces of the assistant's page (views/AssistantView.tsx): the card, its label, the list
    rows (the app's one plain row style), the inline confirmation, and the words for a failure. */
@@ -29,6 +30,66 @@ export const CardLabel = styled.h3`
   gap: 12px;
   & > span:last-child:not(:first-child) { margin-left: auto; text-transform: none; letter-spacing: normal; font-weight: 400; }
 `;
+
+/* A foldable card's head: the whole label row is the button, the chevron at its right */
+const FoldHead = styled.button`
+  ${cardLabel}
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin: 0;
+  padding: 0 0 10px;
+  border: none;
+  border-bottom: 1px solid var(--border-subtle);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  &[aria-expanded='false'] { padding-bottom: 0; border-bottom-color: transparent; }
+  &:hover { color: var(--text-secondary); }
+  &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; border-radius: 4px; }
+  .aside { margin-left: auto; text-transform: none; letter-spacing: normal; font-weight: 400; }
+  .aside + .chevron { margin-left: 0; }
+  .chevron { margin-left: auto; display: inline-flex; color: var(--text-muted); transition: transform 160ms ease; }
+  &[aria-expanded='true'] .chevron { transform: rotate(180deg); }
+  @media (prefers-reduced-motion: reduce) { .chevron { transition: none; } }
+`;
+
+const FoldBody = styled.div`
+  margin-top: 16px;
+`;
+
+function readFolds(storageKey: string): Record<string, boolean> {
+  try { return JSON.parse(localStorage.getItem(storageKey) || '{}') as Record<string, boolean>; } catch { return {}; }
+}
+
+/**
+ * A card whose label opens and folds it, so a long page reads one section at a time. Open or
+ * folded is remembered per browser under `storageKey` (`{ [id]: open }`); `defaultOpen` until then.
+ */
+export function FoldCard({ id, storageKey, title, aside, defaultOpen = false, children }: {
+  id: string; storageKey: string; title: ReactNode; aside?: ReactNode; defaultOpen?: boolean; children: ReactNode;
+}) {
+  const [open, setOpen] = useState(() => readFolds(storageKey)[id] ?? defaultOpen);
+  const bodyId = useId();
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    try { localStorage.setItem(storageKey, JSON.stringify({ ...readFolds(storageKey), [id]: next })); } catch { /* storage unavailable */ }
+  };
+  return (
+    <Card aria-label={typeof title === 'string' ? title : undefined}>
+      <h3 style={{ margin: 0 }}>
+        <FoldHead type="button" aria-expanded={open} aria-controls={bodyId} onClick={toggle}>
+          <span>{title}</span>
+          {aside && <span className="aside">{aside}</span>}
+          <span className="chevron" aria-hidden="true"><Icon name="chevron-down" size={18} strokeWidth={1.8} /></span>
+        </FoldHead>
+      </h3>
+      <FoldBody id={bodyId} hidden={!open}>{children}</FoldBody>
+    </Card>
+  );
+}
 
 /* A list's row: flush with the list's edge, a hairline under it, the accent outline on hover */
 export const Row = styled.div<{ $active?: boolean }>`
