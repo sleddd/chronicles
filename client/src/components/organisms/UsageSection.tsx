@@ -28,7 +28,7 @@ import { cardLabel } from '../../styles/cardLabel.js';
  */
 
 const PURPOSE_LABELS: Record<UsagePurpose, string> = {
-  chat: 'Chat', recap: 'Recaps', dailySummary: 'Daily summary', tidy: 'Tidying memories', letter: 'Letters',
+  chat: 'Chat', recap: 'Recaps', title: 'Titles', dailySummary: 'Daily summary', tidy: 'Tidying memories', letter: 'Letters',
 };
 const TURNS_PAGE = 20;
 

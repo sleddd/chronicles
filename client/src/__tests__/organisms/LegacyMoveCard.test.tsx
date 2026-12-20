@@ -14,6 +14,12 @@ vi.mock('@/services/api', async importOriginal => ({
 vi.mock('@/services/imageStorage', () => ({ collectImageKeys: () => [], bestEffortDeleteImages: vi.fn() }));
 vi.mock('@/contexts/EncryptionContext', () => ({ useOptionalEncryption: () => null, useEncryption: () => ({}) }));
 vi.mock('@/contexts/AuthContext', () => ({ useOptionalAuth: () => null }));
+// The whole plan is worked out only once the card is opened: counted
+const planCalls = vi.hoisted(() => ({ count: 0 }));
+vi.mock('@/services/legacyAiMove', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/services/legacyAiMove')>();
+  return { ...actual, planLegacyMove: (...args: Parameters<typeof actual.planLegacyMove>) => { planCalls.count++; return actual.planLegacyMove(...args); } };
+});
 
 import { LegacyMoveCard } from '@/components/organisms/assistant/LegacyMoveCard';
 import { SamProvider } from '@/hooks/useSam';
@@ -55,9 +61,15 @@ const fakeSam = (enabled = true): Sam => {
   return { store: { status: vi.fn(async () => ({ enabled })), importLegacy } } as unknown as Sam;
 };
 
-const view = (extended = true) => render(
-  <ThemeProvider theme={lightTheme}><SamProvider sam={sam}><LegacyMoveCard extended={extended} /></SamProvider></ThemeProvider>,
-);
+/** The card, opened (Show what moves) when it shows */
+const view = (extended = true) => {
+  const rendered = render(
+    <ThemeProvider theme={lightTheme}><SamProvider sam={sam}><LegacyMoveCard extended={extended} /></SamProvider></ThemeProvider>,
+  );
+  const show = screen.queryByRole('button', { name: 'Show what moves' });
+  if (show) fireEvent.click(show);
+  return rendered;
+};
 
 beforeEach(() => {
   api.deleteMany.mockReset();
@@ -73,6 +85,21 @@ beforeEach(() => {
 afterEach(() => { clearAiPrivacy(); });
 
 describe('Move Smith’s AI Memory here', () => {
+  it('closed, it only counts what may move: the move is worked out once it is opened', () => {
+    planCalls.count = 0;
+    render(<ThemeProvider theme={lightTheme}><SamProvider sam={sam}><LegacyMoveCard extended /></SamProvider></ThemeProvider>);
+    const card = screen.getByRole('region', { name: 'Move Smith’s AI Memory here' });
+    // Two memories, a letter and a saved chat (the reminder and the change record never move)
+    expect(card).toHaveTextContent('4 entries from Smith’s AI Memory or saved chats may move into Juniper’s memory.');
+    expect(card).not.toHaveTextContent('Found in Chronicles');
+    // Entries changing while it's closed work nothing out
+    useEntriesStore.setState({ decryptedEntries: [...ENTRIES, post(31, 1, '<p>Another day</p>')] });
+    expect(planCalls.count).toBe(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Show what moves' }));
+    expect(planCalls.count).toBe(1);
+    expect(card).toHaveTextContent('Found in Chronicles: 2 memories, 1 letter and 1 saved chat.');
+  });
+
   it('says what it found and what stays; nothing moves before the tap', async () => {
     view();
     const card = screen.getByRole('region', { name: 'Move Smith’s AI Memory here' });

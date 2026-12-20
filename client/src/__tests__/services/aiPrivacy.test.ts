@@ -581,11 +581,14 @@ describe('every AI feature honours "Don’t share with AI"', () => {
   // the host's reader, which names no hidden topic and sends no hidden entry
   it('the chat sends nothing of the journal itself, and Sam’s reader leaves hidden topics and entries out', () => {
     const chat = read('components/organisms/AiChat.tsx');
+    // Its turns (and what goes with each) are useChatTurn's
+    const turns = read('components/organisms/chat/useChatTurn.ts');
     expect(chat).not.toMatch(/chatReply\(|decryptedEntries/);
+    expect(turns).not.toMatch(/chatReply\(|decryptedEntries/);
     // The topics it names to the model (Standard's own prompt, Extended's save targets) leave hidden ones out
-    expect(chat).toMatch(/topicRefsRef\.current\.filter\(t => t\.id === JOURNAL_PLACEHOLDER_ID \|\| !topicHiddenFromAi\(t\.id\)\)/);
-    expect(chat).toMatch(/const shared = sharedTopics\(\);\s+return chatSystemPrompt\(shared\.map/);
-    expect(chat).toMatch(/const shared = sharedTopics\(\);\s+return \{ topicNames: shared\.map/);
+    expect(turns).toMatch(/topicRefsRef\.current\.filter\(topic => topic\.id === JOURNAL_PLACEHOLDER_ID \|\| !topicHiddenFromAi\(topic\.id\)\)/);
+    expect(turns).toMatch(/const shared = sharedTopics\(\);\s+return chatSystemPrompt\(shared\.map/);
+    expect(turns).toMatch(/const shared = sharedTopics\(\);\s+return \{ topicNames: shared\.map/);
     const reader = read('services/samChronicles.ts');
     expect(reader).toMatch(/visibleToAi\(decryptedEntries\)/);
     expect(reader).toMatch(/topics\.filter\(t => !topicHiddenFromAi\(t\.id\)\)/);

@@ -78,8 +78,7 @@ const PROVIDER_PATHS: Record<AiConfig['provider'], RegExp> = {
   bedrock: /^\/model\/[^/?#]+\/(converse|converse-stream)$/,
 };
 
-/** The smaller model for summaries and tidying, per provider (Bedrock: the chosen model — what an account may call varies). */
-/** The smaller model each provider runs the light jobs on (Smith's LightModels). */
+/** The smaller model each provider runs the light jobs on (Smith's LightModels). Bedrock has none: it uses the chosen model, as what an account may call varies. */
 export const LIGHT_MODELS = { anthropic: 'claude-haiku-5-5', openai: 'gpt-6-luna' } as const;
 
 export function lightModelFor(cfg: Pick<AiConfig, 'provider' | 'model'>): string {

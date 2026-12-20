@@ -6,6 +6,7 @@ import { PillButton } from '../atoms/PillButton.js';
 import { SettingsActionRow } from '../molecules/SettingsGroup.js';
 import { useAssistantSettings } from '../../hooks/useAssistantSettings.js';
 import { useSam } from '../../hooks/useSam.js';
+import { useAssistantStore } from '../../stores/assistantStore.js';
 import { useOptionalAuth } from '../../contexts/AuthContext.js';
 import { useAiPrivacy } from '../../hooks/useAiPrivacy.js';
 import { aiPrivacyLoaded, getAiPrivacy, updateAiPrivacy } from '../../services/aiPrivacy.js';
@@ -114,6 +115,8 @@ export function AssistantModeSwitch() {
     }
     try {
       await sam.store.disable({ keep });
+      // Deleted: the open chat lets go of its conversation
+      if (!keep) useAssistantStore.getState().noteAiDataDeleted();
       if (appProblem) setProblem(`${name} is back to Standard.${appProblem}`);
     } catch (err) {
       setProblem((keep

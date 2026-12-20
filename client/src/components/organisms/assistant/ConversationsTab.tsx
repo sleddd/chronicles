@@ -10,10 +10,12 @@ import { Checkbox } from '../../atoms/core/Checkbox.jsx';
 import { FormField } from '../../molecules/FormField.js';
 import { QuietLink } from '../../molecules/SettingsGroup.js';
 import { ChatMarkdown } from '../../molecules/ChatMarkdown.js';
+import { storedReplyWithheld, WITHHELD_REPLY } from '../../../services/replyScreen.js';
 import { Actions, Card, Loading, Note, Prose, Row, RowButton, RowMeta, RowTitle, problemText } from './parts.js';
 
 /* The stored conversations, newest first: each with its title and recap. Opened, the title and recap
-   can be edited (kept as written), the turns are read only (they are the record, never rewritten),
+   can be edited (kept as written), the turns are read only (they are the record, never rewritten; a
+   stored reply the chat's patterns find harm in shows as withheld, never its text),
    and the conversation can be deleted — turns included — with a choice to delete the memories it
    produced too. */
 
@@ -92,6 +94,8 @@ export function ConversationsTab() {
     setProblem('');
     try {
       await sam.store.deleteConversation(id, { withMemories });
+      // The chat, if it has this one open, lets go of it
+      useAssistantStore.getState().noteAiDataDeleted(id);
       setItems(prev => prev?.filter(c => c.id !== id) ?? prev);
       setOpenId(null);
       setDetail(null);
@@ -140,7 +144,9 @@ export function ConversationsTab() {
                 {!detail ? <Loading /> : detail.turns.length === 0 ? <Note>No turns.</Note> : [...detail.turns].sort((a, b) => a.seq - b.seq).map(turn => (
                   <Turn key={turn.id}>
                     <span>{turn.role === 'person' ? 'You' : name}</span>
-                    <Prose>{turn.role === 'assistant' ? <ChatMarkdown text={turn.content} /> : <p style={{ whiteSpace: 'pre-wrap' }}>{turn.content}</p>}</Prose>
+                    <Prose>{turn.role === 'assistant'
+                      ? (storedReplyWithheld(turn.content) ? <p><em>{WITHHELD_REPLY}</em></p> : <ChatMarkdown text={turn.content} />)
+                      : <p style={{ whiteSpace: 'pre-wrap' }}>{turn.content}</p>}</Prose>
                   </Turn>
                 ))}
               </div>

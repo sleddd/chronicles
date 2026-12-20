@@ -10,6 +10,7 @@ import { showFlash } from '../../../services/flashNotice.js';
 import { classifyRisk } from '../../../services/aiAssistant.js';
 import { queueAnalyticsEvent } from '../../../services/analyticsQueue.js';
 import { maxRisk, minorPattern, patternScreen, NO_RISK, type RiskResult } from '../../../utils/chatSafety.js';
+import { screenFinishedReply } from '../../../services/replyScreen.js';
 import { Loading, Note, problemText } from './parts.js';
 import { newestFirst, type StoredLetter } from './letters/letterParts.js';
 import { ALL_LETTERS, LetterInbox, type InboxFilter } from './letters/LetterInbox.js';
@@ -34,6 +35,9 @@ import { LetterCharacters } from './letters/LetterCharacters.js';
  * the rest of the session (the assistant store's minor lock, the one the chat uses). A sign of
  * risk sends the request with `touchesRisk` (Smith's letter safe rules) and shows the chat's
  * support for it — the quiet notice, or the full card for an urgent sign. An empty request is just written.
+ * The letter written is screened as a chat reply is (services/replyScreen.ts: the patterns, then the
+ * classifier for one that touches these subjects, withheld if that review fails) before it shows or
+ * can be read aloud; one withheld is deleted from the store and the chat's withheld notice shows.
  */
 
 /** Said when a letter is refused for a likely minor */
@@ -68,8 +72,8 @@ export function LettersTab() {
   const [note, setNote] = useState('');
   const [writing, setWriting] = useState(false);
   const [saving, setSaving] = useState(false);
-  /** The sign of risk the last request showed, for its support */
-  const [support, setSupport] = useState<RiskResult | null>(null);
+  /** The sign of risk the last request showed (or the letter withheld), for its support */
+  const [support, setSupport] = useState<(RiskResult & { withheld?: boolean }) | null>(null);
   const chosen = writers.find(w => w.id === writerId);
 
   const load = useCallback(async () => {
@@ -109,6 +113,21 @@ export function LettersTab() {
         queueAnalyticsEvent({ event: 'crisis_card_shown', rating, kind: risk.kind }); // as the chat counts it
       }
       const letter = await sam.writeLetter({ prompt, ...(chosen ? { writer: chosen } : {}), ...(touchesRisk ? { touchesRisk: true } : {}) });
+      // Screened before it shows or can be read aloud, as a chat reply is (withheld if the review fails)
+      const harmful = await screenFinishedReply(letter.value.body, prompt, risk.kind ?? 'suicide');
+      if (harmful) {
+        // Stored before it was screened: deleted, and the chat's withheld notice in its place
+        const shown: RiskResult = rating !== 'none' ? risk : { rating: 'concern', kind: harmful };
+        if (rating === 'none') queueAnalyticsEvent({ event: 'crisis_card_shown', rating: 'concern', kind: harmful });
+        setSupport({ ...shown, withheld: true });
+        try {
+          await sam.store.deleteLetter(letter.id);
+        } catch (err) {
+          setWriteProblem(problemText(err, 'The withheld letter couldn’t be deleted. Delete it from the inbox.'));
+          setLetters(prev => newestFirst([letter, ...(prev ?? []).filter(l => l.id !== letter.id)]));
+        }
+        return;
+      }
       setLetters(prev => newestFirst([letter, ...(prev ?? []).filter(l => l.id !== letter.id)]));
       setNote(current => (current === asked ? '' : current));
       // The new letter, open in the inbox
@@ -184,8 +203,8 @@ export function LettersTab() {
       </Switch>
       {problem && <Note $error role="alert" style={{ marginBottom: 16 }}>{problem}</Note>}
       {support && (support.rating === 'urgent'
-        ? <CrisisCard urgent kind={support.kind} style={{ marginBottom: 20 }} />
-        : <div style={{ marginBottom: 20 }}><SupportNotice kind={support.kind} /></div>)}
+        ? <CrisisCard urgent kind={support.kind} withheld={support.withheld} style={{ marginBottom: 20 }} />
+        : <div style={{ marginBottom: 20 }}><SupportNotice kind={support.kind} withheld={support.withheld} /></div>)}
       {pane === 'write' && minorLocked && (
         <Note role="alert">{LETTERS_FOR_ADULTS} The account owner can resume them by signing in again.</Note>
       )}

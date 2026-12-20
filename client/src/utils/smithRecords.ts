@@ -301,23 +301,17 @@ export function readMemoryMetadata(value: unknown): MemoryMetadata | undefined {
   return metadata;
 }
 
-/** Reads an entry from one of Smith's topics (SmithRecord.from). Entries the person added themselves (no smithKind) are typed by topic and tags. */
-export function readSmithEntry(input: SmithEntryInput): SmithEntryReading {
-  const customFields = asObject(input.metadata._customFields);
-  const text = textFromHtml(input.content);
-  if (!text) return { kind: 'empty' };
-  const smithId = uuidOf(customFields.smithId);
-  const id = smithId ?? uuidFromEntry(input.entryId);
-  const idFromEntry = smithId === null;
-  const updatedAt = input.updatedAt.toISOString();
-  const created = isoTime(customFields.createdAt) ?? updatedAt;
+/**
+ * What an entry in one of Smith's topics is, from where it is and its fields alone (its text isn't read):
+ * 'change' for a change record, else Smith's own kind, or — for one the person wrote — what its topic or tags say.
+ */
+export function smithEntryKind(topicName: string, customFields: Record<string, unknown>): string {
   const tags = entryTags(customFields);
   const tagged = (tag: string) => tags.some(existing => sameTag(existing, tag));
   const smithKind = asString(customFields.smithKind);
-  const topic = whichSmithTopic(input.topic) ?? input.topic;
-
+  const topic = whichSmithTopic(topicName) ?? topicName;
   // Smith's change records are for reading in Chronicles; they are not kept
-  if (topic === SMITH_TOPICS.changes || smithKind === 'planChange' || tagged('change')) return { kind: 'change' };
+  if (topic === SMITH_TOPICS.changes || smithKind === 'planChange' || tagged('change')) return 'change';
   // One they wrote themselves: in AI Memory its tags say what it is; in an old topic, the topic
   let byTopic: string;
   switch (topic) {
@@ -329,8 +323,26 @@ export function readSmithEntry(input: SmithEntryInput): SmithEntryReading {
       break;
     default: byTopic = 'fact';
   }
+  return smithKind ?? byTopic;
+}
 
-  switch (smithKind ?? byTopic) {
+/** Reads an entry from one of Smith's topics (SmithRecord.from). Entries the person added themselves (no smithKind) are typed by topic and tags. */
+export function readSmithEntry(input: SmithEntryInput): SmithEntryReading {
+  const customFields = asObject(input.metadata._customFields);
+  const text = textFromHtml(input.content);
+  if (!text) return { kind: 'empty' };
+  const smithId = uuidOf(customFields.smithId);
+  const id = smithId ?? uuidFromEntry(input.entryId);
+  const idFromEntry = smithId === null;
+  const updatedAt = input.updatedAt.toISOString();
+  const created = isoTime(customFields.createdAt) ?? updatedAt;
+  const tags = entryTags(customFields);
+  const smithKind = asString(customFields.smithKind);
+
+  const kind = smithEntryKind(input.topic, customFields);
+  if (kind === 'change') return { kind: 'change' };
+
+  switch (kind) {
     case 'reminder':
       return { kind: 'reminder', id, idFromEntry, text: text.split(/\r?\n/).filter(Boolean).join(' ') };
     case 'dontLearn':

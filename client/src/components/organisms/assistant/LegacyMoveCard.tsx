@@ -8,14 +8,16 @@ import { useAssistantStore } from '../../../stores/assistantStore.js';
 import { useEntriesStore } from '../../../stores/entriesStore.js';
 import { isHiddenFromAi } from '../../../services/aiPrivacy.js';
 import {
-  planHasWork, planLegacyMove, removeOld, runMove, type LegacyMovePlan, type MoveOutcome, type RemoveOutcome,
+  legacyMoveCandidates, planHasWork, planLegacyMove, removeOld, runMove, type LegacyMovePlan, type MoveOutcome, type RemoveOutcome,
 } from '../../../services/legacyAiMove.js';
 import { textFromHtml } from '../../../utils/smithRecords.js';
 
 /*
  * "Move Smith's AI Memory here" — the one-time move of what the assistant kept before its AI store (Smith's
  * AI Memory and older topics, its letters, conversation summaries and saved chats) into the store, on the
- * assistant's Settings tab (services/legacyAiMove.ts). Shown only while there is something to move or remove.
+ * assistant's Settings tab (services/legacyAiMove.ts). Shown only while there may be something to move or remove:
+ * a quick look at where entries are (legacyMoveCandidates) decides that; the whole move is worked out
+ * (planLegacyMove, which reads every candidate's text) only once the card is opened with Show what moves.
  * Two steps, never combined: Move (nothing in Chronicles changes), then — separately, after asking — Remove the
  * old topics (only the entries now in the store, and the topics left empty). Moving needs Extended (the store).
  */
@@ -87,9 +89,14 @@ export function LegacyMoveCard({ extended }: { extended: boolean }) {
   const privacy = useAiPrivacy();
   const labelOf = useEntryLabel();
 
-  const plan = useMemo(() => planLegacyMove({
+  const [expanded, setExpanded] = useState(false);
+  const candidates = useMemo(() => legacyMoveCandidates({
     entries, topics, assistantName: name, hiddenFromAi: metadata => isHiddenFromAi(metadata, privacy),
   }), [entries, topics, name, privacy]);
+  // The whole move is worked out only while the card is open (it reads every candidate's text)
+  const plan = useMemo(() => (expanded ? planLegacyMove({
+    entries, topics, assistantName: name, hiddenFromAi: metadata => isHiddenFromAi(metadata, privacy),
+  }) : null), [expanded, entries, topics, name, privacy]);
 
   const [storeEnabled, setStoreEnabled] = useState<boolean | null>(null);
   const [step, setStep] = useState<'idle' | 'moving' | 'removing'>('idle');
@@ -98,7 +105,7 @@ export function LegacyMoveCard({ extended }: { extended: boolean }) {
   const [asking, setAsking] = useState(false);
   const [problem, setProblem] = useState('');
 
-  const hasWork = planHasWork(plan);
+  const hasWork = plan ? planHasWork(plan) : false;
   useEffect(() => {
     if (!extended || !hasWork) return;
     let live = true;
@@ -107,9 +114,22 @@ export function LegacyMoveCard({ extended }: { extended: boolean }) {
   }, [sam, extended, hasWork]);
 
   const toRemove = moved?.movedEntryIds.length ?? 0;
-  if (!ready || (!hasWork && !moved && !removed)) return null;
+  if (!ready || (candidates === 0 && !moved && !removed)) return null;
+
+  if (!plan) {
+    return (
+      <Card aria-label={`Move Smith’s AI Memory here`}>
+        <CardLabel><span>Move Smith’s AI Memory here</span></CardLabel>
+        <Note>{plural(candidates, 'entry', 'entries')} from Smith’s AI Memory or saved chats may move into {name}’s memory.</Note>
+        <Actions>
+          <PillButton type="button" $variant="neutral" onClick={() => setExpanded(true)}>Show what moves</PillButton>
+        </Actions>
+      </Card>
+    );
+  }
 
   const move = async () => {
+    if (!plan) return;
     setStep('moving');
     setProblem('');
     setRemoved(null);

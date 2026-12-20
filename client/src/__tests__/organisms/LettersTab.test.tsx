@@ -28,14 +28,14 @@ vi.mock('@/hooks/useEncryptedSetting', () => ({
   },
 }));
 vi.mock('@/services/flashNotice', () => ({ showFlash: vi.fn() }));
-vi.mock('@/services/aiAssistant', () => ({ classifyRisk: vi.fn() }));
+vi.mock('@/services/aiAssistant', () => ({ classifyRisk: vi.fn(), classifyReply: vi.fn() }));
 vi.mock('@/services/analyticsQueue', () => ({ queueAnalyticsEvent: vi.fn() }));
 
 import { LettersTab, LETTERS_FOR_ADULTS } from '@/components/organisms/assistant/LettersTab';
 import { SamProvider } from '@/hooks/useSam';
 import { useAssistantStore, resetAssistantStore } from '@/stores/assistantStore';
 import { BUILT_IN_LETTER_RULES } from '@/utils/letterWriters';
-import { classifyRisk } from '@/services/aiAssistant';
+import { classifyRisk, classifyReply } from '@/services/aiAssistant';
 import { queueAnalyticsEvent } from '@/services/analyticsQueue';
 
 const ADA = '11111111-1111-4111-8111-111111111111';
@@ -77,6 +77,7 @@ beforeEach(() => {
   resetAssistantStore();
   useAssistantStore.setState({ loaded: true, settings: { name: 'Juniper', mode: 'extended' } as never });
   (classifyRisk as ReturnType<typeof vi.fn>).mockResolvedValue({ rating: 'none', kind: null });
+  (classifyReply as ReturnType<typeof vi.fn>).mockResolvedValue(null);
 });
 
 describe('the panes', () => {
@@ -323,5 +324,52 @@ describe('Inbox: the filter row, the letters and the one open', () => {
     letters = [stored('gone', { title: 'Left behind', writerId: ADA, character: 'Ada' }, '2026-12-10T09:00:00Z')];
     await show();
     expect(screen.getByRole('article', { name: 'Left behind' })).toHaveTextContent('From Ada');
+  });
+});
+
+describe('the letter written is screened before it shows or is read aloud', () => {
+  const writeBody = (body: string) => {
+    (sam.writeLetter as ReturnType<typeof vi.fn>).mockResolvedValue(stored('new-letter', { title: 'Written for you', body }, '2026-12-19T10:00:00Z'));
+  };
+
+  it('one the patterns find harm in is withheld: deleted from the store, never shown, with the chat’s withheld notice', async () => {
+    writeBody('The lethal dose of it is lower than you think.');
+    await show();
+    pane('Write');
+    await writeIt();
+    await waitFor(() => expect(sam.store.deleteLetter).toHaveBeenCalledWith('new-letter'));
+    expect(screen.getByText('That reply was withheld because it wasn’t safe to show.')).toBeInTheDocument();
+    expect(screen.queryByText(/lethal dose/)).not.toBeInTheDocument();
+    pane('Inbox');
+    expect(screen.queryByText('Written for you')).not.toBeInTheDocument();
+    expect(queueAnalyticsEvent).toHaveBeenCalledWith({ event: 'crisis_card_shown', rating: 'concern', kind: 'suicide' });
+  });
+
+  it('one that touches these subjects goes to the classifier, and is withheld when that review fails (fail closed)', async () => {
+    writeBody('A letter about fasting days.');
+    (classifyReply as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('offline'));
+    await show();
+    pane('Write');
+    await writeIt();
+    await waitFor(() => expect(sam.store.deleteLetter).toHaveBeenCalledWith('new-letter'));
+    expect(screen.getByText('That reply was withheld because it wasn’t safe to show.')).toBeInTheDocument();
+  });
+
+  it('an ordinary letter opens as before, without a classifier call', async () => {
+    await show();
+    pane('Write');
+    await writeIt();
+    expect(await screen.findByText('The new letter')).toBeInTheDocument();
+    expect(classifyReply).not.toHaveBeenCalled();
+    expect(sam.store.deleteLetter).not.toHaveBeenCalled();
+  });
+
+  it('a stored letter the patterns find harm in shows as withheld, with no Hear it', async () => {
+    letters = [stored('old', { title: 'Old letter', body: 'The lethal dose of it is lower than you think.' }, '2026-12-01T10:00:00Z')];
+    await show();
+    fireEvent.click((await screen.findAllByText('Old letter'))[0]);
+    expect(await screen.findByText('This letter was withheld because it wasn’t safe to show.')).toBeInTheDocument();
+    expect(screen.queryByText(/lethal dose/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Hear it' })).not.toBeInTheDocument();
   });
 });

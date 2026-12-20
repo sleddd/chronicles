@@ -14,6 +14,7 @@ import { Actions, DeleteLink, Note, Prose } from '../parts.js';
 import { writerName } from '../../../../utils/letterWriters.js';
 import { useSpeechState } from '../../../../hooks/useSpeech.js';
 import { speak, speechState, stop as stopSpeech, unlockAudio } from '../../../../services/speech.js';
+import { storedReplyWithheld } from '../../../../services/replyScreen.js';
 
 const speechStateTag = () => speechState().tag;
 import {
@@ -287,6 +288,8 @@ function LetterReader({ letter, writers, assistantName, busy, onFavorite, onSave
   const hearing = speech.speaking && speech.tag === tag;
   // Reading another letter (or leaving the letters) stops this one being read
   useEffect(() => () => { if (speechStateTag() === tag) stopSpeech(); }, [tag]);
+  // A letter as written (not edited by them) that the chat's patterns find harm in: never shown or read aloud
+  const withheld = !letter.value.editedByPerson && storedReplyWithheld(letter.value.body);
 
   if (editing) {
     return (
@@ -317,16 +320,20 @@ function LetterReader({ letter, writers, assistantName, busy, onFavorite, onSave
       </ReaderMeta>
       <ReaderTools>
         <FavoriteHeart on={!!letter.value.favorite} onToggle={() => onFavorite(letter)} />
-        <QuietLink type="button" aria-pressed={hearing}
-          onClick={() => { if (hearing) { stopSpeech(); return; } unlockAudio(); speak(letter.value.body, { voice: 'letters', tag }); }}>
-          {hearing ? 'Stop' : 'Hear it'}
-        </QuietLink>
-        <QuietLink type="button" onClick={() => onCopy(letter)}>Copy</QuietLink>
-        <QuietLink type="button" onClick={() => setEditing({ title: letter.value.title, body: letter.value.body })}>Edit</QuietLink>
+        {!withheld && (<>
+          <QuietLink type="button" aria-pressed={hearing}
+            onClick={() => { if (hearing) { stopSpeech(); return; } unlockAudio(); speak(letter.value.body, { voice: 'letters', tag }); }}>
+            {hearing ? 'Stop' : 'Hear it'}
+          </QuietLink>
+          <QuietLink type="button" onClick={() => onCopy(letter)}>Copy</QuietLink>
+          <QuietLink type="button" onClick={() => setEditing({ title: letter.value.title, body: letter.value.body })}>Edit</QuietLink>
+        </>)}
         <DeleteLink onDelete={() => onDelete(letter.id)} />
       </ReaderTools>
       {letter.value.yourMessage?.trim() && <YouWrote><YouWroteLabel>You wrote: </YouWroteLabel>{letter.value.yourMessage}</YouWrote>}
-      <Prose><ChatMarkdown text={letter.value.body} /></Prose>
+      {withheld
+        ? <Note>This letter was withheld because it wasn’t safe to show.</Note>
+        : <Prose><ChatMarkdown text={letter.value.body} /></Prose>}
     </Reader>
   );
 }

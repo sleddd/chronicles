@@ -1,0 +1,106 @@
+import { memo } from 'react';
+import { ChatMarkdown } from '../../molecules/ChatMarkdown.js';
+import { SupportNotice } from '../../molecules/CrisisCard.js';
+import { ChatReplyTools } from '../../molecules/ChatReplyTools.js';
+import { ChatLogReview } from '../ChatLogReview.js';
+import { TurnDevPanel, DEV_PANEL } from '../TurnDevPanel.js';
+import { logReplyNote } from '../../../utils/chatLog.js';
+import type { ChatMessage } from './chatMessages.js';
+import { ErrorText, LinkBtn, Msg, RawText, ReactionBadge, ReplyWrap } from './chatStyles.js';
+
+/*
+ * The chat's thread (AiChat): their messages, the replies with their tools, notes and support notices.
+ * Drawn again only when the messages, the latest reply's tools or what is being read aloud change —
+ * never while a reply streams in (that is LiveReply's), so the replies above aren't parsed again.
+ * The actions come in one object that stays the same from draw to draw.
+ */
+
+export interface ChatListActions {
+  react(message: ChatMessage, emoji: string | null): void;
+  hear(message: ChatMessage): void;
+  stopSpeaking(): void;
+  regenerate(): void;
+  editLast(): void;
+  deleteLast(): void;
+  /** A `/save …` suggestion in a reply goes into the message box (never sent by itself) */
+  putInMessageBox(command: string): void;
+  openEntry(entryId: number): void;
+  openSettings(): void;
+}
+
+export interface ChatMessageListProps {
+  messages: ChatMessage[];
+  /** Hear it on each reply (Extended; Standard stays text only) */
+  canHear: boolean;
+  /** The reply whose tools include Regenerate, Edit my message and Delete (none while a reply is on its way, paused or locked) */
+  latestReplyId: number | null;
+  canRegenerate: boolean;
+  canEdit: boolean;
+  /** Delete withdraws a stored exchange for good: asked first */
+  confirmDelete: boolean;
+  /** The reply being read aloud (`chat-<id>`), or null */
+  speakingTag: string | null;
+  /** A /log reply's review estimates nutrients (not after an eating concern) */
+  estimateNutrition: boolean;
+  actions: ChatListActions;
+}
+
+/** One message in the thread, as it shows */
+function MessageBody({ message, estimateNutrition, actions }: { message: ChatMessage; estimateNutrition: boolean; actions: ChatListActions }) {
+  const savedEntryId = message.savedEntryId;
+  return (<>
+    {message.error ? <ErrorText>{message.text}</ErrorText>
+      : message.raw ? <RawText>{message.text}</RawText>
+      : message.role === 'assistant' && message.logItems ? (<>
+        {logReplyNote(message.text) ? <ChatMarkdown text={logReplyNote(message.text)} onSave={actions.putInMessageBox} />
+          : <p style={{ margin: 0 }}>Here’s what I’d save. Untick anything that’s wrong.</p>}
+        <ChatLogReview items={message.logItems} estimateNutrition={estimateNutrition} />
+      </>)
+      : message.role === 'assistant' ? <ChatMarkdown text={message.text} onSave={actions.putInMessageBox} />
+      : message.text}
+    {savedEntryId !== undefined && (
+      <LinkBtn type="button" onClick={() => actions.openEntry(savedEntryId)}>Open</LinkBtn>
+    )}
+    {message.settingsLink && (
+      <LinkBtn type="button" onClick={actions.openSettings}>Open Settings</LinkBtn>
+    )}
+    {DEV_PANEL && message.dev && <TurnDevPanel dev={message.dev} />}
+  </>);
+}
+
+export const ChatMessageList = memo(function ChatMessageList({
+  messages, canHear, latestReplyId, canRegenerate, canEdit, confirmDelete, speakingTag, estimateNutrition, actions,
+}: ChatMessageListProps) {
+  return (<>
+    {messages.map(message => message.role === 'crisis' ? (
+      <SupportNotice key={message.id} kind={message.kind ?? null} withheld={message.withheld} />
+    ) : message.role === 'assistant' && !message.local && !message.error ? (
+      <ReplyWrap key={message.id}>
+        <Msg $role="assistant" $wrapped>
+          <MessageBody message={message} estimateNutrition={estimateNutrition} actions={actions} />
+          {message.reaction && <ReactionBadge role="img" aria-label={`You reacted ${message.reaction}`}>{message.reaction}</ReactionBadge>}
+        </Msg>
+        <ChatReplyTools
+          text={message.text}
+          reaction={message.reaction ?? null}
+          onReact={emoji => actions.react(message, emoji)}
+          speaking={speakingTag === `chat-${message.id}`}
+          onHear={canHear ? () => actions.hear(message) : undefined}
+          onStop={actions.stopSpeaking}
+          latest={latestReplyId === message.id ? {
+            onRegenerate: canRegenerate ? actions.regenerate : undefined,
+            onEdit: canEdit ? actions.editLast : undefined,
+            onDelete: actions.deleteLast,
+            confirmDelete,
+          } : undefined}
+          sent={message.sent}
+          sentNotKept={message.stored}
+        />
+      </ReplyWrap>
+    ) : (
+      <Msg key={message.id} $role={message.role}>
+        <MessageBody message={message} estimateNutrition={estimateNutrition} actions={actions} />
+      </Msg>
+    ))}
+  </>);
+});

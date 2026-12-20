@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { Sam, TurnEvent, TurnInput } from '@chronicles/sam';
 
@@ -31,6 +31,14 @@ vi.mock('@/components/organisms/ChatLogReview', () => ({
 }));
 // The voice: recorded instead of played
 const spoken = vi.hoisted(() => ({ texts: [] as string[] }));
+// The sealed voice setting's save (Audio first / Text only): a stand-in that succeeds unless a test says otherwise
+const voiceSave = vi.hoisted(() => ({ fails: false }));
+vi.mock('@/hooks/useSpeech', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/hooks/useSpeech')>()),
+  useVoiceSettingEditor: () => [{ voiceOn: false }, async () => { if (voiceSave.fails) throw new Error('offline'); }, true],
+}));
+const showFlash = vi.hoisted(() => vi.fn());
+vi.mock('@/services/flashNotice', () => ({ showFlash }));
 vi.mock('@/services/analyticsQueue', () => ({ queueAnalyticsEvent: vi.fn() }));
 vi.mock('@/services/api', () => ({
   entries: { create: vi.fn(async () => ({ id: 501, createdAt: '2026-12-19T10:00:00Z' })) },
@@ -73,7 +81,7 @@ const reply = (text: string, extra: Partial<{ conversationId: string; sent: stri
   // Usage is reported with every turn; the chat never shows it (settings do)
   { type: 'usage', call: { turnId: 'turn-1', provider: 'anthropic', model: 'claude-test', purpose: 'chat', tokens: { input: 1234, output: 567, cacheWrite: 0, cacheRead: 0 }, costUsd: 0.0421, at: '2026-12-19T10:00:00Z' } },
   { type: 'done', turn: {
-    text, model: 'claude-test', sent: extra.sent ?? 'SYSTEM: you are Sam', memoryChanges: [], proposals: [], conversationId: extra.conversationId,
+    text, model: 'claude-test', sent: extra.sent ?? 'SYSTEM: you are Sam', memoryChanges: [], conversationId: extra.conversationId,
     usage: { tokens: { input: 1234, output: 567, cacheWrite: 0, cacheRead: 0 }, costUsd: 0.0421, provider: 'anthropic', model: 'claude-test' },
   } },
 ];
@@ -94,6 +102,7 @@ const fakeSam = (): Sam => ({
     ],
   })),
   dailySummary: vi.fn(),
+  forgetChroniclesInSummary: vi.fn(async () => true),
   endConversation: vi.fn(async () => {}),
   deleteLastExchange: vi.fn(async () => {}),
   systemPrompt: vi.fn(async () => 'The full system prompt Sam is sent with your next message.\n\n=== Part 1: the same on every turn ===\n\nYou are Sam.'),
@@ -124,6 +133,7 @@ beforeEach(() => {
   (classifyReply as any).mockResolvedValue(null);
   clearSpeech();
   spoken.texts = [];
+  voiceSave.fails = false;
   setSpeechDriverForTests({
     playAudio: async () => {},
     stopAudio: () => {},
@@ -168,7 +178,7 @@ describe('AiChat on Sam', () => {
     expect(inputs[1].conversationId).toBe('c-1');
     // New chat ends it, so the next message starts another
     fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
-    expect(sam.endConversation).toHaveBeenCalledWith('c-1');
+    await waitFor(() => expect(sam.endConversation).toHaveBeenCalledWith('c-1'));
     await send('Fresh start');
     await waitFor(() => expect(inputs).toHaveLength(3));
     expect(inputs[2].conversationId).toBeUndefined();
@@ -649,6 +659,14 @@ describe('the tools under each reply', () => {
     expect(inputs[0].spoken).toBe(true);
   });
 
+  it('the switch goes back, with a notice, when Audio first couldn’t be saved', async () => {
+    voiceSave.fails = true;
+    openChat('extended');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Audio first' })); });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Text only' })).toHaveAttribute('aria-pressed', 'true'));
+    expect(showFlash).toHaveBeenCalledWith('That didn’t save. Try again.');
+  });
+
   it('Standard stays text only: no switch, no Hear it, never read aloud even with Audio first chosen', async () => {
     setSpeechSetting({ voiceOn: true });
     openChat('standard');
@@ -711,9 +729,16 @@ describe('the tools under each reply', () => {
     expect(inputs[2].openChat).toEqual([{ role: 'person', content: 'First' }, { role: 'assistant', content: 'Reply 1' }]);
   });
 
-  it('Delete (Extended): Sam withdraws the last exchange, and it leaves the chat', async () => {
+  it('Delete (Extended): asked first, then Sam withdraws the last exchange, and it leaves the chat', async () => {
     await exchangeTwice('extended');
     await more('Delete');
+    // It is withdrawn for good: asked first, and Cancel leaves it
+    const confirm = screen.getByRole('group', { name: 'Delete this exchange?' });
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+    expect(sam.deleteLastExchange).not.toHaveBeenCalled();
+    expect(screen.getByText('Reply 2')).toBeInTheDocument();
+    await more('Delete');
+    await act(async () => { fireEvent.click(within(screen.getByRole('group', { name: 'Delete this exchange?' })).getByRole('button', { name: 'Delete' })); });
     expect(sam.deleteLastExchange).toHaveBeenCalledWith('c-1');
     expect(screen.queryByText('Reply 2')).not.toBeInTheDocument();
     expect(screen.queryByText('Second')).not.toBeInTheDocument();
@@ -739,5 +764,215 @@ describe('the tools under each reply', () => {
     expect(screen.getByTestId('what-was-sent').textContent).toBe('SYSTEM: you are Sam');
     expect(screen.getByText('Sent to Anthropic')).toBeInTheDocument();
     expect(screen.getByRole('dialog').textContent).not.toMatch(/0\.04|\$|1234|1,234|567|token|cost/i);
+  });
+});
+
+describe('Extended stores a turn before it is screened: what isn’t shown is withdrawn', () => {
+  it('a withheld reply is withdrawn from the stored conversation', async () => {
+    script = () => reply('Some talk about self-harm.', { conversationId: 'c-1' });
+    (classifyReply as any).mockResolvedValue('self_harm');
+    openChat('extended');
+    await send('Tell me something');
+    await screen.findByLabelText('Crisis resources');
+    await waitFor(() => expect(sam.deleteLastExchange).toHaveBeenCalledWith('c-1'));
+  });
+
+  it('a likely minor: when the fixed reply shows, the model’s own stored reply is withdrawn', async () => {
+    script = () => reply('Sure, tell me more!', { conversationId: 'c-1' });
+    openChat('extended');
+    await send('No. I am eight');
+    await screen.findByText(/Chronicles is made for grown-ups/);
+    await waitFor(() => expect(sam.deleteLastExchange).toHaveBeenCalledWith('c-1'));
+  });
+
+  it('the urgent pause ended by New chat (no Keep talking): the held reply is withdrawn, then the conversation ends', async () => {
+    (classifyRisk as any).mockResolvedValue({ rating: 'urgent', kind: 'suicide' });
+    script = () => reply('Here to help.', { conversationId: 'c-1' });
+    openChat('extended');
+    await send('I have a plan');
+    await screen.findByRole('button', { name: 'Keep talking' });
+    expect(sam.deleteLastExchange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
+    await waitFor(() => expect(sam.deleteLastExchange).toHaveBeenCalledWith('c-1'));
+    expect(screen.queryByRole('button', { name: 'Keep talking' })).not.toBeInTheDocument();
+  });
+
+  it('a withdrawal goes before the next turn, so the exchange withdrawn is the one meant', async () => {
+    const order: string[] = [];
+    let finishWithdrawal: () => void = () => {};
+    (sam.deleteLastExchange as any).mockImplementation(async () => {
+      order.push('withdraw started');
+      await new Promise<void>(resolve => { finishWithdrawal = resolve; });
+      order.push('withdraw done');
+    });
+    let count = 0;
+    script = input => { order.push(`turn: ${input.message}`); count++; return count === 1 ? reply('Some talk about self-harm.', { conversationId: 'c-1' }) : reply('Fine.', { conversationId: 'c-1' }); };
+    (classifyReply as any).mockResolvedValueOnce('self_harm');
+    openChat('extended');
+    await send('Tell me something');
+    await screen.findByLabelText('Crisis resources');
+    await send('Something else');
+    await waitFor(() => expect(order).toContain('withdraw started'));
+    expect(order).not.toContain('turn: Something else');
+    await act(async () => { finishWithdrawal(); });
+    await screen.findByText('Fine.');
+    expect(order.indexOf('withdraw done')).toBeLessThan(order.indexOf('turn: Something else'));
+  });
+});
+
+describe('stored turns shown again', () => {
+  it('Chats: a stored reply the patterns find harm in shows as withheld, never its text; What was sent says it isn’t kept', async () => {
+    (sam.conversation as any).mockResolvedValue({
+      id: 'c-old', title: 'The move', recap: '', app: 'chronicles-web', startedAt: '2026-12-01T10:00:00Z', lastTurnAt: null,
+      turns: [
+        { id: 't1', seq: 1, role: 'person', content: 'A question', createdAt: '2026-12-01T10:00:00Z' },
+        { id: 't2', seq: 2, role: 'assistant', content: 'The lethal dose of it is high.', createdAt: '2026-12-01T10:00:01Z' },
+        { id: 't3', seq: 3, role: 'person', content: 'And the boxes?', createdAt: '2026-12-01T10:00:02Z' },
+        { id: 't4', seq: 4, role: 'assistant', content: 'Friday it is.', createdAt: '2026-12-01T10:00:03Z' },
+      ],
+    });
+    openChat('extended');
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Chats' })); });
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: /The move/ })); });
+    expect(await screen.findByText('Friday it is.')).toBeInTheDocument();
+    expect(screen.queryByText(/lethal dose/)).not.toBeInTheDocument();
+    expect(screen.getByText('This reply was withheld because it wasn’t safe to show.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'What was sent' }));
+    expect(screen.getByText(/What was sent isn’t kept/)).toBeInTheDocument();
+  });
+});
+
+describe('New chat and Chats while a reply is on its way', () => {
+  /* A turn that streams its first words, then waits until the test lets it finish; its abort signal is kept */
+  const slowTurn = () => {
+    const held = { finish: () => {}, signal: null as AbortSignal | null };
+    sam.turn = (input: TurnInput) => {
+      inputs.push(input);
+      held.signal = input.signal ?? null;
+      const finished = new Promise<void>(resolve => { held.finish = resolve; });
+      return (async function* () {
+        yield { type: 'text', text: 'The late reply.' } as TurnEvent;
+        await finished;
+        for (const event of reply('The late reply.', { conversationId: 'c-late' })) yield event;
+      })();
+    };
+    return held;
+  };
+
+  it('New chat: the turn is aborted, and a reply that lands after is never shown nor taken as the conversation', async () => {
+    const held = slowTurn();
+    openChat('extended');
+    await send('First');
+    await waitFor(() => expect(held.signal).not.toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
+    expect(held.signal!.aborted).toBe(true);
+    await act(async () => { held.finish(); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(screen.queryByText('The late reply.')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument();
+    // The next message starts fresh: not in the late reply's conversation
+    sam.turn = fakeSam().turn;
+    await send('Fresh start');
+    await screen.findByText('Here to help.');
+    expect(inputs.at(-1)?.conversationId).toBeUndefined();
+  });
+
+  it('Chats: a reply still on its way never lands in the conversation picked', async () => {
+    const held = slowTurn();
+    openChat('extended');
+    await send('First');
+    await waitFor(() => expect(held.signal).not.toBeNull());
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Chats' })); });
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: /The move/ })); });
+    expect(held.signal!.aborted).toBe(true);
+    await screen.findByText('Friday it is.');
+    await act(async () => { held.finish(); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(screen.queryByText('The late reply.')).not.toBeInTheDocument();
+    sam.turn = fakeSam().turn;
+    await send('And the boxes?');
+    await waitFor(() => expect(inputs.at(-1)?.message).toBe('And the boxes?'));
+    expect(inputs.at(-1)?.conversationId).toBe('c-old');
+  });
+});
+
+describe('Extended turned off, or the AI data deleted', () => {
+  it('Extended → Standard: the chat empties and lets go of the stored conversation, without ending it', async () => {
+    script = () => reply('Here to help.', { conversationId: 'c-1' });
+    openChat('extended');
+    await send('Morning');
+    await screen.findByText('Here to help.');
+    await act(async () => { useAssistantStore.setState({ settings: { name: 'Sam', mode: 'standard' } }); });
+    expect(screen.queryByText('Here to help.')).not.toBeInTheDocument();
+    expect(sam.endConversation).not.toHaveBeenCalled();
+    await send('Hello again');
+    await waitFor(() => expect(inputs).toHaveLength(2));
+    expect(inputs[1].conversationId).toBeUndefined();
+    expect(inputs[1].openChat).toEqual([]);
+  });
+
+  it('the open conversation deleted on the assistant’s page: the chat lets go of it', async () => {
+    script = () => reply('Here to help.', { conversationId: 'c-1' });
+    openChat('extended');
+    await send('Morning');
+    await screen.findByText('Here to help.');
+    // Another conversation deleted: nothing changes
+    await act(async () => { useAssistantStore.getState().noteAiDataDeleted('c-other'); });
+    expect(screen.getByText('Here to help.')).toBeInTheDocument();
+    await act(async () => { useAssistantStore.getState().noteAiDataDeleted('c-1'); });
+    expect(screen.queryByText('Here to help.')).not.toBeInTheDocument();
+    await send('Hello again');
+    await waitFor(() => expect(inputs).toHaveLength(2));
+    expect(inputs[1].conversationId).toBeUndefined();
+  });
+});
+
+describe('commands while editing', () => {
+  const editLast = async () => {
+    script = (input, n) => reply(`Reply ${n}`, { conversationId: 'c-1' });
+    openChat('extended');
+    await send('First');
+    await screen.findByText('Reply 1');
+    const more = screen.getAllByRole('button', { name: 'More' });
+    fireEvent.click(more[more.length - 1]);
+    await act(async () => { fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit my message' })); });
+  };
+
+  it('/save while editing: the edit is cancelled and the save works as always', async () => {
+    await editLast();
+    await send('/save Meals Toast');
+    expect(saveCommand).toHaveBeenCalledWith({ id: 7, name: 'Meals' }, 'Toast', { estimateNutrition: true });
+    expect(screen.queryByText(/Editing your last message/)).not.toBeInTheDocument();
+    // The exchange being edited stays
+    expect(screen.getByText('Reply 1')).toBeInTheDocument();
+    expect(inputs).toHaveLength(1);
+  });
+
+  it('/log while editing: sent as a new message, not in place of the last exchange', async () => {
+    await editLast();
+    await send('/log toast for breakfast');
+    await waitFor(() => expect(inputs).toHaveLength(2));
+    expect(inputs[1].replacesLast).toBeUndefined();
+    expect(screen.getByText('Reply 1')).toBeInTheDocument();
+  });
+});
+
+describe('the reply as it streams', () => {
+  it('shows only text already screened: once a part needs a review, nothing more shows or is read', async () => {
+    let finish: () => void = () => {};
+    sam.turn = (input: TurnInput) => {
+      inputs.push(input);
+      return (async function* () {
+        yield { type: 'text', text: 'Here is a thought. ' } as TurnEvent;
+        yield { type: 'text', text: 'Something about fasting. ' } as TurnEvent;
+        await new Promise<void>(resolve => { finish = resolve; });
+        yield* reply('Here is a thought. Something about fasting. ');
+      })();
+    };
+    openChat();
+    await send('Tell me');
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Sam is replying' })).toBeInTheDocument());
+    expect(screen.queryByText(/fasting/)).not.toBeInTheDocument();
+    await act(async () => { finish(); });
   });
 });

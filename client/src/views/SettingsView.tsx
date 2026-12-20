@@ -39,7 +39,8 @@ import { useSignOut } from '../hooks/useSignOut.js';
 import { useAuth } from '../contexts/AuthContext.js';
 import { useEncryption, type PreparedRekey } from '../contexts/EncryptionContext.js';
 import { flushAiMarks, newAiMarkBatch } from '../services/aiPrivacy.js';
-import { findImageRefs, settingsPhotoRefs, checkPhotosReachable } from '../services/rekey.js';
+import { findImageRefs, settingsPhotoRefs, checkPhotosReachable, aiStoreBlocksRekey, rekeyAiStoreUnknown, rekeyBlockedByAiStore } from '../services/rekey.js';
+import { useAssistantStore } from '../stores/assistantStore.js';
 import { Checkbox } from '../components/atoms/Checkbox.js';
 import { useUIStore } from '../stores/uiStore.js';
 import { useEntriesStore } from '../stores/entriesStore.js';
@@ -191,6 +192,12 @@ export function SettingsView() {
   const [rekeyChecked, setRekeyChecked] = useState(false);
   const [preparedRekey, setPreparedRekey] = useState<PreparedRekey | null>(null);
   const [rekeyVia, setRekeyVia] = useState<'password' | 'passkey'>('password');
+  // Re-encrypting is refused while the account has an AI store (services/rekey.ts aiStoreBlocksRekey):
+  // true = it has one, false = it has none, null = not known (asked again when the change is made)
+  const assistantName = useAssistantStore(s => s.settings.name);
+  const extendedOn = useAssistantStore(s => s.settings.mode === 'extended');
+  const extendedEver = useAssistantStore(s => !!s.settings.extendedSince);
+  const [rekeyBlocked, setRekeyBlocked] = useState<boolean | null>(null);
   const { savePrivateSetting, loadPrivateSettings } = usePrivateSettings();
   useInitializeData();
   // The account has a passkey this browser can use: the confirmed actions offer
@@ -426,12 +433,37 @@ export function SettingsView() {
       .catch(() => showFlash('Couldn’t save that setting. Check your connection and try again.'));
   };
 
+  // Asked when the password change opens, so the re-encrypt choice shows whether it can be used
+  useEffect(() => {
+    if (!showPassword) return;
+    let live = true;
+    aiStoreBlocksRekey({ extendedOn, extendedEver })
+      .then(blocked => { if (live) { setRekeyBlocked(blocked); if (blocked) { setRekeyChecked(false); setPreparedRekey(null); } } })
+      .catch(() => { if (live) setRekeyBlocked(null); });
+    return () => { live = false; };
+  }, [showPassword, extendedOn, extendedEver]);
+
   const handleChangePassword = async (via: 'password' | 'passkey' = 'password') => {
     setPwMessage(''); setPwError(false);
     if (newPw !== confirmPw) { setPwMessage('Passwords do not match'); setPwError(true); return; }
     const pwProblem = newPasswordProblem(newPw, { email: user?.email, username: user?.username });
     if (pwProblem) { setPwMessage(pwProblem); setPwError(true); return; }
-    if (rekeyChecked && !preparedRekey) {
+    // Re-encrypting is asked of the server again here, before anything is prepared or sent: with an AI store
+    // the step is skipped and only the password changes
+    let rekeySkipped = false;
+    if (rekeyChecked || preparedRekey) {
+      let blocked: boolean;
+      try {
+        blocked = await aiStoreBlocksRekey({ extendedOn, extendedEver });
+      } catch {
+        setPwMessage(rekeyAiStoreUnknown(assistantName)); setPwError(true); return;
+      }
+      setRekeyBlocked(blocked);
+      if (blocked) { rekeySkipped = true; setRekeyChecked(false); setPreparedRekey(null); }
+    }
+    const rekeyWanted = rekeyChecked && !rekeySkipped;
+    const prepared = rekeySkipped ? null : preparedRekey;
+    if (rekeyWanted && !prepared) {
       // Photos live in the person's own bucket: without its settings here they
       // couldn't be re-encrypted, and would be lost with the old key
       // (checked here, before anything is sent: once it starts, the app is
@@ -463,7 +495,7 @@ export function SettingsView() {
       }
       return;
     }
-    if (preparedRekey) {
+    if (prepared) {
       if (via !== 'passkey' && !currentPw) { setPwMessage('Enter your account password'); setPwError(true); return; }
       if (totpEnabled && !pwCode.trim()) { setPwMessage('Enter a current code from your authenticator'); setPwError(true); return; }
     }
@@ -472,15 +504,15 @@ export function SettingsView() {
     try {
       const email = user?.email ?? '';
       const newAuthSecret = await deriveAuthSecret(newPw, email);
-      if (preparedRekey) {
+      if (prepared) {
         // The recovery key was saved: carry the current key over and start
         if (via === 'passkey' && !currentPw) {
           const c = await confirmWithPasskey('change-password', totpEnabled ? pwCode : undefined);
           touched = c.prf;
-          await commitRekey(preparedRekey, { kind: 'passkey', prf: c.prf, wrap: c.wrap }, w => authApi.changePassword({ confirmToken: c.confirmToken, newAuthSecret, ...w }));
+          await commitRekey(prepared, { kind: 'passkey', prf: c.prf, wrap: c.wrap }, w => authApi.changePassword({ confirmToken: c.confirmToken, newAuthSecret, ...w }));
         } else {
           const source = await passwordSource(currentPw, email, 'change-password', totpEnabled ? pwCode : undefined);
-          await commitRekey(preparedRekey, source, w => authApi.changePassword({ confirmToken: source.confirmToken, newAuthSecret, ...w }));
+          await commitRekey(prepared, source, w => authApi.changePassword({ confirmToken: source.confirmToken, newAuthSecret, ...w }));
         }
         setPreparedRekey(null); setRekeyChecked(false);
         setPwMessage('Password changed'); setCurrentPw(''); setNewPw(''); setConfirmPw(''); setPwCode(''); setShowPassword(false);
@@ -501,7 +533,8 @@ export function SettingsView() {
         wrap = await rewrapWith(source, newPw);
         await authApi.changePassword({ confirmToken: source.confirmToken, newAuthSecret, newEncryptedMasterKey: wrap.wrappedMK, newKekSalt: wrap.salt, newKekWrapIv: wrap.wrapIv });
       }
-      setPwMessage('Password changed'); setCurrentPw(''); setNewPw(''); setConfirmPw(''); setPwCode(''); setShowPassword(false);
+      setPwMessage(rekeySkipped ? `Password changed. ${rekeyBlockedByAiStore(assistantName)}` : 'Password changed');
+      setCurrentPw(''); setNewPw(''); setConfirmPw(''); setPwCode(''); setShowPassword(false);
     } catch (err) {
       if (!(err instanceof PasskeyCancelled)) { setPwMessage(err instanceof Error ? err.message : 'Failed'); setPwError(true); }
     } finally {
@@ -1325,7 +1358,8 @@ export function SettingsView() {
                 </div>
                 <PasswordInput value={confirmPw} onChange={e => { setConfirmPw(e.target.value); setPreparedRekey(null); }} placeholder="Confirm new password" aria-label="Confirm new password" autoComplete="new-password" />
                 <div style={{ margin: '16px 0', padding: '16px 18px', border: '1px solid var(--border-card)', borderRadius: 12 }}>
-                  <Checkbox checked={rekeyChecked} onChange={v => { setRekeyChecked(v); setPreparedRekey(null); }} label="Also re-encrypt my journal with a new key" />
+                  <Checkbox checked={rekeyChecked && rekeyBlocked !== true} disabled={rekeyBlocked === true} onChange={v => { setRekeyChecked(v); setPreparedRekey(null); }} label="Also re-encrypt my journal with a new key" />
+                  {rekeyBlocked === true && <RowNote role="note" style={{ marginTop: 6 }}>{rekeyBlockedByAiStore(assistantName)}</RowNote>}
                   <RowNote style={{ marginTop: 6 }}>
                     Use this if someone may know your old password. Everything is locked again with a new key, so the old password and any copy of your data from before can’t open what you write from now on. It takes a few minutes, signs out your other devices, removes your passkeys (add them again after) and gives you a new recovery key.
                   </RowNote>

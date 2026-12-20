@@ -30,7 +30,7 @@ vi.mock('@/hooks/useAssistantSettings', async () => {
 
 import { AboutYouCard } from '@/components/organisms/assistant/AboutYouCard';
 import { VoiceStyleCard } from '@/components/organisms/assistant/VoiceStyleCard';
-import { VoiceCard } from '@/components/organisms/assistant/VoiceCard';
+import { VoiceCard, voiceCaption } from '@/components/organisms/assistant/VoiceCard';
 import { clearSpeech, setSpeechDriverForTests } from '@/services/speech';
 
 const view = (ui: React.ReactNode) => render(<ThemeProvider theme={lightTheme}>{ui}</ThemeProvider>);
@@ -144,6 +144,19 @@ describe('Voice', () => {
     expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue('eleven_v4_turbo');
     expect(screen.getByRole('combobox', { name: 'Expression' })).toHaveValue('expressive');
     for (const [url] of fetchMock.mock.calls as unknown as [string][]) expect(url.startsWith('https://api.elevenlabs.io/')).toBe(true);
+  });
+
+  it('the caption says where what is read aloud goes, for the voices as set', () => {
+    const noKey = voiceCaption('Juniper', { savedKey: false, assistantVoice: false, lettersVoice: false });
+    expect(noKey).toMatch(/nothing Juniper says is sent anywhere/);
+    expect(noKey).toMatch(/online voices, which send the text to their maker, aren’t used/);
+    const eleven = voiceCaption('Juniper', { savedKey: true, assistantVoice: true, lettersVoice: true });
+    expect(eleven).toMatch(/sent to ElevenLabs, with your key/);
+    expect(eleven).toMatch(/a voice on this device speaks instead/);
+    expect(eleven).not.toMatch(/nothing else, and to no one else/);
+    const lettersOnly = voiceCaption('Juniper', { savedKey: true, assistantVoice: false, lettersVoice: true });
+    expect(lettersOnly).toMatch(/Juniper’s replies are spoken by a voice on this device and aren’t sent anywhere/);
+    expect(lettersOnly).toMatch(/A letter, when you press Hear it, is sent to ElevenLabs/);
   });
 
   it('a key ElevenLabs refuses is not kept', async () => {

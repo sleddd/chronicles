@@ -29,6 +29,7 @@ vi.mock('../../services/privateSettings.js', () => ({
 }));
 
 import { flushUsage, recordUsage, setPriceOverride, usagePrices, clearUsageQueue } from '../../services/aiUsage.js';
+import { settings as settingsApi } from '../../services/api.js';
 import { clearEncryptedSettings } from '../../hooks/useEncryptedSetting.js';
 import { parseUsageSetting } from '@chronicles/shared';
 
@@ -100,7 +101,44 @@ describe('recording usage', () => {
   });
 });
 
+describe('signing out during a write', () => {
+  it('a write that fails after sign-out drops the last account’s calls instead of writing them under the next one', async () => {
+    await recordUsage(call(), cipher);
+    const writing = flushUsage();
+    // Signed out while the write is on its way (it then fails: the session ended)
+    await new Promise(resolve => setTimeout(resolve, 2));
+    clearUsageQueue();
+    clearEncryptedSettings();
+    await writing;
+    // The next account records one call: only that one is written
+    const nextCipher = { encryptBytes: vi.fn(), decryptBytes: vi.fn() } as never;
+    await recordUsage(call({ purpose: 'recap', turnId: undefined }), nextCipher);
+    await flushUsage();
+    const model = stored().months[0].providers.anthropic!.models['claude-haiku-4-5'];
+    expect(model.totals.calls).toBe(1);
+    expect(model.purposes.chat).toBeUndefined();
+    expect(model.purposes.recap!.calls).toBe(1);
+  });
+});
+
 describe('prices', () => {
+  it('are read once a session, and again after the person changes one', async () => {
+    const reads = () => (settingsApi.getSome as any).mock.calls.length + (settingsApi.getAll as any).mock.calls.length;
+    await usagePrices(cipher as never);
+    const afterFirst = reads();
+    await usagePrices(cipher as never);
+    await usagePrices(cipher as never);
+    expect(reads()).toBe(afterFirst);
+    await setPriceOverride('claude-haiku-4-5', { input: 3, output: 7 }, cipher);
+    expect((await usagePrices(cipher as never))['claude-haiku-4-5']).toEqual({ input: 3, output: 7 });
+    // A new session reads them afresh
+    clearUsageQueue();
+    clearEncryptedSettings();
+    const beforeNewSession = reads();
+    await usagePrices(cipher as never);
+    expect(reads()).toBeGreaterThan(beforeNewSession);
+  });
+
   it('the person’s own price wins over the default; a model with no price stays without one', async () => {
     expect((await usagePrices(cipher as never))['claude-haiku-4-5']).toMatchObject({ input: 1, output: 5 });
     await setPriceOverride('claude-haiku-4-5', { input: 2, output: 9 }, cipher);

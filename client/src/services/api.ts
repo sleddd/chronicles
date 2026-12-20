@@ -829,6 +829,12 @@ export const aiChat = {
   refusal: () => request<AiChatStatus>('/ai-chat/refusal', { method: 'POST', body: { app: 'chronicles' } }),
 };
 
+/** The assistant's AI store (Extended): whether the account has one (the server's GET /api/ai/enable). Sam itself uses these routes through its host. */
+export const aiStore = {
+  /** `enabled`: there and switched on. `exists`: there, on or off (kept while Extended is off), where the server says so. */
+  status: () => request<{ enabled: boolean; exists?: boolean }>('/ai/enable'),
+};
+
 export interface ConsentRecord {
   agreedAt: string;
   ageConfirmed: boolean;

@@ -1,7 +1,7 @@
 import { encryptionService } from '@shared/crypto/encryptionService.js';
 import { arrayBufferToBase64, base64ToArrayBuffer } from '@shared/crypto/encoding.js';
 import type { EncryptedPost } from '@shared/crypto/types.js';
-import { ApiError, assistantChanges as assistantChangesApi, auth as authApi, entries as entriesApi, finance as financeApi, settings as settingsApi, rekeyRecords, type FinanceKind } from './api.js';
+import { ApiError, aiStore as aiStoreApi, assistantChanges as assistantChangesApi, auth as authApi, entries as entriesApi, finance as financeApi, settings as settingsApi, rekeyRecords, type FinanceKind } from './api.js';
 import { isSealed, settingAad } from './settingCipher.js';
 import { presignR2, type R2Config } from './r2Signer.js';
 import { imageAad, testR2Connection } from './imageStorage.js';
@@ -44,6 +44,32 @@ import { resealDraft, type DraftCipher } from './drafts.js';
  * in a browser that saw it finish). It is why the person is told to replace
  * their R2 and AI keys afterwards.
  */
+
+/**
+ * Not yet: re-encrypting while the account has an AI store. The assistant's records (memories, conversations,
+ * letters, the summary) are sealed with the master key too, and this job doesn't move them yet, so they would
+ * be left under the old key and lost with it. Until it does, the re-encryption step is refused while Extended
+ * is on or its data may still be kept (Extended turned off with "keep the data"); the password change itself
+ * goes ahead. Asked of the server each time (GET /api/ai/enable): Extended may have been turned on on another
+ * device. The server answers `enabled` (the store there and switched on) and, where it says so, `exists` (the
+ * store there, on or off). Without `exists`, an account that has ever had Extended (`extendedSince` in its
+ * assistant settings) counts as having data kept: refused rather than risk losing it.
+ */
+export async function aiStoreBlocksRekey(assistant: { extendedOn: boolean; extendedEver: boolean }): Promise<boolean> {
+  if (assistant.extendedOn) return true;
+  const status = await aiStoreApi.status();
+  if (status.enabled === true || status.exists === true) return true;
+  if (status.exists === false) return false;
+  return assistant.extendedEver;
+}
+
+/** Said when the re-encryption step is skipped for the AI store */
+export const rekeyBlockedByAiStore = (assistantName: string): string =>
+  `Re-encrypting isn’t available yet while Extended ${assistantName} has saved data. Your password change still works; only the re-encryption step is skipped.`;
+
+/** Said when whether there is an AI store couldn't be found out */
+export const rekeyAiStoreUnknown = (assistantName: string): string =>
+  `Chronicles couldn’t check whether Extended ${assistantName} has saved data, so your journal can’t be re-encrypted right now. Try again, or untick re-encrypt to change only your password.`;
 
 export type RekeyPhase = 'starting' | 'photos' | 'entries' | 'topics' | 'doses' | 'finance' | 'settings' | 'cleanup' | 'done';
 export interface RekeyProgress { phase: RekeyPhase; done: number; total: number }

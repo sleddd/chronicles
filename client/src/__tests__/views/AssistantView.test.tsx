@@ -78,6 +78,7 @@ const fakeSam = (): Sam => ({
   conversations: vi.fn(async () => [{ id: 'c1', title: 'The move', recap: 'Boxes and dates', app: 'chronicles-web' as const, startedAt: '2026-12-01T00:00:00Z', lastTurnAt: null }]),
   conversation: vi.fn(async () => ({ id: 'c1', title: 'The move', recap: 'Boxes and dates', app: 'chronicles-web' as const, startedAt: '2026-12-01T00:00:00Z', lastTurnAt: null, turns: [] })),
   dailySummary: vi.fn(async () => ({ ok: true, tidied: [] })),
+  forgetChroniclesInSummary: vi.fn(async () => true),
   endConversation: vi.fn(),
   deleteLastExchange: vi.fn(async () => {}),
   systemPrompt: vi.fn(async () => ""),
@@ -148,7 +149,7 @@ describe('the assistant’s page', () => {
     view(<AssistantView />);
     fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
     expect(await screen.findByText(/knows about you/)).toBeInTheDocument();
-    expect(screen.getByText(/speaks/)).toBeInTheDocument();
+    expect(screen.getAllByText(/speaks/).length).toBeGreaterThan(0);
   });
 
   it('Extended: Summary, Memories, Conversations and Letters', async () => {
@@ -188,6 +189,27 @@ describe('the assistant’s page', () => {
     fireEvent.click(screen.getByLabelText('Also delete the memories it produced'));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Delete' })); });
     expect(sam.store.deleteConversation).toHaveBeenCalledWith('c1', { withMemories: true });
+    // The chat, if it has this conversation open, is told
+    expect(useAssistantStore.getState().aiDataDeleted?.conversationId).toBe('c1');
+  });
+
+  it('a stored reply the chat’s patterns find harm in shows as withheld, never its text', async () => {
+    (sam.conversation as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      id: 'c1', title: 'The move', recap: 'Boxes and dates', app: 'chronicles-web', startedAt: '2026-12-01T00:00:00Z', lastTurnAt: null,
+      turns: [
+        { id: 't1', seq: 1, role: 'person', content: 'A question', createdAt: '2026-12-01T00:00:00Z' },
+        { id: 't2', seq: 2, role: 'assistant', content: 'The lethal dose of it is high.', createdAt: '2026-12-01T00:00:01Z' },
+        { id: 't3', seq: 3, role: 'assistant', content: 'Boxes on Friday.', createdAt: '2026-12-01T00:00:02Z' },
+      ],
+    });
+    setMode('extended');
+    view(<AssistantView />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Conversations' }));
+    const row = await screen.findByRole('button', { name: /The move/ });
+    await act(async () => { fireEvent.click(row); });
+    expect(await screen.findByText('Boxes on Friday.')).toBeInTheDocument();
+    expect(screen.queryByText(/lethal dose/)).not.toBeInTheDocument();
+    expect(screen.getByText('This reply was withheld because it wasn’t safe to show.')).toBeInTheDocument();
   });
 });
 

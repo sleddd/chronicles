@@ -10,7 +10,8 @@ import type { OrbExpression, OrbMode } from '../components/atoms/ChatOrb.js';
  *  - the orb's state (thinking, a face from the last reply, a giggle), drawn by the header orb;
  *  - the last daily summary run of this session (Extended), shown quietly in the assistant's view;
  *  - the minor lock: the writer seemed to be under 18 (in the chat or a letter request), so the chat
- *    and letters stay paused until the owner signs in again (it goes with the session).
+ *    and letters stay paused until the owner signs in again (it goes with the session);
+ *  - the AI data deleted (all of it, or one conversation), so the open chat lets go of what is gone.
  * Memory only: dropped with the session (resetAssistantStore).
  */
 
@@ -30,6 +31,8 @@ interface AssistantState {
   giggledAt: number;
   dailySummary: DailySummaryRun | null;
   minorLocked: boolean;
+  /** The last deletion of AI data in this session: one conversation (its id), or everything (null) */
+  aiDataDeleted: { conversationId: string | null; at: number } | null;
   setSettings: (settings: AssistantSettings, loaded: boolean) => void;
   setChatOpen: (open: boolean) => void;
   toggleChat: () => void;
@@ -38,6 +41,7 @@ interface AssistantState {
   setGiggledAt: (at: number) => void;
   setDailySummary: (run: DailySummaryRun | null) => void;
   lockForMinor: () => void;
+  noteAiDataDeleted: (conversationId?: string) => void;
 }
 
 const initial = {
@@ -49,6 +53,7 @@ const initial = {
   giggledAt: -Infinity,
   dailySummary: null,
   minorLocked: false,
+  aiDataDeleted: null,
 };
 
 export const useAssistantStore = create<AssistantState>(set => ({
@@ -61,6 +66,7 @@ export const useAssistantStore = create<AssistantState>(set => ({
   setGiggledAt: giggledAt => set({ giggledAt }),
   setDailySummary: dailySummary => set({ dailySummary }),
   lockForMinor: () => set({ minorLocked: true }),
+  noteAiDataDeleted: conversationId => set({ aiDataDeleted: { conversationId: conversationId ?? null, at: Date.now() } }),
 }));
 
 /** Sign-out / lock: nothing about the assistant stays in memory. */

@@ -30,6 +30,8 @@ let pending: ModelCallUsage[] = [];
 let timer: ReturnType<typeof setTimeout> | null = null;
 let cipher: Cipher | null = null;
 let flushing: Promise<void> = Promise.resolve();
+/** Moves on with every session ended (clearUsageQueue): a write begun under one session never puts its calls back under the next. */
+let usageSession = 0;
 
 /** Count one call. Returns at once; the write follows shortly (flushUsage). */
 export function recordUsage(call: ModelCallUsage, withCipher: Cipher): Promise<void> {
@@ -46,6 +48,7 @@ export function flushUsage(): Promise<void> {
   flushing = flushing.then(async () => {
     if (!pending.length || !cipher) return;
     const calls = pending;
+    const sessionAtStart = usageSession;
     pending = [];
     try {
       await updateSealedSetting(USAGE_SETTING_KEY, current => {
@@ -57,6 +60,8 @@ export function flushUsage(): Promise<void> {
         return setting;
       }, cipher);
     } catch (err) {
+      // Signed out (or locked) while it was being written: the calls were the last account's, and are dropped
+      if (sessionAtStart !== usageSession) return;
       // Kept for the next write (oldest first), so a passing failure loses nothing
       pending = [...calls, ...pending];
       console.warn('Usage could not be saved yet:', err instanceof Error ? err.message : 'unknown error');
@@ -70,6 +75,8 @@ export function clearUsageQueue(): void {
   if (timer) { clearTimeout(timer); timer = null; }
   pending = [];
   cipher = null;
+  usageSession++;
+  pricesCache = null;
 }
 
 /** The stored usage (empty when there is none) */
@@ -77,23 +84,37 @@ export async function readUsage(decryptBytes: Cipher['decryptBytes']): Promise<U
   return parseUsageSetting(await readSealedSetting(USAGE_SETTING_KEY, decryptBytes));
 }
 
+/* The prices, read once a session (every model call asks for them): read again after the person changes one */
+let pricesCache: { decryptBytes: Cipher['decryptBytes']; prices: Promise<Record<string, ModelPrice>> } | null = null;
+
 /** The prices Sam estimates with: the defaults with the person's own over them */
-export async function usagePrices(decryptBytes: Cipher['decryptBytes']): Promise<Record<string, ModelPrice>> {
-  try {
-    return pricesWith((await readUsage(decryptBytes)).priceOverrides);
-  } catch {
-    return pricesWith({});
-  }
+export function usagePrices(decryptBytes: Cipher['decryptBytes']): Promise<Record<string, ModelPrice>> {
+  if (pricesCache && pricesCache.decryptBytes === decryptBytes) return pricesCache.prices;
+  const entry = {
+    decryptBytes,
+    prices: readUsage(decryptBytes).then(usage => pricesWith(usage.priceOverrides), () => {
+      // Not read this time: the defaults now, and asked again next time
+      if (pricesCache === entry) pricesCache = null;
+      return pricesWith({});
+    }),
+  };
+  pricesCache = entry;
+  return entry.prices;
 }
 
 /** The person's own price for a model (null: back to the default), saved with the usage */
-export function setPriceOverride(model: string, price: ModelPrice | null, withCipher: Cipher): Promise<UsageSetting> {
-  return updateSealedSetting(USAGE_SETTING_KEY, current => {
-    const setting = parseUsageSetting(current);
-    const priceOverrides = { ...setting.priceOverrides };
-    if (price) priceOverrides[model] = price; else delete priceOverrides[model];
-    return { ...setting, priceOverrides };
-  }, withCipher);
+export async function setPriceOverride(model: string, price: ModelPrice | null, withCipher: Cipher): Promise<UsageSetting> {
+  pricesCache = null;
+  try {
+    return await updateSealedSetting(USAGE_SETTING_KEY, current => {
+      const setting = parseUsageSetting(current);
+      const priceOverrides = { ...setting.priceOverrides };
+      if (price) priceOverrides[model] = price; else delete priceOverrides[model];
+      return { ...setting, priceOverrides };
+    }, withCipher);
+  } finally {
+    pricesCache = null;
+  }
 }
 
 // The page being left or hidden: write what's gathered

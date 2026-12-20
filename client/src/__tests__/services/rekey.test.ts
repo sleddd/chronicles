@@ -23,6 +23,10 @@ const server = vi.hoisted(() => ({
   deletions: new Map<number, Record<string, unknown>>(),
   /** How DELETE /assistant-changes answers: fine, a failure, or a server from before the feature */
   clearChanges: 'ok' as 'ok' | 'fail' | 'missing',
+  /** GET /api/ai/enable: whether the account has an AI store, or 'fail' */
+  aiStore: false as boolean | 'fail',
+  /** GET /api/ai/enable's `exists` (left out by a server that doesn't say) */
+  aiStoreExists: undefined as boolean | undefined,
 }));
 
 vi.mock('@/services/api', () => {
@@ -31,6 +35,12 @@ vi.mock('@/services/api', () => {
   }
   return {
   ApiError,
+  aiStore: {
+    status: async () => {
+      if (server.aiStore === 'fail') throw new ApiError(500, 'Failed to load the assistant’s storage');
+      return { enabled: server.aiStore, ...(server.aiStoreExists !== undefined ? { exists: server.aiStoreExists } : {}) };
+    },
+  },
   assistantChanges: {
     list: async () => {
       if (server.clearChanges === 'missing') throw new ApiError(404, 'Not found');
@@ -121,7 +131,7 @@ const fetchFn = (async (url: string, init?: { method?: string; body?: Blob }) =>
   return new Response(null, { status: 400 });
 }) as unknown as typeof fetch;
 
-import { runRekey, movedImageKey, movedImageIv, findImageRefs, inBatches, settingsHoldPhotos, checkPhotosReachable, RekeyError } from '@/services/rekey';
+import { runRekey, movedImageKey, movedImageIv, findImageRefs, inBatches, settingsHoldPhotos, checkPhotosReachable, RekeyError, aiStoreBlocksRekey, rekeyBlockedByAiStore } from '@/services/rekey';
 import { imageAad } from '@/services/imageStorage';
 import { settingAad } from '@/services/settingCipher';
 
@@ -537,5 +547,42 @@ describe('movedImageIv (the IV a moved photo is sealed with)', () => {
     const guess = hex(await movedImageIv('img/x', 'rk1', bytes('photo'), 'someone-else'));
     expect(guess).not.toBe(mine);
     await expect(movedImageIv('img/x', 'rk1', bytes('photo'), '')).rejects.toThrow();
+  });
+});
+
+describe('re-encrypting while the account has an AI store (not yet)', () => {
+  const never = { extendedOn: false, extendedEver: false };
+  beforeEach(() => { server.aiStore = false; server.aiStoreExists = undefined; });
+
+  it('is refused while Extended is on, without asking the server', async () => {
+    server.aiStore = 'fail';
+    await expect(aiStoreBlocksRekey({ extendedOn: true, extendedEver: true })).resolves.toBe(true);
+  });
+
+  it('is refused when the store is on, or there and switched off (data kept)', async () => {
+    server.aiStore = true;
+    await expect(aiStoreBlocksRekey(never)).resolves.toBe(true);
+    server.aiStore = false;
+    server.aiStoreExists = true;
+    await expect(aiStoreBlocksRekey(never)).resolves.toBe(true);
+  });
+
+  it('is allowed when there is no store', async () => {
+    server.aiStoreExists = false;
+    await expect(aiStoreBlocksRekey({ extendedOn: false, extendedEver: true })).resolves.toBe(false);
+  });
+
+  it('a server that doesn’t say whether data is kept: an account that ever had Extended is refused', async () => {
+    await expect(aiStoreBlocksRekey({ extendedOn: false, extendedEver: true })).resolves.toBe(true);
+    await expect(aiStoreBlocksRekey(never)).resolves.toBe(false);
+  });
+
+  it('an unanswered check throws, so the caller never re-encrypts on a guess', async () => {
+    server.aiStore = 'fail';
+    await expect(aiStoreBlocksRekey(never)).rejects.toThrow();
+  });
+
+  it('says plainly that only the re-encryption step is skipped, with the assistant’s name', () => {
+    expect(rekeyBlockedByAiStore('Juniper')).toBe('Re-encrypting isn’t available yet while Extended Juniper has saved data. Your password change still works; only the re-encryption step is skipped.');
   });
 });

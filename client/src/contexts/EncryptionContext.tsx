@@ -45,6 +45,7 @@ import { cancelCalendarSync } from '../services/calendarSync.js';
 import { clearEncryptedSettings } from '../hooks/useEncryptedSetting.js';
 import { resetAssistantStore } from '../stores/assistantStore.js';
 import { clearUsageQueue } from '../services/aiUsage.js';
+import { resetSharedSam } from '../services/sharedSam.js';
 export interface EncryptionParams {
   kekSalt: string;
   encryptedMasterKey: string;
@@ -164,6 +165,8 @@ function dropDecryptedState(): void {
   resetAssistantStore();
   // …and its usage not yet written
   clearUsageQueue();
+  // …and the shared Sam, with its shield's placeholder table (the names it has seen)
+  resetSharedSam();
   clearAiPrivacy();
   clearRecordCipher();
   // And the decrypted Finance records

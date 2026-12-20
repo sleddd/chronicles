@@ -8,8 +8,9 @@ import { usePopover } from '../../hooks/usePopover.js';
  * The tools under each of the assistant's replies (Smith's ChatView row and SentDisclosure): one
  * quiet row of icons — Copy, React (an emoji menu, as on a text message), Hear it (Stop while it
  * plays) — and, on the latest reply only, Regenerate and More (Edit my message, Delete); last, an
- * arrow that folds out exactly what was sent to the provider for that reply. Muted icons, no words;
- * each has its name for screen readers and as its tooltip. Props only.
+ * arrow that folds out exactly what was sent to the provider for that reply (a reply opened from the
+ * store says it isn't kept). Delete of a stored exchange asks first: it is withdrawn for good. Muted
+ * icons, no words; each has its name for screen readers and as its tooltip. Props only.
  */
 
 export const REACTIONS = ['❤️', '😂', '👍', '😮', '😢', '🙏', '🔥', '👎'] as const;
@@ -126,6 +127,34 @@ const Sent = styled.div`
   }
 `;
 
+/* "Delete this exchange?" under the row, with Delete and Cancel */
+const ConfirmDelete = styled.div`
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  color: var(--text-secondary);
+  span { flex: 1 1 180px; }
+  button {
+    font: inherit;
+    font-size: 13px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border-subtle);
+    background: transparent;
+    color: var(--text-primary);
+    cursor: pointer;
+  }
+  button[data-danger] { color: var(--color-danger); border-color: var(--color-danger); }
+  button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+`;
+
 function Icon({ name }: { name: string }) {
   return <MaterialIcon $size={17} aria-hidden="true">{name}</MaterialIcon>;
 }
@@ -176,15 +205,25 @@ export interface ChatReplyToolsProps {
     /** Absent when the reply answers no message of theirs */
     onEdit?: () => void;
     onDelete: () => void;
+    /** Delete withdraws a stored exchange for good (Extended): asked first */
+    confirmDelete?: boolean;
   };
   /** Exactly what was sent for this reply, and to whom */
   sent?: { text: string; to: string };
+  /** A reply opened from the store: what was sent for it isn't kept (said in place of it) */
+  sentNotKept?: boolean;
 }
 
-export function ChatReplyTools({ text, reaction, onReact, speaking, onHear, onStop, latest, sent }: ChatReplyToolsProps) {
+export function ChatReplyTools({ text, reaction, onReact, speaking, onHear, onStop, latest, sent, sentNotKept }: ChatReplyToolsProps) {
   const [copied, setCopied] = useState(false);
   const [menu, setMenu] = useState<null | 'react' | 'more'>(null);
   const [sentOpen, setSentOpen] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const deleteFromMenu = () => {
+    close();
+    if (latest?.confirmDelete) setConfirmingDelete(true);
+    else latest?.onDelete();
+  };
   const reactRef = useRef<HTMLButtonElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
   const close = () => setMenu(null);
@@ -232,9 +271,9 @@ export function ChatReplyTools({ text, reaction, onReact, speaking, onHear, onSt
             <Icon name="more_horiz" />
           </Tool>
         )}
-        {sent && (
+        {(sent || sentNotKept) && (
           <Tool type="button" data-folded={!sentOpen} aria-expanded={sentOpen} aria-label="What was sent"
-            title={`See exactly what went to ${sent.to} for this reply`} onClick={() => setSentOpen(o => !o)}>
+            title={sent ? `See exactly what went to ${sent.to} for this reply` : 'What was sent for this reply'} onClick={() => setSentOpen(o => !o)}>
             <Icon name="chevron_right" />
           </Tool>
         )}
@@ -244,6 +283,18 @@ export function ChatReplyTools({ text, reaction, onReact, speaking, onHear, onSt
           <p>Sent to {sent.to}</p>
           <pre data-testid="what-was-sent">{sent.text}</pre>
         </Sent>
+      )}
+      {!sent && sentNotKept && sentOpen && (
+        <Sent>
+          <p style={{ margin: 0 }}>What was sent isn’t kept. It shows only for replies written since this chat was opened.</p>
+        </Sent>
+      )}
+      {confirmingDelete && latest && (
+        <ConfirmDelete role="group" aria-label="Delete this exchange?">
+          <span>Your message and this reply are deleted from the conversation for good.</span>
+          <button type="button" data-danger onClick={() => { setConfirmingDelete(false); latest.onDelete(); }}>Delete</button>
+          <button type="button" onClick={() => setConfirmingDelete(false)}>Cancel</button>
+        </ConfirmDelete>
       )}
       {menu === 'react' && (
         <FloatingMenu triggerRef={reactRef} onClose={close} label="React">
@@ -268,7 +319,7 @@ export function ChatReplyTools({ text, reaction, onReact, speaking, onHear, onSt
               <Icon name="edit" />Edit my message
             </MenuItem>
           )}
-          <MenuItem type="button" role="menuitem" $danger onClick={() => { close(); latest.onDelete(); }}>
+          <MenuItem type="button" role="menuitem" $danger onClick={deleteFromMenu}>
             <Icon name="delete" />Delete
           </MenuItem>
         </FloatingMenu>

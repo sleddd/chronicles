@@ -236,7 +236,7 @@ export function VoiceCard({ name }: { name: string }) {
 
       {!savedKey && (
         <VoiceRow label={`${name}’s voice`} labelId="voice-browser">
-          <select aria-labelledby="voice-browser" value={setting.browserVoice ?? ''} disabled={!loaded}
+          <select aria-labelledby="voice-browser" value={browser.some(voice => voice.name === setting.browserVoice) ? setting.browserVoice : ''} disabled={!loaded}
             onChange={e => change({ browserVoice: e.target.value || undefined })}>
             <option value="">Best available</option>
             {browser.map(v => <option key={v.name} value={v.name}>{v.name}</option>)}
@@ -245,13 +245,27 @@ export function VoiceCard({ name }: { name: string }) {
         </VoiceRow>
       )}
 
-      <Caption>
-        {savedKey
-          ? `What ${name} says aloud (and a letter when you press Hear it) is sent to ElevenLabs, with your key, to become speech — nothing else, and to no one else. If ElevenLabs can’t be reached, your browser’s voice speaks instead. The key is kept encrypted in your Chronicles settings.`
-          : `The browser’s voices speak on this device: nothing ${name} says is sent anywhere to be spoken. More voices may be available in your system’s speech settings.`}
-      </Caption>
+      <Caption>{voiceCaption(name, { savedKey: !!savedKey, assistantVoice: !!setting.assistantVoiceId, lettersVoice: !!(setting.lettersVoiceId ?? setting.assistantVoiceId) })}</Caption>
     </SettingsGroup>
   );
+}
+
+const ON_DEVICE = 'Only voices that speak on this device are offered: a browser’s online voices, which send the text to their maker, aren’t used.';
+
+/** Where what is read aloud goes, for the voices as they are set now */
+export function voiceCaption(name: string, voices: { savedKey: boolean; assistantVoice: boolean; lettersVoice: boolean }): string {
+  if (!voices.savedKey) {
+    return `${name} speaks with a voice on this device: nothing ${name} says is sent anywhere to be spoken. ${ON_DEVICE} More voices may be available in your system’s speech settings.`;
+  }
+  const sent = voices.assistantVoice
+    ? `What ${name} says aloud${voices.lettersVoice ? ' and a letter when you press Hear it are' : ' is'} sent to ElevenLabs, with your key, to become speech.`
+    : voices.lettersVoice
+      ? `${name}’s replies are spoken by a voice on this device and aren’t sent anywhere. A letter, when you press Hear it, is sent to ElevenLabs, with your key, to become speech.`
+      : `${name} speaks with a voice on this device: nothing is sent anywhere to be spoken.`;
+  const fallback = voices.assistantVoice || voices.lettersVoice
+    ? ' If ElevenLabs can’t be reached, a voice on this device speaks instead for a minute, and that isn’t sent anywhere.'
+    : '';
+  return `${sent}${fallback} ${ON_DEVICE} The key is kept encrypted in your Chronicles settings.`;
 }
 
 function VoiceRow({ label, labelId, children }: { label: string; labelId: string; children: ReactNode }) {

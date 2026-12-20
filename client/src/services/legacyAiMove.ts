@@ -23,7 +23,7 @@ import { deleteEntriesWithImages } from '../utils/entryActions.js';
 import {
   ENTRY_ID_PREFIX, SMITH_ASSISTANT_NAMES, conversationFromSummary, entryTags, isJournalTopic, isLegacyLettersTopic, isSavedChatsTopic,
   letterFromSmith, memoryFromDontLearn, memoryFromFact, memoryIdFromEntry, parseSavedChat, problemWith, readSmithEntry, sameTag,
-  uuidFromEntry, whichSmithTopic, type SmithRecord,
+  smithEntryKind, uuidFromEntry, whichSmithTopic, type SmithRecord,
 } from '../utils/smithRecords.js';
 
 export type MovedKind = 'memory' | 'letter' | 'summary' | 'savedChat';
@@ -73,6 +73,41 @@ function looksLikeSavedChat(entry: DecryptedPost, topicName: string | null): boo
   return (topicName === null || isJournalTopic(topicName)) && entryTags(customFields).some(tag => sameTag(tag, 'saved chat'));
 }
 
+/** Where an entry stands for the move, from its topic and fields alone: one of Smith's, a saved chat, or neither. */
+function legacyEntryPlace(entry: DecryptedPost, topicNames: Map<number, string>): {
+  metadata: Record<string, unknown>; topicId: number | null; topicName: string | null; smithTopic: string | null; savedChat: boolean; legacy: boolean;
+} {
+  const metadata = (entry.metadata ?? {}) as Record<string, unknown>;
+  const topicId = topicIdOf(metadata);
+  const topicName = topicId !== null ? topicNames.get(topicId) ?? null : null;
+  const smithTopic = whichSmithTopic(topicName);
+  const customFields = metadata._customFields && typeof metadata._customFields === 'object' ? metadata._customFields as Record<string, unknown> : {};
+  const smithMadeLetter = isLegacyLettersTopic(topicName) && typeof customFields.smithKind === 'string';
+  const savedChat = !smithTopic && !smithMadeLetter && looksLikeSavedChat(entry, topicName);
+  return { metadata, topicId, topicName, smithTopic, savedChat, legacy: !!smithTopic || smithMadeLetter || savedChat };
+}
+
+/**
+ * Quick, before any planning: how many entries may move (saved chats, and Smith's records that aren't change
+ * records or reminders, not hidden from AI). Reads only where each entry is and its fields, never its text, so
+ * the card can show itself without working out the whole move (planLegacyMove), which waits until it's opened.
+ */
+export function legacyMoveCandidates(input: PlanInput): number {
+  const topicNames = new Map(input.topics.map(topic => [topic.id, topic.name]));
+  let count = 0;
+  for (const entry of input.entries) {
+    const place = legacyEntryPlace(entry, topicNames);
+    if (!place.legacy || input.hiddenFromAi(place.metadata)) continue;
+    if (!place.savedChat) {
+      const customFields = place.metadata._customFields && typeof place.metadata._customFields === 'object' ? place.metadata._customFields as Record<string, unknown> : {};
+      const kind = smithEntryKind(place.smithTopic ?? place.topicName ?? '', customFields);
+      if (kind === 'change' || kind === 'reminder') continue;
+    }
+    count++;
+  }
+  return count;
+}
+
 /** Step 1: what moves and what stays, from the entries open in this tab. Pure. */
 export function planLegacyMove(input: PlanInput): LegacyMovePlan {
   const topicNames = new Map(input.topics.map(topic => [topic.id, topic.name]));
@@ -89,14 +124,8 @@ export function planLegacyMove(input: PlanInput): LegacyMovePlan {
   // Smith's records first, each with its entry; then shaped (the ids memories are stored under are needed for links)
   const smithRecords: { record: SmithRecord; entry: DecryptedPost; topicId: number | null }[] = [];
   for (const entry of input.entries) {
-    const metadata = (entry.metadata ?? {}) as Record<string, unknown>;
-    const topicId = topicIdOf(metadata);
-    const topicName = topicId !== null ? topicNames.get(topicId) ?? null : null;
-    const smithTopic = whichSmithTopic(topicName);
-    const customFields = metadata._customFields && typeof metadata._customFields === 'object' ? metadata._customFields as Record<string, unknown> : {};
-    const smithMadeLetter = isLegacyLettersTopic(topicName) && typeof customFields.smithKind === 'string';
-    const savedChat = !smithTopic && !smithMadeLetter && looksLikeSavedChat(entry, topicName);
-    if (!smithTopic && !smithMadeLetter && !savedChat) continue;
+    const { metadata, topicId, topicName, smithTopic, savedChat, legacy } = legacyEntryPlace(entry, topicNames);
+    if (!legacy) continue;
 
     if (input.hiddenFromAi(metadata)) { plan.staying.keptFromAi++; continue; }
 

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
-  clearSpeech, cueTag, elevenLabsRequest, loadElevenLabsVoices, setSpeechDriverForTests, setSpeechSetting, speak,
+  chooseDeviceVoice, clearSpeech, cueTag, deviceVoices, elevenLabsRequest, loadElevenLabsVoices, setSpeechDriverForTests, setSpeechSetting, speak,
   speakableText, speechState, startSpeechStream, stop, ELEVENLABS_ORIGIN,
 } from '@/services/speech';
 
@@ -195,5 +195,85 @@ describe('queueing', () => {
     expect(driver.stopBrowser).toHaveBeenCalled();
     const { getSpeechSetting } = await import('@/services/speech');
     expect(getSpeechSetting()).toBeNull();
+  });
+});
+
+describe('browser voices', () => {
+  const voice = (name: string, localService: boolean, extra: Partial<SpeechSynthesisVoice> = {}) =>
+    ({ name, localService, lang: 'en-US', default: false, voiceURI: name, ...extra }) as SpeechSynthesisVoice;
+  const samantha = voice('Samantha', true);
+  const daniel = voice('Daniel', true, { lang: 'en-GB', default: true });
+  const google = voice('Google US English', false, { default: true });
+
+  it('only voices on this device are offered: an online voice (which sends the text away) never is', () => {
+    expect(deviceVoices([google, samantha, daniel]).map(v => v.name)).toEqual(['Daniel', 'Samantha']);
+  });
+
+  it('a chosen online voice is never used: the device’s default speaks instead', () => {
+    expect(chooseDeviceVoice([google, samantha, daniel], 'Google US English')).toBe(daniel);
+    expect(chooseDeviceVoice([google, samantha, daniel], 'Samantha')).toBe(samantha);
+    expect(chooseDeviceVoice([google, samantha])).toBe(samantha);
+  });
+
+  it('with only online voices nothing is spoken; with none listed yet the browser’s own default speaks', () => {
+    expect(chooseDeviceVoice([google])).toBeNull();
+    expect(chooseDeviceVoice([])).toBeUndefined();
+  });
+});
+
+describe('ElevenLabs audio, played with Web Audio', () => {
+  /* A stand-in AudioContext: decoding waits until the test lets it finish, and every source started is counted */
+  const audio = {
+    decodes: [] as (() => void)[],
+    started: 0,
+    stopped: 0,
+  };
+  class FakeAudioContext {
+    state = 'running';
+    destination = {};
+    resume() { return Promise.resolve(); }
+    decodeAudioData() { return new Promise<object>(resolve => { audio.decodes.push(() => resolve({})); }); }
+    createBufferSource() {
+      return {
+        buffer: null as unknown, onended: null as null | (() => void),
+        connect() {},
+        start() { audio.started++; },
+        stop(this: { onended: null | (() => void) }) { audio.stopped++; this.onended?.(); },
+      };
+    }
+  }
+
+  beforeEach(() => {
+    audio.decodes = [];
+    audio.started = 0;
+    audio.stopped = 0;
+    vi.stubGlobal('AudioContext', FakeAudioContext);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new Uint8Array([1, 2, 3]), { status: 200 })));
+    setSpeechDriverForTests(null);
+    setSpeechSetting({ voiceOn: true, elevenLabsKey: 'secret', assistantVoiceId: 'voice1' });
+  });
+
+  it('stop() while a piece is being decoded: it never starts', async () => {
+    speak('Hello there.', { voice: 'assistant', tag: 'chat-1' });
+    await vi.waitFor(() => expect(audio.decodes).toHaveLength(1));
+    stop();
+    audio.decodes[0]();
+    await flush();
+    await flush();
+    expect(audio.started).toBe(0);
+  });
+
+  it('a new reply while the last one is being decoded: only the new one is heard', async () => {
+    speak('First reply.', { voice: 'assistant', tag: 'chat-1' });
+    await vi.waitFor(() => expect(audio.decodes).toHaveLength(1));
+    speak('Second reply.', { voice: 'assistant', tag: 'chat-2' });
+    await vi.waitFor(() => expect(audio.decodes).toHaveLength(2));
+    audio.decodes[1]();
+    await vi.waitFor(() => expect(audio.started).toBe(1));
+    audio.decodes[0]();
+    await flush();
+    await flush();
+    expect(audio.started).toBe(1);
+    expect(speechState().tag).toBe('chat-2');
   });
 });

@@ -10,7 +10,8 @@
  *
  * - **The ElevenLabs key goes to api.elevenlabs.io and nowhere else.** `elevenLabsRequest` is the
  *   only thing that sends it: an address on any other origin is refused. Nothing of what is read
- *   aloud goes anywhere but ElevenLabs (with the browser voices it never leaves the device).
+ *   aloud goes anywhere but ElevenLabs. The browser voices used are only those that speak on this device
+ *   (`localService`): a browser's online voices (which send the text to their maker) are never offered or used.
  * - **Voice cues** (*laughs*, *warmly*): the v4 models perform them, so they become ElevenLabs'
  *   audio tags ([laughs], [warmly]) as Smith's NonverbalSpeech made them; every other model and
  *   the browser voices leave them out. Markdown, links' addresses, list marks and emoji are never read.
@@ -241,7 +242,9 @@ async function elevenLabsSpeech(text: string, route: ElevenRoute, previous: stri
 
 /** What actually makes sound (replaced in tests). */
 export interface SpeechDriver {
-  playAudio(bytes: ArrayBuffer): Promise<void>;
+  /** Plays one piece. `stillWanted` turns false once stop() (or a newer speech) has taken over: checked again after
+   *  each wait (waking the audio, decoding), so a piece stopped while it was being decoded never starts. */
+  playAudio(bytes: ArrayBuffer, stillWanted: () => boolean): Promise<void>;
   stopAudio(): void;
   speakBrowser(text: string, voiceName?: string): Promise<void>;
   stopBrowser(): void;
@@ -250,6 +253,11 @@ export interface SpeechDriver {
 type AudioContextConstructor = new () => AudioContext;
 let audioContext: AudioContext | null = null;
 let currentSource: AudioBufferSourceNode | null = null;
+
+function stopCurrentSource(): void {
+  try { currentSource?.stop(); } catch { /* already stopped */ }
+  currentSource = null;
+}
 
 function contextNow(): AudioContext | null {
   if (audioContext) return audioContext;
@@ -261,11 +269,16 @@ function contextNow(): AudioContext | null {
 }
 
 const browserDriver: SpeechDriver = {
-  async playAudio(bytes) {
+  async playAudio(bytes, stillWanted) {
     const context = contextNow();
     if (!context) throw new ElevenLabsError('This browser can’t play the voice.');
     if (context.state === 'suspended') await context.resume().catch(() => undefined);
+    if (!stillWanted()) return;
     const buffer = await context.decodeAudioData(bytes.slice(0));
+    // stop() may have come while the audio was being decoded: then it never starts
+    if (!stillWanted()) return;
+    // Never two at once: whatever is still sounding stops first
+    stopCurrentSource();
     await new Promise<void>(resolve => {
       const source = context.createBufferSource();
       source.buffer = buffer;
@@ -276,15 +289,16 @@ const browserDriver: SpeechDriver = {
     });
   },
   stopAudio() {
-    try { currentSource?.stop(); } catch { /* already stopped */ }
-    currentSource = null;
+    stopCurrentSource();
   },
   speakBrowser(text, voiceName) {
     const synth = typeof speechSynthesis !== 'undefined' ? speechSynthesis : null;
     if (!synth || typeof SpeechSynthesisUtterance === 'undefined') return Promise.resolve();
+    const voice = chooseDeviceVoice(synth.getVoices(), voiceName);
+    // Only voices on this device are listed, and none is: nothing is spoken rather than sent away
+    if (voice === null) return Promise.resolve();
     return new Promise<void>(resolve => {
       const utterance = new SpeechSynthesisUtterance(text);
-      const voice = voiceName ? synth.getVoices().find(v => v.name === voiceName) : undefined;
       if (voice) { utterance.voice = voice; utterance.lang = voice.lang; }
       utterance.onend = () => resolve();
       utterance.onerror = () => resolve();
@@ -311,13 +325,40 @@ export function unlockAudio(): void {
   if (context?.state === 'suspended') void context.resume().catch(() => undefined);
 }
 
-/** The browser's own voices in this language (all of them when none match), best first. */
+/**
+ * A voice that speaks on this device. One the browser marks as not local (Chrome's "Google …" voices) sends
+ * the text to its maker's servers to be spoken, so it is never offered or used.
+ */
+export const speaksOnDevice = (voice: Pick<SpeechSynthesisVoice, 'localService'>): boolean => voice.localService === true;
+
+const pageLanguage = () => (typeof navigator !== 'undefined' ? navigator.language : 'en').slice(0, 2).toLowerCase();
+
+/** The voices on this device in this language (all of this device's when none match), by name. */
+export function deviceVoices(all: readonly SpeechSynthesisVoice[]): SpeechSynthesisVoice[] {
+  const onDevice = all.filter(speaksOnDevice);
+  const language = pageLanguage();
+  const here = onDevice.filter(voice => voice.lang.toLowerCase().startsWith(language));
+  return (here.length ? here : onDevice).slice().sort((first, second) => first.name.localeCompare(second.name));
+}
+
+/** The browser's voices that speak on this device, in this language when there are any. */
 export function browserVoices(): SpeechSynthesisVoice[] {
   if (typeof speechSynthesis === 'undefined') return [];
-  const all = speechSynthesis.getVoices();
-  const language = (typeof navigator !== 'undefined' ? navigator.language : 'en').slice(0, 2).toLowerCase();
-  const here = all.filter(v => v.lang.toLowerCase().startsWith(language));
-  return (here.length ? here : all).slice().sort((a, b) => Number(b.localService) - Number(a.localService) || a.name.localeCompare(b.name));
+  return deviceVoices(speechSynthesis.getVoices());
+}
+
+/**
+ * The voice to speak with: the one chosen if it is on this device, else the system's default if it is, else
+ * the first on this device in this language. Undefined when the browser hasn't listed its voices yet (its
+ * own default speaks) or when no voice on this device is listed (then nothing is spoken).
+ */
+export function chooseDeviceVoice(all: readonly SpeechSynthesisVoice[], voiceName?: string): SpeechSynthesisVoice | null | undefined {
+  if (!all.length) return undefined;
+  const chosen = voiceName ? all.find(voice => voice.name === voiceName && speaksOnDevice(voice)) : undefined;
+  if (chosen) return chosen;
+  const offered = deviceVoices(all);
+  const systemDefault = offered.find(voice => voice.default);
+  return systemDefault ?? offered[0] ?? null;
 }
 export function subscribeBrowserVoices(listener: () => void): () => void {
   if (typeof speechSynthesis === 'undefined' || typeof speechSynthesis.addEventListener !== 'function') return () => undefined;
@@ -381,7 +422,7 @@ async function playPiece(piece: Piece, myGeneration: number): Promise<void> {
       const audio = await elevenLabsSpeech(text, route, previousText, controller.signal);
       if (myGeneration !== generation) return;
       previousText = `${previousText} ${text}`.slice(-600);
-      await driver.playAudio(audio);
+      await driver.playAudio(audio, () => myGeneration === generation);
       return;
     } catch (err) {
       if (myGeneration !== generation || (err instanceof DOMException && err.name === 'AbortError')) return;
