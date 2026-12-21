@@ -45,7 +45,7 @@ import { newId } from '../util/ids.js';
 import { withoutBanned } from '../util/neverSay.js';
 import { ReplyGuard } from '../util/replyGuard.js';
 import { errorMessage, matchScore, neutralizeNoteTags } from '../util/text.js';
-import { conversationTime, describeWhen } from '../util/time.js';
+import { conversationTime, describeWhen, sentAt } from '../util/time.js';
 import {
   buildExtendedPrompt, chooseConversation, loadConversationContext, VERBATIM_TURNS, type ConversationChoice, type ConversationContext,
 } from './context.js';
@@ -433,8 +433,10 @@ async function* buildStep(turn: ExtendedTurn, choice: ConversationChoice, loaded
   const verbatimTurns = [...recentCovered, ...sinceRecap.slice(-VERBATIM_TURNS)].slice(-VERBATIM_TURNS);
   const leftOut = sinceRecap.length - Math.min(sinceRecap.length, VERBATIM_TURNS);
   const messages = alternating([
-    ...verbatimTurns.map(entry => textMessage(entry.turn.role === 'person' ? 'user' : 'assistant', entry.turn.content)),
-    ...(input.regenerate ? [] : [textMessage('user', withReactions(input.message, input.reactions))]),
+    // Every message headed by when it was sent (a reply that starts with one has it taken off, SentAtFilter)
+    ...verbatimTurns.map(entry => textMessage(entry.turn.role === 'person' ? 'user' : 'assistant',
+      `${sentAt(new Date(entry.row.createdAt))}${entry.turn.content}`)),
+    ...(input.regenerate ? [] : [textMessage('user', `${sentAt(now)}${withReactions(input.message, input.reactions)}`)]),
   ]);
   const verbatimPersonMessages = verbatimTurns.filter(entry => entry.turn.role === 'person').map(entry => entry.turn.content);
   const personMessages = input.regenerate ? verbatimPersonMessages : [...verbatimPersonMessages, input.message];

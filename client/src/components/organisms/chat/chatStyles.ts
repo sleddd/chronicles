@@ -46,6 +46,29 @@ export const Msg = styled.div<{ $role: 'user' | 'assistant' | 'note'; $wrapped?:
   }
 `;
 
+/* A bubble with its time beside it: on the left of their message, on the right of a reply */
+export const TimedRow = styled.div<{ $mine: boolean }>`
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  /* Their message: the bubble's 85% plus room for the time; a reply's row fills its column */
+  max-width: ${({ $mine }) => ($mine ? '92%' : '100%')};
+  align-self: ${({ $mine }) => ($mine ? 'flex-end' : 'flex-start')};
+  justify-content: ${({ $mine }) => ($mine ? 'flex-end' : 'flex-start')};
+  & > ${Msg} { max-width: 100%; min-width: 0; }
+`;
+
+/* The time beside a bubble: small and quiet */
+export const MsgTime = styled.time`
+  flex: none;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+`;
+
 /* A reply with its tools under it (Copy, React, Hear it, …): the bubble's column */
 export const ReplyWrap = styled.div`
   align-self: flex-start;

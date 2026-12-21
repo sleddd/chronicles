@@ -30,6 +30,14 @@ export function letterClock(date: Date): string {
   return `${WEEKDAYS[date.getDay()]}, ${MONTHS[date.getMonth()]} ${date.getDate()}, ${clockTime(date)}`;
 }
 
+/**
+ * When a message was sent, as it heads the message in what the model reads (theirs and the replies):
+ * "[Saturday, December 19, 10:00 AM] " (the owner, 21 December 2026: so Sam knows when each thing was said).
+ */
+export function sentAt(date: Date): string {
+  return `[${letterClock(date)}] `;
+}
+
 /** "Wednesday 9 December 2026" (WrapUp's long date). */
 export function longDate(date: Date): string {
   return `${WEEKDAYS[date.getDay()]} ${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`;

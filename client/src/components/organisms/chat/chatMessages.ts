@@ -38,6 +38,18 @@ export interface ChatMessage {
   savedEntryId?: number;
   /** Standard: a /log reply's suggested entries, reviewed and saved under it */
   logItems?: LogItem[];
+  /** When it was sent (ms): shown beside the bubble */
+  at?: number;
+}
+
+/** A bubble's time: "01:47 PM" today, "Dec 20, 01:47 PM" on another day, with the year when it isn't this year's */
+export function messageTime(at: number, now = Date.now()): string {
+  const date = new Date(at);
+  const today = new Date(now);
+  const time = date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+  if (date.toDateString() === today.toDateString()) return time;
+  const day = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(date.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}) });
+  return `${day}, ${time}`;
 }
 
 let nextMessageId = 1;
@@ -110,10 +122,12 @@ export function messagesFromStoredTurns(turns: ConversationDetail['turns']): Cha
     if (turn.role === 'assistant' && storedReplyWithheld(turn.content)) {
       return { id: newMessageId(), role: 'note' as const, text: WITHHELD_REPLY };
     }
+    const at = Date.parse(turn.createdAt);
     return {
       id: newMessageId(),
       role: turn.role === 'person' ? 'user' as const : 'assistant' as const,
       text: turn.content,
+      ...(Number.isFinite(at) ? { at } : {}),
       ...(turn.role === 'assistant' ? { stored: true } : {}),
     };
   });

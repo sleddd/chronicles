@@ -5,8 +5,8 @@ import { ChatReplyTools } from '../../molecules/ChatReplyTools.js';
 import { ChatLogReview } from '../ChatLogReview.js';
 import { TurnDevPanel, DEV_PANEL } from '../TurnDevPanel.js';
 import { logReplyNote } from '../../../utils/chatLog.js';
-import type { ChatMessage } from './chatMessages.js';
-import { ErrorText, LinkBtn, Msg, RawText, ReactionBadge, ReplyWrap } from './chatStyles.js';
+import { messageTime, type ChatMessage } from './chatMessages.js';
+import { ErrorText, LinkBtn, Msg, MsgTime, RawText, ReactionBadge, ReplyWrap, TimedRow } from './chatStyles.js';
 
 /*
  * The chat's thread (AiChat): their messages, the replies with their tools, notes and support notices.
@@ -45,6 +45,12 @@ export interface ChatMessageListProps {
   actions: ChatListActions;
 }
 
+/** The time beside a bubble, when the message has one */
+function Time({ at }: { at?: number }) {
+  if (at === undefined) return null;
+  return <MsgTime dateTime={new Date(at).toISOString()}>{messageTime(at)}</MsgTime>;
+}
+
 /** One message in the thread, as it shows */
 function MessageBody({ message, estimateNutrition, actions }: { message: ChatMessage; estimateNutrition: boolean; actions: ChatListActions }) {
   const savedEntryId = message.savedEntryId;
@@ -76,10 +82,13 @@ export const ChatMessageList = memo(function ChatMessageList({
       <SupportNotice key={message.id} kind={message.kind ?? null} withheld={message.withheld} />
     ) : message.role === 'assistant' && !message.local && !message.error ? (
       <ReplyWrap key={message.id}>
-        <Msg $role="assistant" $wrapped>
-          <MessageBody message={message} estimateNutrition={estimateNutrition} actions={actions} />
-          {message.reaction && <ReactionBadge role="img" aria-label={`You reacted ${message.reaction}`}>{message.reaction}</ReactionBadge>}
-        </Msg>
+        <TimedRow $mine={false}>
+          <Msg $role="assistant" $wrapped>
+            <MessageBody message={message} estimateNutrition={estimateNutrition} actions={actions} />
+            {message.reaction && <ReactionBadge role="img" aria-label={`You reacted ${message.reaction}`}>{message.reaction}</ReactionBadge>}
+          </Msg>
+          <Time at={message.at} />
+        </TimedRow>
         <ChatReplyTools
           text={message.text}
           reaction={message.reaction ?? null}
@@ -97,6 +106,14 @@ export const ChatMessageList = memo(function ChatMessageList({
           sentNotKept={message.stored}
         />
       </ReplyWrap>
+    ) : message.role === 'user' && !message.local && message.at !== undefined ? (
+      // Their message, its time on the left
+      <TimedRow key={message.id} $mine>
+        <Time at={message.at} />
+        <Msg $role="user">
+          <MessageBody message={message} estimateNutrition={estimateNutrition} actions={actions} />
+        </Msg>
+      </TimedRow>
     ) : (
       <Msg key={message.id} $role={message.role}>
         <MessageBody message={message} estimateNutrition={estimateNutrition} actions={actions} />

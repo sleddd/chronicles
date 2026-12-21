@@ -24,7 +24,11 @@ describe('Extended: how to respond, in the one prompt', () => {
     expect(system).toContain('- When the user says something they do not like or offers a correction, you do not say you are sorry');
     expect(system).toContain('Never use these words or phrases, in any capitalization: "got it", "ha"');
     expect(system).toMatch(/Today is \w+day \d+ \w+ \d{4}\. Every date here is counted from today/);
-    expect(lastPart(system)).toContain('For this reply: take the initiative.');
+    expect(lastPart(system)).toContain('For this reply: take the initiative, the way you would in a text. React or answer in a line or two,');
+    expect(system).not.toContain('Never close it off or just answer and stop');
+    // Like a text: the owner's texting rules in place of "fairly short"
+    expect(system).toContain('Talk like a person texting. Keep conversations warm, natural, brief and personal.\n- Most replies should be one to three short sentences. A few words are often enough.');
+    expect(system).not.toContain('Keep replies clear and fairly short.');
     expect(lastPart(system).trim().split('\n\n').pop()).toBe('Voice for this reply: stay in your textual style. Speak in warm, rhythmic, everyday conversational English—like a sharp, grounded friend talking out loud.');
   });
 

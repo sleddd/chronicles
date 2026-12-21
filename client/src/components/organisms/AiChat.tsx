@@ -374,7 +374,11 @@ export function AiChat() {
   topicRefsRef.current = topicRefs;
 
   const push = (...newMessages: NewChatMessage[]) => {
-    const withIds = newMessages.map(message => ({ ...message, id: message.id ?? newMessageId() }));
+    // Their messages and the replies carry when they were sent, shown beside the bubble
+    const withIds = newMessages.map(message => ({
+      ...message, id: message.id ?? newMessageId(),
+      ...((message.role === 'user' || message.role === 'assistant') && message.at === undefined ? { at: Date.now() } : {}),
+    }));
     setMessages(previous => [...previous, ...withIds]);
     return withIds[withIds.length - 1]?.id ?? 0;
   };

@@ -597,12 +597,16 @@ export function systemTextOf(body: Record<string, unknown>): string {
 }
 
 /** The messages of a provider body as plain role/text pairs (Anthropic). */
-export function messagesOf(body: Record<string, unknown>): { role: string; text: string }[] {
+/** When a message was sent, as it heads the message (util/time.ts sentAt) */
+const SENT_AT = /^\[[A-Z][a-z]+day, [A-Z][a-z]+ \d{1,2}, \d{1,2}:\d{2} [AP]M\] /;
+
+/** The messages sent, each without its sent-at heading unless `keepSentAt` (most tests check what was said, not when). */
+export function messagesOf(body: Record<string, unknown>, keepSentAt = false): { role: string; text: string }[] {
   const messages = body.messages as { role: string; content: { type: string; text?: string; content?: string }[] }[];
-  return messages.map(message => ({
-    role: message.role,
-    text: message.content.map(block => block.text ?? block.content ?? '').join(''),
-  }));
+  return messages.map(message => {
+    const text = message.content.map(block => block.text ?? block.content ?? '').join('');
+    return { role: message.role, text: keepSentAt ? text : text.replace(SENT_AT, '') };
+  });
 }
 
 /** Runs a turn to the end and collects its events. */

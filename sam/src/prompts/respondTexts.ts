@@ -43,11 +43,22 @@ export const LEAD_UNDER_WAY_LINE = 'For this reply: {person}\'s message is short
   + 'from this conversation. Don\'t greet them again or ask how they are, how their day or evening is going, or anything else they\'ve '
   + 'already answered or told you in this conversation. Don\'t repeat or rephrase what {person} said back to them.';
 
-/** keepGoingLine: the last word of every other turn. */
-export const KEEP_GOING_LINE = 'For this reply: take the initiative. Answer, then carry the conversation forward with something '
-  + 'specific to {person}: a thought of your own, an observation, or a question, but at most one question and not every time. '
-  + 'Never ask about something they\'ve already answered or told you in this conversation. '
-  + 'Never close it off or just answer and stop. Don\'t repeat or rephrase what {person} said back to them.';
+/**
+ * keepGoingLine: the last word of every other turn. Like a text (the owner, 21 December 2026: replies had
+ * grown into paragraphs): the initiative stays, in a line or two, and "Never close it off or just answer
+ * and stop", which made every reply an answer plus more, is gone.
+ */
+export const KEEP_GOING_LINE = 'For this reply: take the initiative, the way you would in a text. React or answer in a line or two, '
+  + 'then carry the conversation forward with one thing specific to {person}: a thought of your own, an observation, or a question, '
+  + 'but at most one question and not every time. Never ask about something they\'ve already answered or told you in this conversation. '
+  + 'Don\'t repeat or rephrase what {person} said back to them.';
+
+/**
+ * Right after the "For this reply" line (the owner, 21 December 2026): the guidance is followed within the
+ * conversation rules, the style and tone and the instructions, never instead of them.
+ */
+export const FOLLOW_THE_RULES_LINE = 'In this reply, follow <conversation_rules>, your textual style and tone, and every instruction above. '
+  + 'This guidance works within them, never around them.';
 
 /** LinguisticPrompt.reminder, pointed at the owner's textual style: after the last word, the nearest reminder of how to say it. */
 /**

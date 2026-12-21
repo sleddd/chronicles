@@ -6,6 +6,7 @@
  * and every call's usage is recorded, a call that failed or was stopped too.
  */
 import { NeverSayFilter } from '../util/neverSay.js';
+import { SentAtFilter } from '../util/sentAtFilter.js';
 import type { ReplyGuard } from '../util/replyGuard.js';
 import type { ModelCallUsage } from '@chronicles/shared';
 import type { PrivacyShield, ProviderInfo, SamHost, TurnEvent } from '../contract.js';
@@ -54,11 +55,14 @@ export class ReplyFilters {
   private readonly note = new HiddenNoteFilter();
   private readonly restorer: StreamingRestorer;
   private readonly neverSay: NeverSayFilter;
+  private readonly sentAt: SentAtFilter;
 
   constructor(shield: PrivacyShield, private readonly replyGuard?: ReplyGuard, atReplyStart = true) {
     this.restorer = new StreamingRestorer(shield);
     // Never said, whatever the model writes (the owner's ban)
     this.neverSay = new NeverSayFilter(atReplyStart);
+    // The messages it reads are headed by when they were sent: never one at the start of the reply
+    this.sentAt = new SentAtFilter(atReplyStart);
   }
 
   /** What was held back from the person (the memory note), as the model wrote it. */
@@ -68,13 +72,14 @@ export class ReplyFilters {
 
   /** The text that may be shown now. */
   push(chunk: string): string {
-    return this.guard(this.neverSay.push(this.restorer.push(this.note.push(chunk))));
+    return this.guard(this.neverSay.push(this.sentAt.push(this.restorer.push(this.note.push(chunk)))));
   }
 
   /** The call ended: the rest of its text. */
   finish(): string {
-    const tail = this.guard(this.neverSay.push(this.restorer.push(this.note.finish())));
-    const flushed = this.guard(this.neverSay.push(this.restorer.flush()) + this.neverSay.finish()) + (this.replyGuard?.finish() ?? '');
+    const tail = this.guard(this.neverSay.push(this.sentAt.push(this.restorer.push(this.note.finish()))));
+    const flushed = this.guard(this.neverSay.push(this.sentAt.push(this.restorer.flush()) + this.sentAt.finish()) + this.neverSay.finish())
+      + (this.replyGuard?.finish() ?? '');
     return tail + flushed;
   }
 
