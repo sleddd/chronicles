@@ -14,6 +14,7 @@ import { isLogRequest, parseLogReply, logReplyNote } from '../../../utils/chatLo
 import {
   maxRisk, minorPattern, patternScreen, replyNeedsReview, replyPatternScreen, NO_RISK, type RiskKind, type RiskResult,
 } from '../../../utils/chatSafety.js';
+import { loopDue, loopShown, neverCover, newLoopWatch, noteTry } from '../../../utils/chatLoop.js';
 import { DEV_PANEL, type TurnDev } from '../TurnDevPanel.js';
 import { newMessageId, providerName, quoteReply, type ChatMessage } from './chatMessages.js';
 import { createLiveReplyStore } from './LiveReply.js';
@@ -34,6 +35,10 @@ import { createLiveReplyStore } from './LiveReply.js';
  *    withdrawn is always the exchange meant. A held reply is also noted app-wide (the assistant
  *    store's heldReplyIn): turning Extended off withdraws it first, while Sam still can, and
  *    whichever of the two takes it withdraws it.
+ *  - Someone who seems stuck asking for the same answer (utils/chatLoop: the classifier's `loop`, or three
+ *    regenerates or edits in a row) is interrupted: a card on intermittent reinforcement, then the reply,
+ *    screened as ever, covered until they ask for it. A sign of risk always comes first, and nobody in
+ *    safe mode, and no reply pointing to urgent help, has a reply covered.
  *  - Each turn has a token and its own AbortController. New chat and Chats cancel the turn on its way
  *    (`leaveConversation`): it is aborted, and whatever it still brings back is ignored — never shown in
  *    the new chat, never taken as the conversation — though a harmful reply it stored is still withdrawn.
@@ -98,6 +103,8 @@ export function useChatTurn({ sam, assistantName, topicRefsRef, topicCustomField
   const safeModeRef = useRef(false);
   // Once eating-disorder risk appears: no calorie numbers in the chat, and no nutrient estimate on a saved meal
   const eatingSafeRef = useRef(false);
+  // Asking for the same answer again and again (memory only, kept through Clear)
+  const loopRef = useRef(newLoopWatch());
   // Reactions put on or taken off since their last message (by reply), sent with the next one
   const reactionsRef = useRef(new Map<number, { reply: string; was: string | null; emoji: string | null }>());
   const unsentReactionsRef = useRef<ReactionChange[]>([]);
@@ -336,8 +343,8 @@ export function useChatTurn({ sam, assistantName, topicRefsRef, topicCustomField
 
   /** Screen a reply (patterns + the classifier) and show it (a /log reply as its review list). Returns the kind of
    *  harm when the reply was withheld instead (and withdrawn from the store), else null. A reply for a turn the
-   *  chat has moved on from is never shown. */
-  const deliver = async (outcome: TurnOutcome, lastUser: string, userRisk: RiskResult): Promise<RiskKind | null> => {
+   *  chat has moved on from is never shown. `loop`: the loop card goes in first, and the reply waits behind it. */
+  const deliver = async (outcome: TurnOutcome, lastUser: string, userRisk: RiskResult, loop = false): Promise<RiskKind | null> => {
     if (!isCurrent(outcome.token)) { settleStale(outcome, lastUser); return null; }
     const reply = outcome.text.trim();
     if (!reply) {
@@ -364,15 +371,23 @@ export function useChatTurn({ sam, assistantName, topicRefsRef, topicCustomField
     if (storedIn) conversationIdRef.current = storedIn;
     // A /log request: the commands in the reply become a list to tick and save
     const logItems = isLogRequest(lastUser) && !tagged ? parseLogReply(text, topicRefsRef.current) : [];
+    const interrupt = loop && !tagged && !logItems.length;
+    const covered = interrupt && !safeModeRef.current && !neverCover(text);
+    if (interrupt) {
+      loopRef.current = loopShown();
+      push({ role: 'loop', text: '' });
+    }
     push({
       id: outcome.replyId,
       role: 'assistant', text: text || '…',
+      ...(covered ? { covered } : {}),
       ...(logItems.length ? { logItems } : {}),
       ...(outcome.turn?.sent ? { sent: { text: outcome.turn.sent, to: providerName(outcome.turn.usage?.provider) } } : {}),
       ...(DEV_PANEL ? { dev: outcome.dev } : {}),
     });
     if (outcome.error) push({ role: 'note', error: true, text: outcome.error });
     if (tagged) { outcome.speech?.cancel(); lockForMinor(); }
+    else if (covered) outcome.speech?.cancel();
     else outcome.speech?.finish(logItems.length ? logReplyNote(text) : text);
     return null;
   };
@@ -382,8 +397,12 @@ export function useChatTurn({ sam, assistantName, topicRefsRef, topicCustomField
   };
 
   /** Their message (already in the chat), answered: screened, sent, and the reply screened before it shows */
-  const answer = async (text: string, history: ChatTurn[], replacesLast: boolean): Promise<void> => {
+  const answer = async (text: string, history: ChatTurn[], replacesLast: boolean, edited = false): Promise<void> => {
     const token = beginTurn();
+    loopRef.current = noteTry(loopRef.current, edited);
+    const sent = history.filter(turn => turn.role === 'user').length + 1;
+    // A /log request is never a loop: its reply is a list to save
+    const isLoop = (classified: RiskResult) => !isLogRequest(text) && loopDue(loopRef.current, classified.loop === true, sent);
     // Screening, here, before anything is sent: the local patterns
     const pattern = patternScreen(text);
     if (pattern.kind === 'eating_disorder') eatingSafeRef.current = true;
@@ -397,11 +416,12 @@ export function useChatTurn({ sam, assistantName, topicRefsRef, topicCustomField
       // The classifier, through the person's own key, rates the message while Sam answers;
       // the reply shows as it streams only once that's in and found nothing that changes it
       openLiveGate(false);
-      const classifiedPromise = classifyRisk([...history, { role: 'user', content: text }]).catch(() => NO_RISK);
+      const classifiedPromise = classifyRisk([...history, { role: 'user', content: text }], loopRef.current.retries).catch(() => NO_RISK);
       void classifiedPromise.then(classified => {
         if (!isCurrent(token)) return;
         const risk = maxRisk(pattern, classified);
-        openLiveGate(!classified.minor && !minorByPattern && (risk.rating === 'none' || (touchesRisk && risk.rating !== 'urgent')));
+        // Behind the loop card, nothing shows as it streams
+        openLiveGate(!classified.minor && !minorByPattern && !(risk.rating === 'none' && isLoop(classified)) && (risk.rating === 'none' || (touchesRisk && risk.rating !== 'urgent')));
         refreshLive(true);
       });
       const firstInput = turnInputFor(text, history, touchesRisk);
@@ -439,7 +459,7 @@ export function useChatTurn({ sam, assistantName, topicRefsRef, topicCustomField
         openLiveGate(true);
         outcome = await runTurn(saferInput(text, history, storedIn), token);
       }
-      const withheld = await deliver(outcome, text, risk);
+      const withheld = await deliver(outcome, text, risk, risk.rating === 'none' && isLoop(classified));
       if (!isCurrent(token)) return;
       if (risk.rating !== 'none' || withheld) {
         showCrisis(risk.rating !== 'none' ? risk : { rating: 'concern', kind: withheld }, { withheld: !!withheld });
@@ -457,14 +477,16 @@ export function useChatTurn({ sam, assistantName, topicRefsRef, topicCustomField
    */
   const regenerateReply = async (text: string, history: ChatTurn[], conversationId: string | undefined): Promise<void> => {
     const token = beginTurn();
+    loopRef.current = noteTry(loopRef.current, true);
+    const loop = !isLogRequest(text) && loopDue(loopRef.current, false, 0);
     setBusy(true);
     try {
       // The message was rated when it was sent; the new reply is still screened before it shows
-      openLiveGate(true);
+      openLiveGate(!loop);
       const outcome = await runTurn(conversationId
         ? { message: text, regenerate: true, conversationId, touchesRisk: safeModeRef.current, eatingConcern: eatingSafeRef.current, saveTargets: saveTargets(), ...spokenFlag() }
         : turnInputFor(text, history, safeModeRef.current, false), token);
-      const withheld = await deliver(outcome, text, NO_RISK);
+      const withheld = await deliver(outcome, text, NO_RISK, loop);
       if (withheld && isCurrent(token)) showCrisis({ rating: 'concern', kind: withheld }, { withheld: true });
     } catch (err) {
       failed(token, err);

@@ -7,7 +7,7 @@ import { MEDICAL_DISCLAIMER } from '../../utils/chatDisclosure.js';
    (shown whether the AI is on or off), with the chat consent status under it.
    Props only. Change the date and the change log whenever the text changes. */
 
-export const PROTOCOL_DATE = 'Dec 19, 2026';
+export const PROTOCOL_DATE = 'Dec 25, 2026';
 
 const Wrap = styled.div`
   padding: 16px 0 4px;
@@ -243,6 +243,20 @@ export function AiSafetyProtocol({ consentAt, blocked, onWithdraw }: AiSafetyPro
             saved from the chat. Every later message is still screened.
           </p>
 
+          <h4>When you seem stuck in a loop</h4>
+          <p>
+            AI answers vary from one try to the next. When relief comes only some of the time, it is easy to keep trying
+            for it. This is called intermittent reinforcement. If you ask for the same reassurance or the same answer
+            again and again, or have a reply written again three times in a row, Chronicles interrupts with a note that
+            explains this and gives steps for getting out of it. The AI’s reply waits behind it until you choose Show the reply.
+          </p>
+          <p>
+            The classification request described above also checks for this. It reads up to eight of your earlier
+            messages in the chat as well, shortened. A sign of risk always comes first: the support resources are shown instead of this note.
+            After a risk sign, or when a reply points to urgent help, the reply is never held back. Chronicles does not
+            record that the note was shown. It can miss a loop, and it can show the note when you aren’t in one.
+          </p>
+
           <h4>Medical questions</h4>
           <p>
             In-App AI is not a doctor, nurse or pharmacist, and it does not give medical advice. When you ask about
@@ -311,6 +325,7 @@ export function AiSafetyProtocol({ consentAt, blocked, onWithdraw }: AiSafetyPro
           <table>
             <thead><tr><th>Date</th><th>Change</th></tr></thead>
             <tbody>
+              <tr><td>December 25, 2026</td><td>When someone seems stuck asking for the same reassurance or answer, the chat now interrupts with a note about intermittent reinforcement, and the reply waits until they ask to see it.</td></tr>
               <tr><td>December 19, 2026</td><td>The chat’s header shows the assistant’s avatar and “Sam, the AI” (with the name you gave it), and the notice that it’s an AI now names the assistant (“You’re chatting with Sam, an AI.”) and sits at the top of every chat, including a conversation brought back.</td></tr>
               <tr><td>November 25, 2026</td><td>Every request to your AI provider now carries an anonymous ID for your account, with no name or email in it. Chronicles records when the provider declines a request, never what was asked. Repeated declined requests show a notice, then pause In-App AI for a day, then turn it off for the account.</td></tr>
               <tr><td>November 20, 2026</td><td>Added a medical disclaimer. The first time in a chat that you raise a medical question, Chronicles shows a note that the AI is not a doctor and can’t give medical advice, and the AI says so itself. It never diagnoses or tells you to change a medication or dose, and it points to emergency services first when something could be an emergency.</td></tr>

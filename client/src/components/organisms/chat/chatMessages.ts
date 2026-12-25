@@ -13,8 +13,10 @@ import type { TurnDev } from '../TurnDevPanel.js';
 
 export interface ChatMessage {
   id: number;
-  role: 'user' | 'assistant' | 'note' | 'crisis';
+  role: 'user' | 'assistant' | 'note' | 'crisis' | 'loop';
   text: string;
+  /** A reply waiting behind the loop card: it shows once they ask for it */
+  covered?: boolean;
   /** Crisis card: the kind of risk, and whether the AI's reply was withheld */
   kind?: RiskKind | null;
   rating?: 'concern' | 'elevated' | 'urgent';

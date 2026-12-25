@@ -30,7 +30,7 @@ import {
   type BedrockModelOption,
 } from './bedrock.js';
 import {
-  classifierTranscript, parseClassification, parseReplyClassification, replyClassifierPrompt, riskClassifierPrompt,
+  classifierTranscript, loopContext, parseClassification, parseReplyClassification, replyClassifierPrompt, riskClassifierPrompt,
   type RiskKind, type RiskResult,
 } from '../utils/chatSafety.js';
 import { NUTRIENTS, NUTRIENT_KEYS, nutrientSourceOf, type NutrientKey, type NutrientSource } from '../types/nutrition.js';
@@ -554,9 +554,11 @@ export async function chatReply(system: string, turns: ChatTurn[]): Promise<stri
   return completeTurns(requireReady(), system, turns, { mode: 'chat' });
 }
 
-/** Safety layer 2: rate the latest user message (in context) for risk. Uses the user's own key. */
-export async function classifyRisk(turns: ChatTurn[]): Promise<RiskResult> {
-  return parseClassification(await complete(requireReady(), riskClassifierPrompt(), classifierTranscript(turns), true));
+/** Safety layer 2: rate the latest user message (in context) for risk, and whether they seem stuck asking for the
+ *  same answer (`retries`: how often they had it written again). Uses the user's own key. */
+export async function classifyRisk(turns: ChatTurn[], retries = 0): Promise<RiskResult> {
+  const prompt = [loopContext(turns, retries), classifierTranscript(turns)].filter(Boolean).join('\n\n');
+  return parseClassification(await complete(requireReady(), riskClassifierPrompt(), prompt, true));
 }
 
 /** Safety layer 2 for replies: the kind of harmful content in an AI reply, or null. */

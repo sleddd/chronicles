@@ -408,7 +408,22 @@ export function AiChat() {
     const log = logRef.current;
     if (log) followRef.current = log.scrollHeight - log.scrollTop - log.clientHeight <= FOLLOW_SLACK_PX;
   };
-  useEffect(() => { followDown(); }, [messages, busy, followDown]);
+  // A new loop card is read from its top: the thread goes there, not down to the newest
+  const lastLoopIdRef = useRef<number | null>(null);
+  useEffect(() => {
+    const loopId = messages.filter(message => message.role === 'loop').at(-1)?.id ?? null;
+    if (loopId !== null && loopId !== lastLoopIdRef.current) {
+      lastLoopIdRef.current = loopId;
+      const log = logRef.current;
+      const card = [...(log?.querySelectorAll<HTMLElement>('[data-loop-notice]') ?? [])].pop();
+      if (log && card) {
+        followRef.current = false;
+        log.scrollTo?.({ top: card.offsetTop - log.offsetTop - 12 });
+        return;
+      }
+    }
+    followDown();
+  }, [messages, busy, followDown]);
 
   // The orb in the header thinks while a reply is on its way
   useEffect(() => { setOrbMode(busy ? 'thinking' : 'idle'); }, [busy, setOrbMode]);
@@ -430,7 +445,7 @@ export function AiChat() {
   // A new reply with a cue in asterisks: the orb makes that face
   const lastReplyId = useRef<number | null>(null);
   useEffect(() => {
-    const reply = [...messages].reverse().find(message => message.role === 'assistant');
+    const reply = [...messages].reverse().find(message => message.role === 'assistant' && !message.covered);
     if (!reply || reply.id === lastReplyId.current) return;
     lastReplyId.current = reply.id;
     const kind = expressionFromCue(reply.text);
@@ -585,6 +600,13 @@ export function AiChat() {
     setMessages(previous => previous.map(each => (each.id === message.id ? { ...each, reaction: emoji ?? undefined } : each)));
   };
 
+  /** A reply waiting behind the loop card, shown because they asked */
+  const showReply = (message: ChatMessage) => {
+    // It opens where the buttons were, read from its start
+    followRef.current = false;
+    setMessages(previous => previous.map(each => (each.id === message.id ? { ...each, covered: undefined } : each)));
+  };
+
   const hear = (message: ChatMessage) => {
     unlockAudio();
     speak(message.text, { voice: 'assistant', tag: `chat-${message.id}` });
@@ -729,7 +751,7 @@ export function AiChat() {
       medicalNotedRef.current = true;
       push({ role: 'note', text: MEDICAL_DISCLAIMER });
     }
-    await chatTurn.answer(text, history, replacesLast);
+    await chatTurn.answer(text, history, replacesLast, replacing);
   };
 
   // Listening in Audio first, inside Smith: the microphone button, and hands-free from the moment the chat opens
@@ -794,6 +816,8 @@ export function AiChat() {
     putInMessageBox,
     openEntry: entryId => { openInJournal(entryId); close(); },
     openSettings: () => { navigate('/settings'); close(); },
+    showReply,
+    takeBreak: close,
   };
   const listActions = useMemo<ChatListActions>(() => ({
     react: (message, emoji) => latestActions.current?.react(message, emoji),
@@ -805,6 +829,8 @@ export function AiChat() {
     putInMessageBox: command => latestActions.current?.putInMessageBox(command),
     openEntry: entryId => latestActions.current?.openEntry(entryId),
     openSettings: () => latestActions.current?.openSettings(),
+    showReply: message => latestActions.current?.showReply(message),
+    takeBreak: () => latestActions.current?.takeBreak(),
   }), []);
 
   if (!open) return null;

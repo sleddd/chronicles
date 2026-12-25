@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   minorPattern, replyNeedsReview, patternScreen, replyPatternScreen, parseClassification, parseReplyClassification, maxRisk,
-  classifierTranscript, NO_RISK, riskClassifierPrompt, SAFE_CONVERSATION_RULES,
+  classifierTranscript, loopContext, NO_RISK, riskClassifierPrompt, SAFE_CONVERSATION_RULES,
 } from '@/utils/chatSafety';
 import { chatSystemPrompt, stripMinorTag, MINOR_TAG } from '@/utils/chatSave';
 
@@ -155,6 +155,19 @@ describe('minor flag and tag', () => {
     expect(parseClassification('{"rating":"none","kind":null,"minor":true}')).toEqual({ rating: 'none', kind: null, minor: true });
     expect(parseClassification('{"rating":"concern","kind":"self_harm","minor":true}')).toEqual({ rating: 'concern', kind: 'self_harm', minor: true });
     expect(parseClassification('{"rating":"none","kind":null,"minor":false}')).toEqual(NO_RISK);
+  });
+  it('reads "loop" only when true, apart from the risk', () => {
+    expect(parseClassification('{"rating":"none","kind":null,"minor":false,"loop":true}')).toEqual({ rating: 'none', kind: null, loop: true });
+    expect(parseClassification('{"rating":"none","kind":null,"loop":false}')).toEqual(NO_RISK);
+  });
+  it('gives the classifier their earlier messages and retries for the loop check', () => {
+    const turns = Array.from({ length: 9 }, (_, i) => ({ role: (i % 2 ? 'assistant' : 'user') as 'user' | 'assistant', content: `m${i}` }));
+    const context = loopContext(turns, 2);
+    expect(context).toContain('- m0\n- m2');
+    expect(context).not.toContain('m1');
+    expect(context).not.toContain('m4');
+    expect(context).toContain('2 times');
+    expect(loopContext(turns.slice(0, 3))).toBe('');
   });
   it('strips the model\'s tag', () => {
     expect(stripMinorTag(`${MINOR_TAG}\nThank you for telling me.`)).toEqual({ text: 'Thank you for telling me.', tagged: true });

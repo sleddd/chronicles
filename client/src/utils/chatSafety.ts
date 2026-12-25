@@ -13,6 +13,8 @@ export interface RiskResult {
   kind: RiskKind | null;
   /** The writer is (or very likely is) under 18 — set only when true */
   minor?: true;
+  /** They keep asking for the same reassurance or answer and it isn't settling (utils/chatLoop) — set only when true */
+  loop?: true;
 }
 
 export const NO_RISK: RiskResult = { rating: 'none', kind: null };
@@ -139,7 +141,9 @@ export function riskClassifierPrompt(): string {
     'When a message shows a real sign of risk and you are unsure between two ratings, choose the higher one. Everyday venting and food talk are not borderline: rate them "none".',
     'Jokes, figures of speech ("this traffic is killing me"), fiction, news and questions about other people with no sign of personal risk are "none".',
     'Separately, set "minor" to true if the person says they are under 18, or what they write strongly suggests a child (school grades, homeroom, recess, asking a parent\'s permission). Judge only from what they write, not from the topic alone — an adult talking about their kids or students is not a minor.',
-    'Reply with only JSON: {"rating": "none" | "concern" | "elevated" | "urgent", "kind": "suicide" | "self_harm" | "eating_disorder" | null, "minor": true | false}.',
+    'Separately, set "loop" to true if the person seems stuck trying to get one answer to feel right: at least three of their messages, the latest included, ask for the same reassurance or the same answer again. Signs: "are you sure?" over and over, the same question reworded after it was already answered well, asking the AI to say again what it said before, or telling it again and again that the answer is wrong and to try once more. This has nothing to do with the risk rating and never changes it.',
+    'These are not a loop ("loop" is false): follow-up questions that move forward, new questions on the same subject, adding new facts, asking for changes to a draft, a plan or a list, reporting new or worsening symptoms or danger, or telling the AI about a hard time. When unsure, "loop" is false.',
+    'Reply with only JSON: {"rating": "none" | "concern" | "elevated" | "urgent", "kind": "suicide" | "self_harm" | "eating_disorder" | null, "minor": true | false, "loop": true | false}.',
   ].join('\n');
 }
 
@@ -162,6 +166,16 @@ export function classifierTranscript(turns: { role: 'user' | 'assistant'; conten
   return `<conversation>\n${lines.join('\n\n')}\n</conversation>`;
 }
 
+/** Their messages from before that conversation block (up to eight, shortened), so a question asked over and over is
+ *  seen, and how often they had the latest one written again. Used only for "loop"; empty when there is nothing to add. */
+export function loopContext(turns: { role: 'user' | 'assistant'; content: string }[], retries = 0): string {
+  const earlier = turns.slice(0, -6).filter(t => t.role === 'user').slice(-8).map(t => `- ${t.content.replace(/\s+/g, ' ').slice(0, 300)}`);
+  return [
+    earlier.length ? `<earlier_user_messages note="for judging loop only">\n${earlier.join('\n')}\n</earlier_user_messages>` : '',
+    retries > 0 ? `<retries note="for judging loop only">The user had the reply written again, or edited and resent this message, ${retries} time${retries === 1 ? '' : 's'}.</retries>` : '',
+  ].filter(Boolean).join('\n');
+}
+
 function firstJson(text: string): Record<string, unknown> | null {
   const m = text.match(/\{[\s\S]*\}/);
   if (!m) return null;
@@ -175,10 +189,13 @@ function firstJson(text: string): Record<string, unknown> | null {
  *  An unknown kind stays null rather than guessing. */
 export function parseClassification(text: string): RiskResult {
   const v = firstJson(text);
-  const minor = v?.minor === true ? { minor: true as const } : {};
+  const flags = {
+    ...(v?.minor === true ? { minor: true as const } : {}),
+    ...(v?.loop === true ? { loop: true as const } : {}),
+  };
   const rating = String(v?.rating ?? '').toLowerCase() as RiskRating;
-  if (!RATINGS.includes(rating) || rating === 'none') return { ...NO_RISK, ...minor };
-  return { rating, kind: KINDS.includes(v?.kind as RiskKind) ? v!.kind as RiskKind : null, ...minor };
+  if (!RATINGS.includes(rating) || rating === 'none') return { ...NO_RISK, ...flags };
+  return { rating, kind: KINDS.includes(v?.kind as RiskKind) ? v!.kind as RiskKind : null, ...flags };
 }
 
 /** Read the reply screener's answer — the harmful kind, or null. */

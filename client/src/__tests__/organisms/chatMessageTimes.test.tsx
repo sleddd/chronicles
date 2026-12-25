@@ -6,7 +6,7 @@ import { ChatMessageList, type ChatListActions } from '@/components/organisms/ch
 const noop = () => {};
 const actions: ChatListActions = {
   react: noop, hear: noop, stopSpeaking: noop, regenerate: noop, editLast: noop, deleteLast: noop,
-  putInMessageBox: noop, openEntry: noop, openSettings: noop,
+  putInMessageBox: noop, openEntry: noop, openSettings: noop, showReply: noop, takeBreak: noop,
 };
 
 describe('a chat bubble’s time', () => {

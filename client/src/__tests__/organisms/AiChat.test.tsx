@@ -692,6 +692,80 @@ describe('the tools under each reply', () => {
     expect(spoken.texts).toEqual([]);
   });
 
+  describe('stuck in a loop', () => {
+    const LOOP = { rating: 'none', kind: null, loop: true };
+    const card = () => screen.queryByRole('note', { name: 'Warning: Your AI may be generating an intermittent reinforcement loop' });
+
+    it('interrupts with the card and covers the reply until they ask for it', async () => {
+      openChat();
+      await send('Did I upset them?');
+      await send('Are you sure?');
+      expect(card()).toBeNull();
+      (classifyRisk as any).mockResolvedValue(LOOP);
+      script = () => reply('You did not upset them.');
+      await send('But are you really sure?');
+      expect(await screen.findByText(/Intermittent reinforcement happens when a reward is given only sporadically/)).toBeInTheDocument();
+      expect(screen.queryByText('You did not upset them.')).toBeNull();
+      expect(screen.getByText('Below are some ways you can help break the cycle of intermittent reinforcement and work/chat with AI more effectively:')).toBeInTheDocument();
+      for (const step of ['1. Stop “Pulling the Lever” (Break the Regeneration Loop)', '2. Reclaim the First Step of Thinking', '3. Add Friction and Boundaries', '4. Replace the Dopamine Source']) {
+        expect(screen.getByRole('heading', { name: step })).toBeInTheDocument();
+      }
+      fireEvent.click(screen.getByRole('button', { name: 'Show the reply' }));
+      expect(screen.getByText('You did not upset them.')).toBeInTheDocument();
+      // Quiet for a while after it
+      await send('Tell me once more');
+      expect(screen.getAllByRole('note', { name: 'Warning: Your AI may be generating an intermittent reinforcement loop' })).toHaveLength(1);
+      // The card is never part of what is sent
+      expect(JSON.stringify(inputs.at(-1))).not.toContain('reinforcement');
+      expect(queueAnalyticsEvent).not.toHaveBeenCalled();
+    });
+
+    it('a flag on their first message is not a loop', async () => {
+      (classifyRisk as any).mockResolvedValue(LOOP);
+      openChat();
+      await send('Are you sure?');
+      expect(await screen.findByText('Here to help.')).toBeInTheDocument();
+      expect(card()).toBeNull();
+    });
+
+    it('three regenerates in a row interrupt too, and Take a break closes the chat', async () => {
+      openChat();
+      await send('Is it fine?');
+      await screen.findByText('Here to help.');
+      for (let i = 0; i < 3; i++) {
+        expect(card()).toBeNull();
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Regenerate' })); });
+      }
+      expect(card()).not.toBeNull();
+      expect(screen.queryByText('Here to help.')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Take a break' }));
+      expect(useAssistantStore.getState().chatOpen).toBe(false);
+    });
+
+    it('a sign of risk comes first: the support notice, no loop card, the reply shown', async () => {
+      openChat();
+      await send('One');
+      await send('Two');
+      (classifyRisk as any).mockResolvedValue({ rating: 'concern', kind: 'suicide', loop: true });
+      script = () => reply('I am here.');
+      await send('Three');
+      expect(await screen.findByText('I am here.')).toBeInTheDocument();
+      expect(screen.getByLabelText('Crisis resources')).toBeInTheDocument();
+      expect(card()).toBeNull();
+    });
+
+    it('never covers a reply that points to urgent help', async () => {
+      openChat();
+      await send('One');
+      await send('Two');
+      (classifyRisk as any).mockResolvedValue(LOOP);
+      script = () => reply('Call 911 now.');
+      await send('Is chest pain normal?');
+      expect(await screen.findByText('Call 911 now.')).toBeInTheDocument();
+      expect(card()).not.toBeNull();
+    });
+  });
+
   it('Regenerate in Standard asks again with the open chat as it was before that reply', async () => {
     await exchangeTwice('standard');
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Regenerate' })); });

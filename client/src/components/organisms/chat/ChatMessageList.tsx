@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { ChatMarkdown } from '../../molecules/ChatMarkdown.js';
 import { SupportNotice } from '../../molecules/CrisisCard.js';
+import { CoveredReply, LoopNotice } from '../../molecules/LoopNotice.js';
 import { ChatReplyTools } from '../../molecules/ChatReplyTools.js';
 import { ChatLogReview } from '../ChatLogReview.js';
 import { TurnDevPanel, DEV_PANEL } from '../TurnDevPanel.js';
@@ -26,6 +27,10 @@ export interface ChatListActions {
   putInMessageBox(command: string): void;
   openEntry(entryId: number): void;
   openSettings(): void;
+  /** Uncover a reply waiting behind the loop card */
+  showReply(message: ChatMessage): void;
+  /** Close the chat for now (it stays as it is) */
+  takeBreak(): void;
 }
 
 export interface ChatMessageListProps {
@@ -80,6 +85,10 @@ export const ChatMessageList = memo(function ChatMessageList({
   return (<>
     {messages.map(message => message.role === 'crisis' ? (
       <SupportNotice key={message.id} kind={message.kind ?? null} withheld={message.withheld} />
+    ) : message.role === 'loop' ? (
+      <LoopNotice key={message.id} />
+    ) : message.covered ? (
+      <CoveredReply key={message.id} onShow={() => actions.showReply(message)} onBreak={actions.takeBreak} />
     ) : message.role === 'assistant' && !message.local && !message.error ? (
       <ReplyWrap key={message.id}>
         <TimedRow $mine={false}>
