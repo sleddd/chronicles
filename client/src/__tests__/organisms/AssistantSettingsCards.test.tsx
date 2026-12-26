@@ -108,10 +108,10 @@ describe('How {name} speaks', () => {
 });
 
 describe('Voice', () => {
-  it('Settings points to the chat for Audio first or Text only (no switch here)', () => {
+  it('Settings points to the chat for voice replies (no switch here)', () => {
     view(<VoiceCard name="Juniper" />);
     expect(screen.queryByRole('switch', { name: 'Voice' })).not.toBeInTheDocument();
-    expect(screen.getByText(/choose Audio first or Text only at the top of the chat/)).toBeInTheDocument();
+    expect(screen.getByText(/the speaker at the top of the chat turns voice replies on or off/)).toBeInTheDocument();
   });
 
   it('without a key: the browser’s voices, and nothing is sent anywhere', () => {

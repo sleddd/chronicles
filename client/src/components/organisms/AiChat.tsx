@@ -4,9 +4,8 @@ import styled from 'styled-components';
 import { useNavigate } from 'react-router-dom';
 import type { ConversationListItem } from '@chronicles/sam';
 import { expressionFromCue } from '../atoms/ChatOrb.js';
-import { HeaderOrb } from './AssistantHeader.js';
+import { ASSISTANT_SETTINGS_PATH, HeaderOrb } from './AssistantHeader.js';
 import { Icon } from '../atoms/core/Icon.jsx';
-import { MaterialIcon } from '../atoms/MaterialIcon.js';
 import { PillButton } from '../atoms/PillButton.js';
 import { useEntriesStore } from '../../stores/entriesStore.js';
 import { useAiReady } from '../../hooks/useAiReady.js';
@@ -32,6 +31,8 @@ import { useSpeechState, useVoiceSetting, useVoiceSettingEditor } from '../../ho
 import { getSpeechSetting, setSpeechSetting, speak, stop as stopSpeech, unlockAudio } from '../../services/speech.js';
 import { nativeSpeechAvailable, playHaptic } from '../../services/nativeFeatures.js';
 import { ChatMic } from './chat/ChatMic.js';
+import { ChatSettings } from './chat/ChatSettings.js';
+import { useMediaQuery } from '../../hooks/useMediaQuery.js';
 import { joinHeard, useChatListening } from './chat/useChatListening.js';
 import {
   conversationDate, conversationMessages, exchangeIds, latestExchange, messagesFromStoredTurns, newMessageId, spokenTurns, stopChatSpeech,
@@ -44,32 +45,43 @@ import { useChatTurn, type NewChatMessage } from './chat/useChatTurn.js';
 
 /* ── Styles (floating overlay: the one place a shadow is allowed) ── */
 
-/* Opened from the assistant at the top of the app (AssistantHeader): on wide screens the panel
-   sits at the top right, under the corner's bell; on phones and tablets it drops from under the
-   top bar, the full width less a 12px margin */
+/* Opened from the assistant at the top of the app (AssistantHeader). Wide screens: a panel at the
+   top right, under the corner's bell. Tablets: the same panel under the top bar. Phones (≤768px):
+   the whole screen, with a back arrow in its header in place of the close button. */
+const PHONE = '(max-width: 768px)';
+
 const Panel = styled.section`
   position: fixed;
   right: 24px;
   top: 64px;
   z-index: 900;
-  width: 400px;
-  height: min(640px, calc(100dvh - 64px - 24px));
+  width: 420px;
+  height: min(680px, calc(100dvh - 64px - 24px));
   display: flex;
   flex-direction: column;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
+  background: var(--bg-app);
+  border: 1px solid var(--border-default);
   /* The chat is a soft, conversational overlay — rounded on purpose */
   border-radius: 18px;
   box-shadow: var(--shadow-xl, 0 16px 48px rgba(0,0,0,0.3));
   overflow: hidden;
   ${NAV_COMPACT} {
     right: calc(12px + env(safe-area-inset-right, 0px));
-    left: calc(12px + env(safe-area-inset-left, 0px));
-    width: auto;
     top: calc(76px + env(safe-area-inset-top, 0px) + 8px);
     height: auto;
-    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-    max-height: calc(100dvh - 76px - env(safe-area-inset-top, 0px) - 24px);
+    /* Tablets: above the tab bar while it shows */
+    bottom: calc(16px + var(--tab-bar-h, env(safe-area-inset-bottom, 0px)));
+    max-height: calc(100dvh - 76px - env(safe-area-inset-top, 0px) - 24px - var(--tab-bar-h, 0px));
+  }
+  @media ${PHONE} {
+    inset: 0;
+    width: auto;
+    height: auto;
+    max-height: none;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
   }
   @media print { display: none; }
 `;
@@ -77,73 +89,120 @@ const Panel = styled.section`
 const Head = styled.header`
   display: flex;
   align-items: center;
-  /* The icons sit close together on the right; the name takes the rest */
   gap: 2px;
-  padding: 12px 14px 12px 16px;
+  padding: 12px 10px 12px 14px;
   border-bottom: 1px solid var(--border-subtle);
+  @media ${PHONE} { gap: 6px; padding: 14px 10px 14px 6px; }
 `;
 
-/* The chat's look (its orb, live) and "Sam, the AI" (its own name); the disclosure in words is in the thread
-   too (the empty state, then SessionNote at the top of the thread) */
-const Title = styled.h2`
+/* The assistant's look (its orb, live), its name and what it is; the disclosure in words is in the
+   thread too (the empty state, then SessionNote at the top of the thread) */
+const Title = styled.div`
   flex: 1;
   min-width: 0;
   display: flex;
   align-items: center;
-  margin-right: 8px !important;
-  margin: 0;
-  font-family: var(--font-label);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  .orb { display: inline-flex; flex: none; margin-right: 10px; }
-  .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  gap: 10px;
+  margin-right: 6px;
+  @media ${PHONE} { gap: 12px; }
+  .orb { display: inline-flex; flex: none; }
+  .text { min-width: 0; }
+  h2 {
+    margin: 0;
+    font-family: var(--font-sans);
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1.25;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 `;
 
-/* The AI disclosure at the top of a thread once it has messages: every session says it, a conversation brought back (Extended) included */
+const Status = styled.p`
+  margin: 1px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--text-muted);
+  @media ${PHONE} { font-size: 13px; }
+  &::before {
+    content: '';
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--color-accent);
+  }
+`;
+
+/* The header's buttons: a rounded square each; the one that is on (voice replies, the open
+   settings) sits on a tint of the accent with its icon in the accent */
+const HeadBtn = styled.button`
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  @media (hover: hover) { &:hover:not(:disabled) { color: var(--color-accent-soft, var(--color-accent)); } }
+  &[aria-pressed='true'], &[aria-expanded='true'] {
+    background: color-mix(in srgb, var(--color-accent) 24%, transparent);
+    color: var(--color-accent-soft, var(--color-accent));
+  }
+  &:disabled { opacity: 0.4; cursor: default; }
+  &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+`;
+
+const BackBtn = styled(HeadBtn)`
+  color: var(--color-accent-soft, var(--color-accent));
+`;
+
+const HeadRule = styled.span`
+  flex: none;
+  width: 1px;
+  height: 22px;
+  margin: 0 4px;
+  background: var(--border-default);
+`;
+
+/* Everything under the header: the settings open over it, with the thread dimmed behind */
+const Body = styled.div`
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+`;
+
+/* The AI disclosure at the top of a thread once it has messages, with when the chat began: every
+   session says it, a conversation brought back (Extended) included */
 const SessionNote = styled.p`
-  margin: 0 0 12px;
+  align-self: center;
+  margin: 0 0 6px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: var(--bg-panel);
   text-align: center;
   font-family: var(--font-sans);
   font-size: 12px;
   color: var(--text-muted);
 `;
 
-/** Text only | Audio first, at the top of the chat (Extended): the chosen one is marked like the other pressed head buttons */
-const ModeSwitch = styled.div`
-  display: inline-flex;
-  gap: 2px;
-  margin-right: 6px;
-  button[aria-pressed='true'] { color: var(--color-accent); }
-`;
-
-const HeadBtn = styled.button`
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-family: var(--font-label);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--text-tertiary);
-  background: transparent;
-  border: none;
-  padding: 4px;
-  cursor: pointer;
-  &:hover { color: var(--text-primary); }
-  &[aria-pressed='true'] { color: var(--text-primary); }
-  &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-`;
-
 /* "Editing your last message" over the message box, with Cancel */
 const EditingLine = styled.p`
   margin: 0;
-  padding: 8px 16px 0;
+  padding: 8px 18px 0;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -153,30 +212,110 @@ const EditingLine = styled.p`
 `;
 
 const Composer = styled.div`
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--border-subtle);
+`;
+
+/* The message bar: one rounded outline holding +, the message, the microphone and Send */
+const Bar = styled.div`
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: flex-end;
-  gap: 10px;
-  padding: 12px 14px;
-  border-top: 1px solid var(--border-subtle);
+  gap: 2px;
+  padding: 5px 5px 5px 6px;
+  border: 1px solid var(--border-default);
+  border-radius: 26px;
+  background: var(--bg-panel);
+  &:focus-within { border-color: var(--border-strong); }
+`;
+
+const BarBtn = styled.button`
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-soft, var(--text-secondary));
+  cursor: pointer;
+  &[aria-expanded='true'] { color: var(--color-accent-soft, var(--color-accent)); }
+  &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+`;
+
+/* Send: the one filled thing in the chat */
+const SendBtn = styled.button`
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-left: 4px;
+  padding: 0 2px 0 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--color-accent);
+  color: var(--on-accent, #15181d);
+  html[data-theme='dark'] & { color: #10161a; }
+  cursor: pointer;
+  &:disabled { opacity: 0.45; cursor: default; }
+  &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 `;
 
 /* Grows with what you type (see the auto-size effect) up to ~9 lines, then scrolls */
 const Input = styled.textarea`
   flex: 1;
-  min-height: 38px;
+  min-width: 0;
+  min-height: 40px;
   max-height: 200px;
   overflow-y: auto;
   resize: none;
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.4;
   color: var(--text-primary);
-  background: var(--bg-sunken);
+  background: transparent;
   border: none;
-  border-radius: 20px;
-  padding: 9px 14px;
-  &:focus { outline: 2px solid var(--color-accent-subtle); }
-  &::placeholder { color: var(--text-tertiary); }
+  padding: 10px 6px;
+  &:focus { outline: none; }
+  &::placeholder { color: var(--text-muted); }
+`;
+
+/* What + offers, over the message bar: the chat's own commands, by name */
+const AddMenu = styled.div`
+  position: absolute;
+  left: 14px;
+  bottom: calc(100% - 4px);
+  z-index: 4;
+  min-width: 240px;
+  padding: 6px;
+  background: var(--bg-menu, var(--bg-panel));
+  border: 1px solid var(--border-pop, var(--border-default));
+  border-radius: 14px;
+  box-shadow: var(--shadow-lg, 0 8px 28px rgba(0, 0, 0, 0.3));
+  button {
+    display: block;
+    width: 100%;
+    padding: 10px 12px;
+    border: none;
+    border-radius: 9px;
+    background: none;
+    font-family: var(--font-sans);
+    font-size: 14px;
+    color: var(--text-primary);
+    text-align: left;
+    cursor: pointer;
+    &:disabled { color: var(--text-disabled); cursor: default; }
+    &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+  }
+  @media (hover: hover) { button:hover:not(:disabled) { background: var(--bg-hover); } }
 `;
 
 const PausedNote = styled.span`
@@ -190,7 +329,7 @@ const PausedNote = styled.span`
 /* One quiet line above the message box: declined requests, or the pause */
 const StatusLine = styled.p`
   margin: 0;
-  padding: 8px 16px 0;
+  padding: 8px 18px 0;
   font-family: var(--font-sans);
   font-size: 12px;
   line-height: 1.5;
@@ -245,6 +384,25 @@ const Picker = styled.div`
   font-family: var(--font-sans);
 `;
 
+const PickerHead = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 0 6px;
+  h3 { margin: 0; font-size: 16px; font-weight: 600; color: var(--text-primary); }
+  button {
+    padding: 6px 2px;
+    border: none;
+    background: none;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--color-accent-soft, var(--color-accent));
+    cursor: pointer;
+  }
+  button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 6px; }
+`;
+
 const PickerRow = styled.button`
   display: block;
   width: 100%;
@@ -268,6 +426,14 @@ const PickerNote = styled.p`
   font-size: 13px;
   color: var(--text-muted);
 `;
+
+/** When the chat began, beside the disclosure: "Today 9:25 AM" (just the time on phones), an earlier day by its date */
+function sessionTime(at: number, short: boolean): string {
+  const date = new Date(at);
+  const time = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  if (date.toDateString() !== new Date().toDateString()) return `${date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${time}`;
+  return short ? time : `Today ${time}`;
+}
 
 /* ── The chat ── */
 
@@ -335,7 +501,22 @@ export function AiChat() {
   const extended = mode === 'extended';
   // Standard stays text only: never read aloud, whatever was chosen in Extended
   const voiceOn = extended && voiceChosen;
-  voiceOnRef.current = voiceOn;
+  // "Speak typed messages" off: a typed message's reply is shown, not read; one that was spoken still gets a spoken reply
+  const speakTyped = voiceCopy?.speakTyped !== false;
+  // Words came in by the microphone since the last message was sent
+  const heardRef = useRef(false);
+  // Whether the last message sent came in that way (its reply, written again or not, follows it)
+  const lastSpokenRef = useRef(false);
+  voiceOnRef.current = voiceOn && (speakTyped || lastSpokenRef.current);
+  const phone = useMediaQuery(PHONE);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  // "Use memory here" (Extended): off, this chat's replies go without the assistant's memory. A new chat starts with it on
+  const [memoryHere, setMemoryHere] = useState(true);
+  const memoryOffRef = useRef(false);
+  memoryOffRef.current = !memoryHere;
+  // The earlier conversations, counted when the settings open (and shown by Chat history)
+  const [history, setHistory] = useState<ConversationListItem[] | null>(null);
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
@@ -383,7 +564,7 @@ export function AiChat() {
     return withIds[withIds.length - 1]?.id ?? 0;
   };
 
-  const chatTurn = useChatTurn({ sam, assistantName: name, topicRefsRef, topicCustomFields, voiceOnRef, push });
+  const chatTurn = useChatTurn({ sam, assistantName: name, topicRefsRef, topicCustomFields, voiceOnRef, memoryOffRef, push });
   const { busy, setBusy, paused, pinned, minorLocked, liveStore, conversationIdRef, eatingSafeRef, safeModeRef } = chatTurn;
 
   // Auto-size the message box to its text (shrinks back after sending)
@@ -435,12 +616,25 @@ export function AiChat() {
     const onKey = (event: globalThis.KeyboardEvent) => {
       // A menu (React, More) takes its own Escape first
       if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (addOpenRef.current) { setAddOpen(false); return; }
       setOpen(false);
       document.querySelector<HTMLElement>('[data-assistant-header]')?.focus();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open, setOpen]);
+
+  const addOpenRef = useRef(false);
+  addOpenRef.current = addOpen;
+  // The settings and the + menu close with the chat
+  useEffect(() => { if (!open) { setSettingsOpen(false); setAddOpen(false); } }, [open]);
+  // The settings opened (Extended): how many earlier conversations there are
+  useEffect(() => {
+    if (!settingsOpen || !extended) return;
+    let live = true;
+    sam.conversations().then(items => { if (live) setHistory(items); }).catch(() => { if (live) setHistory(null); });
+    return () => { live = false; };
+  }, [settingsOpen, extended, sam]);
 
   // A new reply with a cue in asterisks: the orb makes that face
   const lastReplyId = useRef<number | null>(null);
@@ -466,6 +660,7 @@ export function AiChat() {
     setEditing(false);
     setMessages([]);
     setPicker(null);
+    setMemoryHere(true);
     disclosedAtRef.current = Date.now();
     medicalNotedRef.current = false;
   };
@@ -502,8 +697,10 @@ export function AiChat() {
     emptyChat();
   };
 
+  /** Chat history (the chat's settings): the earlier conversations in place of the thread, until one is picked or Done */
   const openPicker = async () => {
-    if (picker) { setPicker(null); return; }
+    setSettingsOpen(false);
+    if (history) { setPicker({ state: 'list', items: history }); return; }
     setPicker({ state: 'loading' });
     try {
       setPicker({ state: 'list', items: await sam.conversations() });
@@ -521,6 +718,7 @@ export function AiChat() {
       const detail = await sam.conversation(id);
       if (!detail) { setPicker({ state: 'error', message: 'That conversation isn’t there any more.' }); return; }
       conversationIdRef.current = detail.id;
+      setMemoryHere(!detail.memoryOff);
       setEditing(false);
       setMessages(messagesFromStoredTurns(detail.turns));
       setPicker(null);
@@ -676,7 +874,7 @@ export function AiChat() {
       const readout = useAssistantStore.getState().settings.mode === 'extended'
         ? await sam.systemPrompt({
           conversationId: conversationIdRef.current,
-          touchesRisk: safeModeRef.current, eatingConcern: eatingSafeRef.current, spoken: voiceOnRef.current, saveTargets: chatTurn.saveTargets(),
+          touchesRisk: safeModeRef.current, eatingConcern: eatingSafeRef.current, spoken: voiceOnRef.current, withoutMemory: memoryOffRef.current, saveTargets: chatTurn.saveTargets(),
         })
         // Standard sends Chronicles' own prompt, unchanged: that is what is shown
         : chatTurn.standardPrompt(safeModeRef.current);
@@ -691,8 +889,14 @@ export function AiChat() {
   const send = async () => {
     if (busy || paused || minorLocked) return;
     // With the microphone on, Send stops it and takes everything heard so far
+    const spoken = heardRef.current || !!chatListening.liveWords || (micOffered && chatListening.on);
     const text = chatListening.takeForSend(input).trim();
     if (!text) return;
+    heardRef.current = false;
+    setAddOpen(false);
+    // Read aloud or not, for this message's reply
+    lastSpokenRef.current = spoken;
+    voiceOnRef.current = voiceOn && (speakTyped || spoken);
     // Inside Smith, the native app: a light tap as it goes (nothing in a browser)
     playHaptic('light');
     setInput('');
@@ -754,16 +958,17 @@ export function AiChat() {
     await chatTurn.answer(text, history, replacesLast, replacing);
   };
 
-  // Listening in Audio first, inside Smith: the microphone button, and hands-free from the moment the chat opens
+  // The microphone: hands-free with voice replies on inside Smith, plain dictation in a browser that can
   const sendRef = useRef(send);
   sendRef.current = send;
   const micOffered = voiceOn && nativeSpeechAvailable();
   const chatListening = useChatListening({
     offered: micOffered,
+    dictate: chatOn && !paused && !minorLocked && !nativeSpeechAvailable(),
     open,
     ready: chatOn && !busy && !paused && !minorLocked && !speech.speaking,
     written: input,
-    addHeard: heard => setInput(current => joinHeard(current, heard)),
+    addHeard: heard => { heardRef.current = true; setInput(current => joinHeard(current, heard)); },
     send: () => void sendRef.current(),
   });
   const liveWords = chatListening.liveWords;
@@ -800,10 +1005,24 @@ export function AiChat() {
 
   const close = () => setOpen(false);
 
+  /** Voice replies on or off (the header's speaker, and the settings' switch) */
+  const setVoiceReplies = (on: boolean) => {
+    if (on === voiceOn) return;
+    if (on) unlockAudio(); else stopSpeech();
+    chooseAudioFirst(on);
+  };
+  // The session's start, beside the disclosure at the top of the thread
+  const startedAt = messages.find(message => message.at !== undefined)?.at ?? disclosedAtRef.current;
+
   // A `/save …` suggestion in a reply goes into the message box (never sent by itself)
   const putInMessageBox = (command: string) => {
     setInput(command);
     setTimeout(() => inputRef.current?.focus(), 0);
+  };
+
+  // The + menu's commands go in front of what's already written, taking the place of one put there before
+  const startCommand = (command: string) => {
+    putInMessageBox(command + input.replace(/^\/(log|save journal)(\s+|$)/i, ''));
   };
 
   // The thread's actions: one object for the life of the chat, calling the latest of each
@@ -849,39 +1068,61 @@ export function AiChat() {
   return (
     <Panel role="dialog" aria-label={`Chat with ${name}`}>
       <Head>
+        {phone && (
+          <BackBtn type="button" onClick={close} aria-label="Close chat">
+            <Icon name="chevron-left" size={24} strokeWidth={2} />
+          </BackBtn>
+        )}
         <Title>
-          <span className="orb" aria-hidden="true"><HeaderOrb size={30} /></span>
-          <span className="label">{name}, the AI</span>
+          <span className="orb" aria-hidden="true"><HeaderOrb size={phone ? 44 : 34} /></span>
+          <div className="text">
+            <h2>{name}</h2>
+            {/* Phones: the lit speaker beside it says the voice is on */}
+            <Status>AI companion{voiceOn && !phone ? ' · Voice on' : ''}</Status>
+          </div>
         </Title>
         {extended && (
-          <ModeSwitch role="group" aria-label="Replies">
-            <HeadBtn type="button" aria-pressed={!voiceOn} aria-label="Text only" title="Text only: replies aren't read aloud (each has Hear it)"
-              onClick={() => { if (voiceOn) { stopSpeech(); chooseAudioFirst(false); } }}>
-              <MaterialIcon $size={18} aria-hidden="true">chat</MaterialIcon>
-            </HeadBtn>
-            <HeadBtn type="button" aria-pressed={voiceOn} aria-label="Audio first" title="Audio first: replies are read aloud as they arrive"
-              onClick={() => { if (!voiceOn) { unlockAudio(); chooseAudioFirst(true); } }}>
-              <MaterialIcon $size={18} aria-hidden="true">volume_up</MaterialIcon>
-            </HeadBtn>
-          </ModeSwitch>
-        )}
-        {(messages.length > 0 || holdsStored) && (
-          <HeadBtn type="button" onClick={clear} aria-label={extended ? 'New chat' : 'Clear'} title={extended ? 'New chat' : 'Clear the chat'}>
-            <MaterialIcon $size={18} aria-hidden="true">add</MaterialIcon>
+          <HeadBtn type="button" aria-pressed={voiceOn} aria-label="Voice replies"
+            title={voiceOn ? 'Voice replies are on: replies are read aloud as they arrive' : 'Voice replies are off (each reply has Hear it)'}
+            onClick={() => setVoiceReplies(!voiceOn)}>
+            <Icon name="volume-2" size={20} strokeWidth={1.8} />
           </HeadBtn>
         )}
-        {extended && chatOn && (
-          <HeadBtn type="button" aria-pressed={!!picker} onClick={() => void openPicker()} aria-label="Chats" title="Earlier chats">
-            <MaterialIcon $size={18} aria-hidden="true">archive</MaterialIcon>
+        <HeadBtn type="button" onClick={clear} disabled={!(messages.length > 0 || holdsStored)}
+          aria-label={extended ? 'New chat' : 'Clear'} title={extended ? 'New chat' : 'Clear the chat'}>
+          <Icon name="pencil" size={19} strokeWidth={1.8} />
+        </HeadBtn>
+        <HeadBtn type="button" aria-expanded={settingsOpen} aria-haspopup="dialog" aria-label="Chat settings" title="Chat settings"
+          onClick={() => { setAddOpen(false); setSettingsOpen(shown => !shown); }}>
+          <Icon name="sliders" size={20} strokeWidth={1.8} />
+        </HeadBtn>
+        {!phone && (<>
+          <HeadRule aria-hidden="true" />
+          <HeadBtn type="button" onClick={() => { navigate('/assistant'); close(); }} aria-label={`Open ${name}’s page`} title={`${name}’s page`}>
+            <Icon name="external-link" size={18} strokeWidth={1.8} />
           </HeadBtn>
-        )}
-        <HeadBtn type="button" onClick={() => { navigate('/assistant'); close(); }} aria-label={`Open ${name}’s page`} title={`${name}’s page`}>
-          <Icon name="arrow-up-right" size={16} strokeWidth={2} aria-hidden="true" />
-        </HeadBtn>
-        <HeadBtn type="button" onClick={close} aria-label="Close chat">
-          <Icon name="x" size={18} strokeWidth={2} aria-hidden="true" />
-        </HeadBtn>
+          <HeadBtn type="button" onClick={close} aria-label="Close chat">
+            <Icon name="x" size={20} strokeWidth={1.8} />
+          </HeadBtn>
+        </>)}
       </Head>
+      <Body>
+      {settingsOpen && (
+        <ChatSettings
+          name={name}
+          extended={extended && chatOn}
+          onClose={() => setSettingsOpen(false)}
+          historyCount={history ? history.length : null}
+          onHistory={() => void openPicker()}
+          canSave={!busy && conversationMessages(messages, topicRefs).length > 0}
+          onSaveToJournal={() => { setSettingsOpen(false); void handleSave('/save chat'); }}
+          memoryHere={memoryHere}
+          onMemoryHere={setMemoryHere}
+          voiceOn={voiceOn}
+          onVoice={setVoiceReplies}
+          onAllSettings={() => { navigate(ASSISTANT_SETTINGS_PATH); close(); }}
+        />
+      )}
       {aiReady && !hold && !consented ? (
         <Consent>
           <h3>Before you chat</h3>
@@ -915,6 +1156,10 @@ export function AiChat() {
       ))}
       {picker && !paused ? (
         <Picker aria-label="Earlier conversations" aria-busy={picker.state === 'loading'}>
+          <PickerHead>
+            <h3>Chat history</h3>
+            <button type="button" onClick={() => setPicker(null)}>Done</button>
+          </PickerHead>
           {picker.state === 'loading' && <PickerNote role="status">Loading…</PickerNote>}
           {picker.state === 'error' && <PickerNote role="alert">{picker.message}</PickerNote>}
           {picker.state === 'list' && (picker.items.length === 0
@@ -936,7 +1181,13 @@ export function AiChat() {
               {chatOn && <p>To log several things at once, type <code>/log</code> and describe them, for example <code>/log bad migraine since 2, took ibuprofen, slept 5 hours</code>. You check each entry before it’s saved.</p>}
             </Empty>
           )}
-          {messages.length > 0 && <SessionNote>{aiDisclosure(name)}</SessionNote>}
+          {messages.length > 0 && (
+            <SessionNote>
+              <span>{aiDisclosure(name).replace(/\.$/, '')}</span>
+              {' · '}
+              <time dateTime={new Date(startedAt).toISOString()}>{sessionTime(startedAt, phone)}</time>
+            </SessionNote>
+          )}
           <ChatMessageList
             messages={messages}
             canHear={extended}
@@ -984,27 +1235,48 @@ export function AiChat() {
           <EditingLine role="status">{chatListening.error}</EditingLine>
         )}
         <Composer>
-          <Input
-            ref={inputRef}
-            rows={1}
-            // While speaking, the words show as they are heard, after what is already written
-            value={liveWords ? joinHeard(input, liveWords) : input}
-            readOnly={!!liveWords}
-            onChange={event => setInput(event.target.value)}
-            onKeyDown={onKeyDown}
-            placeholder={chatOn ? `Message ${name}, or /save topic text` : '/save topic text'}
-            aria-label="Message"
-          />
-          {/* Audio first inside Smith, the native app: speak the message (never in a browser) */}
-          {voiceOn && nativeSpeechAvailable() && (
-            <ChatMic on={chatListening.on} listening={chatListening.listening} liveWords={liveWords} error={chatListening.error} onToggle={chatListening.toggle} />
+          {addOpen && (
+            <AddMenu role="menu" aria-label="Add">
+              <button type="button" role="menuitem" onClick={() => { setAddOpen(false); startCommand('/save Journal '); }}>Save a note to a topic</button>
+              <button type="button" role="menuitem" disabled={busy || conversationMessages(messages, topicRefs).length === 0}
+                onClick={() => { setAddOpen(false); void handleSave('/save chat'); }}>Save this chat to the journal</button>
+              {chatOn && <button type="button" role="menuitem" onClick={() => { setAddOpen(false); startCommand('/log '); }}>Log several things at once</button>}
+            </AddMenu>
           )}
-          <PillButton type="button" onClick={() => void send()} disabled={busy || !(input.trim() || liveWords.trim())} style={{ minWidth: 0, padding: '9px 16px' }}>
-            Send
-          </PillButton>
+          <Bar>
+            <BarBtn type="button" aria-label="Add" aria-haspopup="menu" aria-expanded={addOpen} onClick={() => setAddOpen(shown => !shown)}>
+              <Icon name="plus" size={20} strokeWidth={1.8} />
+            </BarBtn>
+            <Input
+              ref={inputRef}
+              rows={1}
+              // While speaking, the words show as they are heard, after what is already written
+              value={liveWords ? joinHeard(input, liveWords) : input}
+              readOnly={!!liveWords}
+              onChange={event => {
+                setInput(event.target.value);
+                // Emptied: what was heard is gone, so what's typed next is typed
+                if (!event.target.value) heardRef.current = false;
+              }}
+              onKeyDown={onKeyDown}
+              placeholder={chatOn ? `Message ${name}…` : '/save topic text'}
+              aria-label="Message"
+            />
+            {/* Audio first inside Smith, the native app: speak the message, hands-free. In a browser that can: dictate it */}
+            {micOffered ? (
+              <ChatMic on={chatListening.on} liveWords={liveWords} error={chatListening.error} onToggle={chatListening.toggle} />
+            ) : chatOn && !nativeSpeechAvailable() && chatListening.supported && (
+              <ChatMic on={chatListening.on} liveWords={liveWords} error={chatListening.error} onToggle={chatListening.toggle}
+                idleLabel="Dictate your message" idleTitle="Dictate your message. Your browser’s speech service hears the words." />
+            )}
+            <SendBtn type="button" aria-label="Send" title="Send" onClick={() => void send()} disabled={busy || !(input.trim() || liveWords.trim())}>
+              <Icon name="send" size={18} strokeWidth={1.9} />
+            </SendBtn>
+          </Bar>
         </Composer>
       </>)}
       </>)}
+      </Body>
     </Panel>
   );
 }

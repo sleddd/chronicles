@@ -187,6 +187,11 @@ export interface TurnInput {
   /** Extended: the topics a save may go to (shared with AI) and their save formats, for the save instructions
    *  (shared/src/ai/saveCommands.ts). Saving is the person's: the model only suggests `/save` commands. */
   saveTargets?: SaveTargets;
+  /** Extended, "Use memory here" switched off for this chat: the reply is written without the summary of the person, the last
+   *  conversation's recap, or a search of memories or earlier conversations, and it makes no memory changes. The conversation
+   *  is marked (AiConversation.memoryOff), for good: its recap goes into no other chat, search or summary. The subjects they
+   *  would rather not talk about still apply. */
+  withoutMemory?: boolean;
   /** The reply will be read aloud (the voice is on): Smith's voice-cue instructions go with it. */
   spoken?: boolean;
   /** Emoji reactions the person put on (or took off) the assistant's replies since their last message; they go with this message, as Smith sent them. */
@@ -235,6 +240,8 @@ export interface ConversationListItem {
 }
 
 export interface ConversationDetail extends ConversationListItem {
+  /** Some of it was had with "Use memory here" off. */
+  memoryOff: boolean;
   turns: { id: string; seq: number; role: 'person' | 'assistant'; content: string; createdAt: string }[];
 }
 
@@ -373,7 +380,7 @@ export interface Sam {
   /** "Output the full system prompt" (Extended): what the next message would send (system prompt in its two parts, and the tools), built by the
    *  same functions a turn uses. `message`: the message it would answer, when known (who leads the reply depends on it). No model call,
    *  nothing saved. Standard sends the app's own prompt (standardSystemPrompt): the app shows that itself. */
-  systemPrompt(options?: { conversationId?: string; touchesRisk?: boolean; eatingConcern?: boolean; spoken?: boolean; saveTargets?: SaveTargets; message?: string }): Promise<string>;
+  systemPrompt(options?: { conversationId?: string; touchesRisk?: boolean; eatingConcern?: boolean; spoken?: boolean; withoutMemory?: boolean; saveTargets?: SaveTargets; message?: string }): Promise<string>;
 }
 
 // Re-exported for hosts and apps

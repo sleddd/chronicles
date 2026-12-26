@@ -6,9 +6,7 @@ import { PlanningTabBar } from '../molecules/PlanningTabBar.js';
 import { useInitializeData } from '../../hooks/useInitializeData.js';
 import { glassControl } from '../../styles/wallpaper.js';
 
-/* The frame of Planning's pages beside the boards (Roadmap, Planner) — and,
-   with another `title` and `tabs`, of Health → Habits:
-   the "Planning" title with the page's controls across from it, the Planning
+/* The frame of Planning's pages beside the boards (Roadmap, Planner, Habits, Lists): the "Planning" title with the page's controls across from it, the Planning
    tabs, then the page. Same measurements as the boards' own frame (GoalsView). */
 
 const Page = styled.div`
@@ -80,7 +78,7 @@ interface PlanningShellProps {
   tabs?: ReactNode;
   /** Controls across from the title (period switch, the page's main action…) */
   actions?: ReactNode;
-  /** The whole page width, as every Planning page is (Health → Habits keeps the usual column) */
+  /** The whole page width, as every Planning page is */
   wide?: boolean;
   /** The page's ground in light theme: 'canvas' (white — the Roadmap) or the default Workspace */
   surface?: 'canvas' | 'workspace';

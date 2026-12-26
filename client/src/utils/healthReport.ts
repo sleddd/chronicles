@@ -19,7 +19,7 @@
    These are links, not causes — the copy says so wherever it shows. */
 
 import {
-  MOOD_WORDS, QUALITY_WORDS, RESTED_WORDS, PROCRASTINATION_WORDS, STRESS_WORDS, HEALTHY_WORDS, INVENTORY_QUESTIONS,
+  MOOD_WORDS, QUALITY_WORDS, RESTED_WORDS, PROCRASTINATION_WORDS, STRESS_WORDS, HEALTHY_WORDS, ENERGY_WORDS, FOCUS_WORDS, PAIN_WORDS, APPETITE_WORDS, INVENTORY_QUESTIONS,
   type InventoryDay, type InventoryKey,
 } from './dailyInventory.js';
 import type { TriggerEvent, TriggerKind } from './foodSymptoms.js';
@@ -62,10 +62,11 @@ const bandWord = (b: SeverityBand) => b.charAt(0).toUpperCase() + b.slice(1);
 
 /* ── Scope: everything the report reads ── */
 
-export interface ReportSymptom { name: string; severity: number; occurredAt: string }
+/** A symptom as logged; severity null when none was given (the quick log doesn't ask) */
+export interface ReportSymptom { name: string; severity: number | null; occurredAt: string }
 
-/** day → normalised symptom name → its name and the worst severity that day */
-export type SymptomDays = Map<string, Map<string, { name: string; severity: number }>>;
+/** day → normalised symptom name → its name and the worst severity given that day (null when none was) */
+export type SymptomDays = Map<string, Map<string, { name: string; severity: number | null }>>;
 
 export function symptomDays(symptoms: ReportSymptom[]): SymptomDays {
   const out: SymptomDays = new Map();
@@ -75,7 +76,7 @@ export function symptomDays(symptoms: ReportSymptom[]): SymptomDays {
     const day = s.occurredAt.slice(0, 10);
     const m = out.get(day) ?? new Map();
     const cur = m.get(k);
-    m.set(k, { name: cur?.name ?? s.name.trim(), severity: Math.max(cur?.severity ?? 0, s.severity || 5) });
+    m.set(k, { name: cur?.name ?? s.name.trim(), severity: Math.max(cur?.severity ?? 0, s.severity ?? 0) || null });
     out.set(day, m);
   }
   return out;
@@ -113,7 +114,9 @@ export function coverage(scope: ReportScope): { logged: number; days: number } {
   return { logged: loggedDays(scope, scope.range.from, to).length, days: dayList(scope.range.from, to).length };
 }
 
-const hasSymptom = (scope: ReportScope, day: string, key: string) => (scope.symptoms.get(day)?.get(key)?.severity ?? 0) > 0;
+const hasSymptom = (scope: ReportScope, day: string, key: string) => !!scope.symptoms.get(day)?.has(key);
+/** Its worst severity that day, or null when it wasn't logged or had none given */
+const severityOn = (scope: ReportScope, day: string, key: string) => scope.symptoms.get(day)?.get(key)?.severity ?? null;
 
 /** The symptoms logged in the range, most days first */
 export function rankedSymptoms(scope: ReportScope): { key: string; name: string; days: number }[] {
@@ -133,13 +136,13 @@ export function rankedSymptoms(scope: ReportScope): { key: string; name: string;
 /** Mood, or a symptom (by its normalised key) */
 export type CompareTarget = { kind: 'mood' } | { kind: 'symptom'; key: string; name: string };
 
-/** The outcome on a logged day: mood 1–5, or the symptom's severity (0 = none) */
+/** The outcome on a logged day: mood 1–5, or whether the symptom was logged (1 or 0) */
 function outcome(scope: ReportScope, day: string, t: CompareTarget): number | null {
   if (t.kind === 'mood') {
     const m = answer(scope, day, 'day');
     return typeof m === 'number' ? m : null;
   }
-  return scope.symptoms.get(day)?.get(t.key)?.severity ?? 0;
+  return hasSymptom(scope, day, t.key) ? 1 : 0;
 }
 
 interface Group { score: number; text: string }
@@ -189,12 +192,17 @@ const SPECS: Partial<Record<InventoryKey, QuestionSpec>> = {
   work: { kind: 'scale', words: QUALITY_WORDS, hi: 'better work days', lo: 'other days' },
   procrastination: { kind: 'scale', words: PROCRASTINATION_WORDS, hi: 'days you procrastinated more', lo: 'other days' },
   stress: { kind: 'scale', words: STRESS_WORDS, hi: 'more stressed days', lo: 'calmer days' },
+  energy: { kind: 'scale', words: ENERGY_WORDS, hi: 'days with more energy', lo: 'other days' },
+  focus: { kind: 'scale', words: FOCUS_WORDS, hi: 'days you were more focused', lo: 'other days' },
+  pain: { kind: 'scale', words: PAIN_WORDS, hi: 'days with more pain or discomfort', lo: 'other days' },
+  appetite: { kind: 'scale', words: APPETITE_WORDS, hi: 'days with a better appetite', lo: 'other days' },
 };
 
 /** The design's eight first, then the rest of the inventory */
 const ORDER: InventoryKey[] = [
   'sleep', 'water', 'exerciseMinutes', 'breakfast', 'lunch', 'dinner', 'rested', 'social',
   'day', 'woke', 'dreamed', 'eating', 'breakfastHealth', 'lunchHealth', 'dinnerHealth', 'work', 'procrastination', 'stress',
+  'energy', 'focus', 'pain', 'appetite',
 ];
 
 /** The table names each question by its topic, not the full question */
@@ -218,6 +226,10 @@ const LABELS: Partial<Record<InventoryKey, string>> = {
   work: 'Work day',
   procrastination: 'Procrastination',
   stress: 'Stress',
+  energy: 'Energy',
+  focus: 'Focus',
+  pain: 'Pain or discomfort',
+  appetite: 'Appetite',
 };
 
 const EATING_WORDS: Record<string, string> = { too_little: 'Too little', just_right: 'Just right', too_much: 'Too much' };
@@ -433,12 +445,13 @@ export interface MetricTile {
   week: string;
 }
 
-/** A metric's value on a day, or null when it wasn't logged */
+/** A metric's value on a day, or null when it wasn't logged (or, for a symptom, had no severity given) */
 export function metricValue(scope: ReportScope, key: MetricKey, day: string, symptomKey?: string): number | null {
   if (key === 'symptom') {
     if (!symptomKey) return null;
     const logged = (invByDay(scope).get(day)?.score ?? null) !== null || (scope.symptoms.get(day)?.size ?? 0) > 0;
-    return logged ? scope.symptoms.get(day)?.get(symptomKey)?.severity ?? 0 : null;
+    if (hasSymptom(scope, day, symptomKey)) return severityOn(scope, day, symptomKey);
+    return logged ? 0 : null;
   }
   const v = answer(scope, day, METRIC_ANSWER[key]);
   return typeof v === 'number' ? v : null;
@@ -470,7 +483,7 @@ export function metricTiles(scope: ReportScope, symptom?: { key: string; name: s
     tiles.push({
       key: 'symptom', name: symptom.name, value: String(n), unit: plural(n, 'day', 'days'),
       caption: `of ${logged.length} logged`, progress: logged.length ? n / logged.length : 0,
-      today: t === null ? '—' : t > 0 ? bandWord(severityBand(t)) : 'None',
+      today: t !== null ? (t > 0 ? bandWord(severityBand(t)) : 'None') : hasSymptom(scope, scope.today, symptom.key) ? 'Logged' : '—',
       week: `${wkLogged.filter(d => hasSymptom(scope, d, symptom.key)).length} of ${wkLogged.length}`,
     });
   }
@@ -745,12 +758,13 @@ export function medicationReport(scope: ReportScope, doses: { name: string; day:
 
 /* ── Symptoms at a glance ── */
 
-export type GlanceCell = SeverityBand | 'none' | 'unlogged';
+/** 'unrated': logged that day with no severity given */
+export type GlanceCell = SeverityBand | 'unrated' | 'none' | 'unlogged';
 
 export interface GlanceRow {
   name: string;
   days: number;
-  /** Mild / Moderate / Severe from the average of its days */
+  /** Mild / Moderate / Severe from the average of the days that had one given, else — */
   usual: string;
   /** The symptom that most often shares its days, beyond chance */
   often: string | null;
@@ -795,15 +809,15 @@ export function symptomGlance(scope: ReportScope): SymptomGlance {
   };
 
   const rows: GlanceRow[] = ranked.map(r => {
-    const sevs = on(r.key).map(d => scope.symptoms.get(d)!.get(r.key)!.severity);
+    const sevs = on(r.key).map(d => severityOn(scope, d, r.key)).filter((v): v is number => v !== null);
     return {
       name: r.name, days: r.days,
       usual: sevs.length ? bandWord(severityBand(Math.round(avg(sevs)))) : '—',
       often: r.days >= MIN_TOGETHER ? partner(r.key) : null,
       cells: chunks.map(chunk => {
         if (!chunk.some(d => loggedSet.has(d))) return 'unlogged';
-        const worst = Math.max(0, ...chunk.map(d => scope.symptoms.get(d)?.get(r.key)?.severity ?? 0));
-        return worst > 0 ? severityBand(worst) : 'none';
+        const worst = Math.max(0, ...chunk.map(d => severityOn(scope, d, r.key) ?? 0));
+        return worst > 0 ? severityBand(worst) : chunk.some(d => hasSymptom(scope, d, r.key)) ? 'unrated' : 'none';
       }),
     };
   });
@@ -890,7 +904,7 @@ export function inventoryFactors(scope: ReportScope): DelayFactor[] {
 export function reportOutcomes(scope: ReportScope): DelayOutcome[] {
   const out: DelayOutcome[] = rankedSymptoms(scope).filter(s => s.days >= 3).map(s => {
     const days = new Set<string>();
-    for (const [d, m] of scope.symptoms) if ((m.get(s.key)?.severity ?? 0) > 0) days.add(d);
+    for (const [d, m] of scope.symptoms) if (m.has(s.key)) days.add(d);
     return { key: `sym:${s.key}`, phrase: `get ${lc(s.name)}`, days };
   });
   const low = new Set(scope.inventory.filter(d => typeof d.answers.day === 'number' && (d.answers.day as number) <= 2).map(d => d.date));

@@ -8,9 +8,9 @@ describe('letter writers', () => {
     expect(BUILT_IN_LETTER_RULES).toEqual(SAMS_BUILT_IN_RULES);
   });
 
-  it('a new character is a romantic one named “New character”, with the built-in rules', () => {
+  it('a new character is a romantic one named “New correspondent”, with the built-in rules', () => {
     const writer = newWriter('11111111-1111-4111-8111-111111111111');
-    expect(writer).toMatchObject({ name: 'New character', kind: 'love', romance: 0.8, poetry: 0.6, length: 'letter', rules: null });
+    expect(writer).toMatchObject({ name: 'New correspondent', kind: 'love', romance: 0.8, poetry: 0.6, length: 'letter', rules: null });
     expect(rulesOf(writer)).toEqual([...BUILT_IN_LETTER_RULES.love]);
   });
 

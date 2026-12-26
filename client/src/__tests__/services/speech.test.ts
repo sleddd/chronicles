@@ -124,6 +124,23 @@ describe('the ElevenLabs key', () => {
     expect(driver.speakBrowser).toHaveBeenCalledWith('Hello.', 'Samantha');
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it('the speaking speed goes with the browser voice, and to ElevenLabs as its own setting (kept within what it takes)', async () => {
+    const { driver, played } = recordingDriver();
+    setSpeechDriverForTests(driver);
+    setSpeechSetting({ voiceOn: true, browserVoice: 'Samantha', speed: 1.1 });
+    speak('Hello.', { voice: 'assistant' });
+    await vi.waitFor(() => expect(played).toHaveLength(1));
+    expect(driver.speakBrowser).toHaveBeenCalledWith('Hello.', 'Samantha', 1.1);
+
+    const fetchMock = vi.fn(async () => new Response(new Uint8Array([1, 2, 3]), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    setSpeechSetting({ voiceOn: true, elevenLabsKey: 'secret', assistantVoiceId: 'voice1', speed: 5 });
+    speak('Hello again.', { voice: 'assistant' });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const body = JSON.parse(String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body));
+    expect(body.voice_settings.speed).toBe(1.2);
+  });
 });
 
 describe('queueing', () => {

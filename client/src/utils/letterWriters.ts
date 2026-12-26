@@ -44,7 +44,7 @@ export const rulesOf = (writer: Pick<LetterWriter, 'rules' | 'kind'>): string[] 
 
 /** A new writer: Smith's new character, a romantic one until they choose otherwise. */
 export function newWriter(id: string = crypto.randomUUID()): LetterWriter {
-  return letterWriterSchema.parse({ id, name: 'New character' });
+  return letterWriterSchema.parse({ id, name: 'New correspondent' });
 }
 
 /** The assistant itself as a writer would be (the contract's "no writer: the default kind"), for showing its tone. */

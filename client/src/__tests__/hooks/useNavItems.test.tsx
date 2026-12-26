@@ -68,13 +68,25 @@ describe('the assistant’s one item and its drop-down', () => {
     expect(assistantItem()?.views?.map(v => [v.label, v.path])).toEqual([['Settings', '/assistant?tab=settings']]);
   });
 
-  it('Extended: Summary, Memories, Conversations, Letters, Settings — the one showing marked', () => {
+  it('Letters is a Journal view (/letters), only in Extended with In-App AI on here', () => {
+    const journal = () => navItems().find(i => i.key === 'journal')!;
+    on(); mode('standard');
+    expect(journal().views?.map(v => v.label)).not.toContain('Letters');
+    mode('extended');
+    route = '/letters';
+    expect(journal().views?.at(-1)).toMatchObject({ label: 'Letters', path: '/letters', active: true, icon: 'mail' });
+    expect(journal().active).toBe(true);
+  });
+
+  it('Extended: Overview, Memory, Settings — the one showing marked (a page lights the tab it goes back to)', () => {
     on(); mode('extended');
-    route = '/assistant?tab=letters';
+    route = '/assistant?tab=memory';
     const views = assistantItem()?.views ?? [];
-    expect(views.map(v => v.label)).toEqual(['Summary', 'Memories', 'Conversations', 'Letters', 'Settings']);
-    expect(views.filter(v => v.active).map(v => v.label)).toEqual(['Letters']);
+    expect(views.map(v => v.label)).toEqual(['Overview', 'Memory', 'Settings']);
+    expect(views.filter(v => v.active).map(v => v.label)).toEqual(['Memory']);
     route = '/assistant';
-    expect(assistantItem()?.views?.find(v => v.active)?.label).toBe('Summary');
+    expect(assistantItem()?.views?.find(v => v.active)?.label).toBe('Overview');
+    route = '/assistant?tab=conversations';
+    expect(assistantItem()?.views?.find(v => v.active)?.label).toBe('Memory');
   });
 });

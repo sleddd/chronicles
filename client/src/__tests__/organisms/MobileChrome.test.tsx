@@ -10,6 +10,8 @@ const mockNavigate = vi.fn();
 const mockSetOpen = vi.fn();
 let open = true;
 
+// The tab bar along the bottom has its own tests (MobileTabBar.test.tsx)
+vi.mock('@/components/organisms/MobileTabBar', () => ({ MobileTabBar: () => null }));
 vi.mock('react-router-dom', async (importOriginal) => ({
   ...(await importOriginal<typeof import('react-router-dom')>()),
   useNavigate: () => mockNavigate,
@@ -42,26 +44,28 @@ describe('MobileChrome drop-down menu', () => {
     resetNavSections();
     localStorage.clear(); vi.clearAllMocks(); open = true; });
 
-  it('shows every destination as an icon over its name, marking the current one', () => {
+  it('lists the destinations as the desktop sidebar does: Today and Calendar, then Journal, Plan, Life and Settings', () => {
     renderAt('/journal');
-    for (const name of ['Home', 'Health', 'Planning', 'Calendar', 'Kitchen', 'Settings']) {
-      expect(screen.getByRole('button', { name: new RegExp(`${name}$`), hidden: true })).toBeInTheDocument();
+    const menu = document.getElementById('mobile-nav')!;
+    expect(within(menu).getAllByRole('group', { hidden: true }).map(group => group.getAttribute('aria-label'))).toEqual(['Journal', 'Plan', 'Life', 'Settings']);
+    for (const name of ['Today', 'Calendar', 'Topics', 'Health', 'Kitchen', 'App settings']) {
+      expect(within(menu).getByRole('button', { name: new RegExp(`${name}$`), hidden: true })).toBeInTheDocument();
     }
-    // Journal is a section now: Journal, Media and Topics are its views, the journal the one showing
-    fireEvent.click(screen.getByRole('button', { name: 'Show Journal views', hidden: true }));
-    const journal = screen.getByRole('list', { name: 'Journal views', hidden: true });
-    expect(within(journal).getByRole('button', { name: 'Journal', hidden: true })).toHaveAttribute('aria-current', 'page');
-    expect(within(journal).getByRole('button', { name: 'Topics', hidden: true })).toBeInTheDocument();
+    // The journal's own page is All entries, under Journal, and the one showing
+    const journal = within(menu).getByRole('group', { name: 'Journal', hidden: true });
+    expect(within(journal).getByRole('button', { name: /All entries$/, hidden: true })).toHaveAttribute('aria-current', 'page');
+    // Plan lists the Planning pages themselves
+    expect(within(within(menu).getByRole('group', { name: 'Plan', hidden: true })).getByRole('button', { name: /Planner$/, hidden: true })).toBeInTheDocument();
   });
 
-  it('sections start closed; one opens at a time under its row, and a view closes the menu on the way there', () => {
-    renderAt('/goals/planner');
-    expect(screen.queryByRole('list', { name: 'Planning views', hidden: false })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Show Planning views', hidden: true }));
-    const planning = screen.getByRole('list', { name: 'Planning views', hidden: true });
-    expect(within(planning).getByRole('button', { name: 'Planner', hidden: true })).toHaveAttribute('aria-current', 'page');
+  it('a section under Life starts closed; one opens at a time under its row, and a view closes the menu on the way there', () => {
+    renderAt('/health/reports');
+    expect(screen.queryByRole('list', { name: 'Health views', hidden: false })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show Health views', hidden: true }));
+    const health = screen.getByRole('list', { name: 'Health views', hidden: true });
+    expect(within(health).getByRole('button', { name: 'Reports', hidden: true })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Show Kitchen views', hidden: true }));
-    expect(screen.getByRole('button', { name: 'Show Planning views', hidden: true })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: 'Show Health views', hidden: true })).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(within(screen.getByRole('list', { name: 'Kitchen views', hidden: true })).getByRole('button', { name: 'Recipes', hidden: true }));
     expect(mockNavigate).toHaveBeenCalledWith('/menu/recipes');
     expect(mockSetOpen).toHaveBeenCalledWith(false);
@@ -103,9 +107,9 @@ describe('MobileChrome drop-down menu', () => {
     expect(mockSetOpen).toHaveBeenCalledWith(true);
   });
 
-  it('starts the menu with Home, which opens the dashboard', () => {
+  it('starts the menu with Today, which opens the dashboard', () => {
     renderAt('/journal');
-    fireEvent.click(screen.getByRole('button', { name: /Home/, hidden: true }));
+    fireEvent.click(screen.getByRole('button', { name: /Today/, hidden: true }));
     expect(mockNavigate).toHaveBeenCalledWith('/dashboard');
   });
 });

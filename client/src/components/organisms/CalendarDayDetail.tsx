@@ -1,34 +1,13 @@
 import styled from 'styled-components';
-import { pressable } from '../../utils/pressable.js';
 import { onBackdrop } from '../../styles/darkBackdrop.js';
 import { PillButton } from '../atoms/PillButton.js';
 import { useNavigate } from 'react-router-dom';
-import { stripHtml, builtinEntryName } from '../../utils/stripHtml.js';
-import { useUIStore } from '../../stores/uiStore.js';
-import { formatCents } from '../../utils/finance.js';
+import { CalendarDayAgenda } from './CalendarDayAgenda.js';
 import type { CalendarBillItem } from '../../types/finance.js';
 import type { Holiday } from '../../utils/holidays.js';
 
 import type { DecryptedPost } from '@shared/crypto/types';
 import type { Topic } from '../../types/topics.js';
-import type { EventFieldValues, MeetingFieldValues, TaskFieldValues } from '../../types/fields.js';
-
-/* ── helpers ── */
-
-function formatTime(t: string | undefined): string {
-  if (!t) return '';
-  const [h, m] = t.split(':').map(Number);
-  if (isNaN(h)) return '';
-  const suffix = h >= 12 ? 'PM' : 'AM';
-  const hour = h % 12 || 12;
-  return `${hour}:${String(m || 0).padStart(2, '0')}`;
-}
-
-function parseSortableTime(t: string | undefined): number {
-  if (!t) return 99999;
-  const [h, m] = t.split(':').map(Number);
-  return isNaN(h) ? 99999 : h * 60 + (m || 0);
-}
 
 /* ── Styled ── */
 
@@ -90,52 +69,11 @@ const List = styled.div`
   padding: 12px 0 48px;
 `;
 
-/* "• Title" over the kind (muted); on phones the kind sits on the right */
-const EventRow = styled.div<{ $accent: string }>`
-  display: grid;
-  grid-template-columns: 8px minmax(0, 1fr);
-  column-gap: 16px;
-  align-items: baseline;
-  margin: 0 24px;
-  padding: 16px 0;
-  border-bottom: 1px solid var(--border-subtle);
-  cursor: pointer;
-  &:hover span:first-of-type { color: var(--text-primary); }
-  @media (max-width: 900px) { margin: 0; }
-`;
-
-const Dot = styled.i<{ $bill?: boolean; $task?: boolean; $holiday?: boolean }>`
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  align-self: center;
-  background: ${({ $bill, $task, $holiday }) => ($holiday ? 'var(--chart-green)' : $bill ? 'var(--chart-amber)' : $task ? 'var(--chart-blue)' : 'var(--color-accent)')};
-`;
-
-const EventContent = styled.div`
-  min-width: 0;
-  @media (max-width: 900px) { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-`;
-
-const EventTitle = styled.span`
-  display: block;
-  min-width: 0;
-  font-family: var(--font-sans);
-  font-size: 16px;
-  color: var(--text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-`;
-
-const EventMeta = styled.span`
-  display: block;
-  margin-top: 4px;
-  font-family: var(--font-sans);
-  font-size: 14px;
-  color: var(--text-muted);
-  white-space: nowrap;
-  @media (max-width: 900px) { margin-top: 0; flex: none; }
+/* The chained list's room at the panel's sides (none on phones, where the panel has its own gutters) */
+const ListPad = styled.div`
+  padding: 0 24px;
+  @media (max-width: 900px) { padding: 0; }
+  & > ol { margin-top: 6px; }
 `;
 
 const EmptyMsg = styled.div`
@@ -163,10 +101,9 @@ interface CalendarDayDetailProps {
 }
 
 export function CalendarDayDetail({
-  dateStr, entries, allTopics, accentColor, eventTopicIds, taskTopicIds, bills = [], holidays = [],
+  dateStr, entries, allTopics, eventTopicIds, taskTopicIds, bills = [], holidays = [],
 }: CalendarDayDetailProps) {
   const navigate = useNavigate();
-  const setSelectedEntryId = useUIStore(s => s.setSelectedEntryId);
 
   const date = new Date(dateStr + 'T00:00:00');
   const dayNum = date.getDate();
@@ -193,24 +130,6 @@ export function CalendarDayDetail({
     return taxId ? allTopics.find(t => t.id === taxId) : undefined;
   };
 
-  // Build display rows sorted by time (events first with their startTime, rest at EOD)
-  const rows = [...entries].sort((a, b) => {
-    const aMeta = a.metadata as Record<string, unknown>;
-    const bMeta = b.metadata as Record<string, unknown>;
-    const aTaxId = aMeta?._taxonomyId as number | undefined;
-    const bTaxId = bMeta?._taxonomyId as number | undefined;
-    const aIsEvent = aTaxId !== undefined && eventTopicIds.has(aTaxId);
-    const bIsEvent = bTaxId !== undefined && eventTopicIds.has(bTaxId);
-
-    const getTime = (meta: Record<string, unknown>, isEv: boolean) => {
-      if (!isEv) return 99999;
-      const cf = meta._customFields as Record<string, unknown> | undefined;
-      return parseSortableTime(cf?.startTime as string | undefined);
-    };
-
-    return getTime(aMeta, aIsEvent) - getTime(bMeta, bIsEvent);
-  });
-
   return (
     <Panel>
       <DayHeader>
@@ -225,78 +144,16 @@ export function CalendarDayDetail({
       </DayHeader>
 
       <List>
-        {/* The day's holiday first (it names the day), then events and meetings, then bills due */}
-        {holidays.map(h => (
-          <EventRow key={h.name} $accent={accentColor} as="div" style={{ cursor: 'default' }}>
-            <Dot $holiday aria-hidden="true" />
-            <EventContent>
-              <EventTitle>{h.name}</EventTitle>
-              <EventMeta>{h.federal ? 'Federal holiday' : 'Holiday'}</EventMeta>
-            </EventContent>
-          </EventRow>
-        ))}
-        {rows.length === 0 ? (
-          bills.length === 0 && holidays.length === 0 && <EmptyMsg>Nothing on this day.</EmptyMsg>
-        ) : (
-          rows.map(entry => {
-            const meta = entry.metadata as Record<string, unknown>;
-            const taxId = meta?._taxonomyId as number | undefined;
-            const isEvent = taxId !== undefined && eventTopicIds.has(taxId);
-            const isTask = taxId !== undefined && taskTopicIds.has(taxId);
-            const topic = getTopicForEntry(entry);
-
-            let timeLabel = '';
-            let metaLine = '';
-            let taskDone = false;
-
-            if (isEvent) {
-              const cf = meta._customFields as Partial<EventFieldValues & MeetingFieldValues> | undefined;
-              timeLabel = formatTime(cf?.startTime);
-              const typeName = topic?.name || 'Event';
-              const detail = (cf as Partial<MeetingFieldValues>)?.meetingTopic || cf?.location || '';
-              metaLine = detail ? `${typeName} · ${detail}` : typeName;
-            } else {
-              const created = entry.createdAt instanceof Date ? entry.createdAt : new Date(entry.createdAt);
-              timeLabel = formatTime(`${String(created.getHours()).padStart(2, '0')}:${String(created.getMinutes()).padStart(2, '0')}`);
-              if (isTask) {
-                const cf = meta._customFields as Partial<TaskFieldValues> | undefined;
-                const priority = cf?.priority;
-                // Planned for the day, not timed
-                timeLabel = '';
-                taskDone = !!cf?.isCompleted;
-                metaLine = taskDone ? 'Task · Done' : priority && priority !== 'none' ? `Task · ${priority[0].toUpperCase()}${priority.slice(1)} priority` : 'Task';
-              } else {
-                metaLine = topic?.name || 'Entry';
-              }
-            }
-
-            const title = (stripHtml(entry.content).trim() || builtinEntryName((entry.metadata as Record<string, unknown>)?._customFields as Record<string, unknown>)).slice(0, 60) || topic?.name || 'Entry';
-
-            const handleClick = () => {
-              setSelectedEntryId(entry.id);
-              navigate('/journal', { state: { from: '/calendar' } });
-            };
-
-            return (
-              <EventRow key={entry.id} $accent={accentColor} {...pressable(handleClick)} title={timeLabel ? `${timeLabel} · ${metaLine}` : metaLine}>
-                <Dot $task={isTask} aria-hidden="true" />
-                <EventContent>
-                  <EventTitle style={taskDone ? { textDecoration: 'line-through' } : undefined}>{title}</EventTitle>
-                  <EventMeta>{metaLine}</EventMeta>
-                </EventContent>
-              </EventRow>
-            );
-          })
-        )}
-        {bills.map(b => (
-          <EventRow key={b.key} $accent={accentColor} {...pressable(() => navigate('/finance'))}>
-            <Dot $bill aria-hidden="true" />
-            <EventContent>
-              <EventTitle>{b.name}</EventTitle>
-              <EventMeta>Bill · {formatCents(b.amountCents)} due</EventMeta>
-            </EventContent>
-          </EventRow>
-        ))}
+        {/* The day as a chained list, as the Day view draws it: the holiday first, then bills due, then the
+            day's items by time, today's active one highlighted */}
+        {entries.length === 0 && bills.length === 0 && holidays.length === 0
+          ? <EmptyMsg>Nothing on this day.</EmptyMsg>
+          : (
+            <ListPad>
+              <CalendarDayAgenda dateStr={dateStr} label={`${weekday} ${dayNum}`} entries={entries} taskTopicIds={taskTopicIds}
+                getTopicForEntry={getTopicForEntry} bills={bills} onBillClick={() => navigate('/finance')} holidays={holidays} />
+            </ListPad>
+          )}
       </List>
     </Panel>
   );

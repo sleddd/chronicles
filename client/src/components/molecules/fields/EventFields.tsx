@@ -9,7 +9,7 @@ import { Chips, Chip } from './formKit.js';
 import { REPEAT_OPTIONS, describeRepeat, repeatRuleOf, type RepeatKind } from '../../../utils/recurrence.js';
 export type { EventFieldValues } from '../../../types/fields.js';
 
-/* Event and meeting fields in the journal editor (and Quick Entry): the name as
+/* Event and meeting fields in the journal editor: the name as
    a big borderless title; meetings add an About box (topic, attendees);
    When — Starts / Ends rows of date | time in one outlined box, with an All day
    switch that drops the times; Repeats — Never / Daily / Weekly / Monthly /

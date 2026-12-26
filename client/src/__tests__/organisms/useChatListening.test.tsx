@@ -13,11 +13,12 @@ const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(0); });
 const wait = (milliseconds: number) => act(async () => { await vi.advanceTimersByTimeAsync(milliseconds); });
 
 /** The hook with a message box, as the chat holds it */
-function chat(start: { open: boolean; ready?: boolean; offered?: boolean }) {
+function chat(start: { open: boolean; ready?: boolean; offered?: boolean; dictate?: boolean }) {
   const sent: string[] = [];
   const view = renderHook((props: { open: boolean; ready: boolean; offered: boolean }) => {
     const [written, setWritten] = useState('');
     const listening = useChatListening({
+      dictate: start.dictate ?? false,
       ...props,
       written,
       addHeard: heard => setWritten(current => joinHeard(current, heard)),
@@ -150,5 +151,54 @@ describe('the chat listening inside Smith', () => {
     // Listening with nothing heard: nothing is sent
     await wait(SEND_AFTER_QUIET_MS * 3);
     expect(sent).toEqual([]);
+  });
+});
+
+describe('dictation in a browser', () => {
+  /** A stand-in for the browser's speech recognition: `say` is what it hears */
+  class FakeRecognition {
+    static last: FakeRecognition;
+    onresult: ((event: unknown) => void) | null = null;
+    onend: (() => void) | null = null;
+    onerror: ((event: unknown) => void) | null = null;
+    start = vi.fn();
+    stop = vi.fn();
+    constructor() { FakeRecognition.last = this; }
+    say(transcript: string, isFinal: boolean) {
+      this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript, confidence: 1 }], { isFinal })] });
+    }
+  }
+  beforeEach(() => { vi.stubGlobal('SpeechRecognition', FakeRecognition); });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('shows the words as they are said, and Send takes them, settled or not, once', () => {
+    const { view, sent } = chat({ open: true, offered: false, dictate: true });
+    expect(view.result.current.listening).toMatchObject({ supported: true, on: false });
+    act(() => view.result.current.listening.toggle());
+    expect(FakeRecognition.last.start).toHaveBeenCalledTimes(1);
+    act(() => FakeRecognition.last.say('Call the', false));
+    expect(view.result.current.listening).toMatchObject({ on: true, liveWords: 'Call the' });
+    act(() => FakeRecognition.last.say('Call the dentist', true));
+    expect(view.result.current.written).toBe('Call the dentist');
+    act(() => FakeRecognition.last.say('tomorrow', false));
+
+    let text = '';
+    act(() => { text = view.result.current.listening.takeForSend(view.result.current.written); view.result.current.setWritten(''); });
+    expect(text).toBe('Call the dentist tomorrow');
+    expect(FakeRecognition.last.stop).toHaveBeenCalled();
+    // The browser settles the last words after Send: they don't land in the next message
+    act(() => FakeRecognition.last.say('tomorrow', true));
+    expect(view.result.current.written).toBe('');
+    expect(sent).toEqual([]);
+  });
+
+  it('a pause never sends, and closing the chat stops it', async () => {
+    const { view, sent } = chat({ open: true, offered: false, dictate: true });
+    act(() => view.result.current.listening.toggle());
+    act(() => FakeRecognition.last.say('Thinking', false));
+    await wait(SEND_AFTER_QUIET_MS * 3);
+    expect(sent).toEqual([]);
+    view.rerender({ open: false, ready: true, offered: false });
+    expect(view.result.current.listening.on).toBe(false);
   });
 });

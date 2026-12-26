@@ -4,26 +4,25 @@ import styled, { keyframes } from 'styled-components';
 export const Log = styled.div`
   flex: 1;
   overflow-y: auto;
-  padding: 14px 16px;
+  padding: 16px 16px 18px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 `;
 
-/* Alternating bubbles: the user on the right in a lighter grey (never the
-   accent — text on an accent can't always stay readable), the assistant on the
-   left in a sunken bubble; notes sit centred and quiet. */
+/* Alternating bubbles: the assistant on the left on a lifted panel, the user on the right on a deep
+   tint of the accent worked out over the panel colour (never the accent itself, so the standard
+   text colour stays readable on it in both themes); notes sit centred and quiet. */
 export const Msg = styled.div<{ $role: 'user' | 'assistant' | 'note'; $wrapped?: boolean }>`
   position: relative;
-  max-width: ${({ $role, $wrapped }) => ($role === 'note' || $wrapped ? '100%' : '85%')};
+  max-width: ${({ $role, $wrapped }) => ($role === 'note' || $wrapped ? '100%' : '84%')};
   align-self: ${({ $role }) => ($role === 'user' ? 'flex-end' : $role === 'assistant' ? 'flex-start' : 'center')};
-  padding: ${({ $role }) => ($role === 'note' ? '0 4px' : '9px 13px')};
-  background: ${({ $role }) => ($role === 'user' ? 'var(--bg-active)' : $role === 'assistant' ? 'var(--bg-sunken)' : 'transparent')};
-  /* Light: --bg-active is darker than the sunken bubble — the user's stays the lighter grey */
-  ${({ $role }) => ($role === 'user' ? "html[data-theme='light'] & { background: var(--bg-hover); }" : '')}
-  border-radius: ${({ $role }) => ($role === 'user' ? '16px 16px 4px 16px' : $role === 'assistant' ? '16px 16px 16px 4px' : '0')};
+  padding: ${({ $role }) => ($role === 'note' ? '0 4px' : '11px 15px')};
+  background: ${({ $role }) => ($role === 'user' ? 'color-mix(in srgb, var(--color-accent) 30%, var(--bg-panel))' : $role === 'assistant' ? 'var(--bg-tile)' : 'transparent')};
+  ${({ $role }) => ($role === 'user' ? "html[data-theme='light'] & { background: color-mix(in srgb, var(--color-accent) 16%, var(--bg-panel)); }" : '')}
+  border-radius: ${({ $role }) => ($role === 'user' ? '18px 18px 6px 18px' : $role === 'assistant' ? '18px 18px 18px 6px' : '0')};
   font-family: var(--font-sans);
-  font-size: ${({ $role }) => ($role === 'note' ? '12px' : '14px')};
+  font-size: ${({ $role }) => ($role === 'note' ? '12px' : '15px')};
   line-height: 1.55;
   text-align: ${({ $role }) => ($role === 'note' ? 'center' : 'left')};
   color: ${({ $role }) => ($role === 'note' ? 'var(--text-tertiary)' : 'var(--text-primary)')};
@@ -72,7 +71,7 @@ export const MsgTime = styled.time`
 /* A reply with its tools under it (Copy, React, Hear it, …): the bubble's column */
 export const ReplyWrap = styled.div`
   align-self: flex-start;
-  max-width: 85%;
+  max-width: 84%;
   min-width: 0;
   display: flex;
   flex-direction: column;

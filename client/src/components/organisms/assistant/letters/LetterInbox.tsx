@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import styled from 'styled-components';
 import type { AiLetter, LetterWriter } from '@chronicles/shared';
-import { entryRowPlain } from '../../../../styles/entryRow.js';
 import { PillButton } from '../../../atoms/PillButton.js';
 import { TextInput } from '../../../atoms/TextInput.js';
 import { Textarea } from '../../../atoms/Textarea.js';
@@ -10,6 +9,7 @@ import { QuietLink } from '../../../molecules/SettingsGroup.js';
 import { FilterPick } from '../../../molecules/FilterPick.js';
 import { RoundSearch } from '../../../molecules/RoundSearch.js';
 import { ChatMarkdown } from '../../../molecules/ChatMarkdown.js';
+import { Icon } from '../../../atoms/core/Icon.jsx';
 import { Actions, DeleteLink, Note, Prose } from '../parts.js';
 import { writerName } from '../../../../utils/letterWriters.js';
 import { useSpeechState } from '../../../../hooks/useSpeech.js';
@@ -80,6 +80,7 @@ const Search = styled(RoundSearch)`
 
 
 
+/** How a letter opens, as plain words */
 const List = styled.ul`
   list-style: none;
   margin: 0;
@@ -88,9 +89,11 @@ const List = styled.ul`
 `;
 
 /* A letter in the list: the app's one plain row (an accent outline on hover and on the open one) */
+/* A letter in the list. The one open has an accent bar down its right edge, never an outline */
 const LetterRow = styled.div<{ $active?: boolean }>`
-  ${entryRowPlain}
-  --row-plain-bg: transparent;
+  position: relative;
+  ${({ $active }) => ($active ? `&::after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; width: 3px; border-radius: 2px; background: var(--color-accent-nav, var(--color-accent)); }` : '')}
+  padding-right: 14px;
   display: flex;
   align-items: flex-start;
   gap: 4px;
@@ -152,9 +155,11 @@ const ReaderTools = styled.div`
   flex-wrap: wrap;
   align-items: center;
   gap: 14px;
-  margin-top: 12px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--border-subtle);
+  /* A line above the controls and one under them */
+  margin-top: 16px;
+  padding: 14px 0;
+  border-top: 1px solid var(--border-default);
+  border-bottom: 1px solid var(--border-default);
   margin-bottom: 18px;
 `;
 
@@ -173,6 +178,35 @@ const YouWrote = styled.p`
   white-space: pre-wrap;
 `;
 
+/** How many the list shows at a time */
+export const PAGE_SIZE = 10;
+
+/* Newer | 1–15 of 52 | Older, under the list */
+const Pager = styled.nav`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+  font: 400 13px var(--font-sans);
+  color: var(--text-muted);
+  & > button {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 4px;
+    border: none;
+    background: none;
+    font: 500 14px var(--font-sans);
+    color: var(--color-accent-soft);
+    cursor: pointer;
+  }
+  & > button:disabled { color: var(--text-disabled); cursor: default; }
+  & > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+`;
+
 interface InboxProps {
   letters: StoredLetter[];
   writers: LetterWriter[];
@@ -187,6 +221,8 @@ interface InboxProps {
   onDelete: (id: string) => void;
   onCopy: (letter: StoredLetter) => void;
   onWrite: () => void;
+  /** Arriving with a letter to read (one just written, or picked on Write): it opens to read, on a phone too */
+  startReading?: boolean;
 }
 
 /** Whose a letter is, as the filter knows it: a writer still there, else the assistant itself */
@@ -196,7 +232,7 @@ const ownerKey = (letter: AiLetter, writers: LetterWriter[]): string =>
 export function LetterInbox(props: InboxProps) {
   const { letters, writers, assistantName, openId, onOpen, filter, onFilter } = props;
   const [search, setSearch] = useState('');
-  const [reading, setReading] = useState(false);
+  const [reading, setReading] = useState(() => !!props.startReading && !!openId);
 
   const owners = useMemo(() => [
     { key: SELF, name: assistantName },
@@ -212,7 +248,15 @@ export function LetterInbox(props: InboxProps) {
     if (!words) return true;
     return [letter.value.title, letter.value.body, letter.value.yourMessage ?? ''].some(text => text.toLowerCase().includes(words));
   });
-  const open = shown.find(l => l.id === openId) ?? shown[0];
+  // 10 at a time. It starts on the page holding the open letter, and goes back to the first page
+  // when the search or a filter changes
+  const pages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE));
+  const [pageAt, setPageAt] = useState(() => Math.max(0, Math.floor(shown.findIndex(l => l.id === openId) / PAGE_SIZE)));
+  const [pageFor, setPageFor] = useState(`${words}|${filter.show}|${from}`);
+  if (pageFor !== `${words}|${filter.show}|${from}`) { setPageFor(`${words}|${filter.show}|${from}`); setPageAt(0); }
+  const page = Math.min(pageAt, pages - 1);
+  const onPage = shown.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+  const open = shown.find(l => l.id === openId) ?? onPage[0];
   const fromName = from === 'all' ? 'Everyone' : owners.find(o => o.key === from)?.name ?? 'Everyone';
 
   const choose = (letter: StoredLetter) => { onOpen(letter.id); setReading(true); };
@@ -246,7 +290,7 @@ export function LetterInbox(props: InboxProps) {
             <Actions><PillButton type="button" onClick={props.onWrite}>Write</PillButton></Actions>
           )}
           <List aria-label="Letters">
-            {shown.map(letter => {
+            {onPage.map(letter => {
               const writtenBy = letterFrom(letter.value, writers, assistantName);
               const isOpen = open?.id === letter.id;
               return (
@@ -259,12 +303,22 @@ export function LetterInbox(props: InboxProps) {
                         <span className="meta">{writtenBy.name} · {letterDay(writtenOn(letter))}</span>
                       </span>
                     </RowOpen>
-                    <FavoriteHeart on={!!letter.value.favorite} onToggle={() => props.onFavorite(letter)} size={18} title={letter.value.title || 'A letter'} />
                   </LetterRow>
                 </li>
               );
             })}
           </List>
+          {pages > 1 && (
+            <Pager aria-label="Pages">
+              <button type="button" disabled={page === 0} onClick={() => setPageAt(page - 1)}>
+                <Icon name="chevron-left" size={15} aria-hidden="true" />Newer
+              </button>
+              <span aria-live="polite">{page * PAGE_SIZE + 1}–{Math.min(shown.length, (page + 1) * PAGE_SIZE)} of {shown.length}</span>
+              <button type="button" disabled={page >= pages - 1} onClick={() => setPageAt(page + 1)}>
+                Older<Icon name="chevron-right" size={15} aria-hidden="true" />
+              </button>
+            </Pager>
+          )}
         </section>
 
         <div className="inbox-reader">

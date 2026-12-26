@@ -7,7 +7,8 @@ import { clearFlash, getFlash, subscribeToFlash } from '../../services/flashNoti
 const Bar = styled.div`
   position: fixed;
   left: 50%;
-  bottom: 24px;
+  /* Above the phone / tablet tab bar while it shows */
+  bottom: calc(24px + var(--tab-bar-h, 0px));
   z-index: 1001;
   transform: translateX(-50%);
   display: flex;

@@ -942,7 +942,7 @@ export const FoldHeading = styled.button`
 `;
 
 
-/* ── The entry card's rows (the Quick entry's Bill and Spending forms) ──
+/* ── The entry card's rows (a new entry's Bill and Spending forms) ──
    Laid out like every topic's fields in the entry card: a small tracked-
    capitals label in a 200px left column, the field on the right, hairlines
    edge to edge, and a tinted foot band. Props only. */
@@ -995,7 +995,7 @@ export const CardFootBand = styled.div`
   justify-content: space-between;
   gap: 10px 16px;
   padding: 14px 24px 14px 36px;
-  /* The card's own colour, ruled off by a hairline (like the Quick entry's) */
+  /* The card's own colour, ruled off by a hairline (like the entry card's) */
   margin-top: 14px;
   border-top: 1px solid var(--border-subtle);
   & > :last-child { margin-left: auto; }

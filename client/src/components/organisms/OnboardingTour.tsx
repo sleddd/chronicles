@@ -186,7 +186,7 @@ export function OnboardingTour({ onClose, themePreference, onTheme, isOn, onFeat
       icon: 'dashboard',
       title: 'Your dashboard is your day at a glance',
       body: (<>
-        <p>Jot something down in Quick entry, tick off medications, exercise and priorities, and see what’s coming up.</p>
+        <p>Tick off medications, exercise and priorities, and see what’s coming up.</p>
         <p>Drag a card by its grip to move it, fold it away with its arrow, and choose which cards you see in Customize view.</p>
       </>),
     },

@@ -73,12 +73,13 @@ const LabelText = styled.span`
 
 export function Toggle({ checked, onChange, label, look, ...rest }: ToggleProps) {
   return (
-    <Label>
+    <Label style={rest.disabled === true ? { cursor: 'default', opacity: 0.5 } : undefined}>
       <HiddenInput
         role="switch"
         aria-checked={checked}
         aria-label={(rest['aria-label'] as string | undefined) ?? label}
         checked={checked}
+        disabled={rest.disabled === true}
         onChange={e => onChange(e.target.checked)}
       />
       <Track $checked={checked} $soft={look === 'soft'}>

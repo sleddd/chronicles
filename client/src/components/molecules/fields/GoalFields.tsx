@@ -8,7 +8,7 @@ import { Icon } from '../../atoms/core/Icon.jsx';
 import { PillPick, FootPickBox, StatusDropdown, WhenBox2, WhenLine, WhenLabel, DateTimeInput, TimerPopButton } from './TaskCardFields.js';
 export type { GoalFieldValues } from '../../../types/fields.js';
 
-/* Goal fields — the same form in the journal editor and Quick Entry: the
+/* Goal fields — in the journal editor: the
    objective as the text's first line, its Category in the text box's foot
    strip (GoalCategoryPick) and Status as the first row (where it's reached
    for), then When (Starts / Deadline, the two ends of its roadmap bar), then

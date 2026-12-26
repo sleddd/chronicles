@@ -99,6 +99,7 @@ const MoreView = lazy(() => import('./views/MoreView.js').then(m => ({ default: 
 const MenuView = lazy(() => import('./views/MenuView.js').then(m => ({ default: m.MenuView })));
 const ShoppingListsView = lazy(() => import('./views/ShoppingListsView.js').then(m => ({ default: m.ShoppingListsView })));
 const AiChat = lazy(() => import('./components/organisms/AiChat.js').then(m => ({ default: m.AiChat })));
+const LettersView = lazy(() => import('./views/LettersView.js').then(m => ({ default: m.LettersView })));
 const AssistantView = lazy(() => import('./views/AssistantView.js').then(m => ({ default: m.AssistantView })));
 const AssistantSync = lazy(() => import('./components/organisms/AssistantSync.js').then(m => ({ default: m.AssistantSync })));
 
@@ -189,7 +190,7 @@ const LIGHT_CSS_VARS: Record<string, string> = {
   '--bg-row-hover':      '#f3f6fa',  /* a row lifting inside a card on hover */
   '--text-soft':         '#4f5f72',  /* toolbar text buttons, chevrons */
   '--text-faint':        '#a4afbc',  /* quiet + marks in empty slots */
-  '--bg-tile':           '#eef1f5',  /* a filled tile on the canvas (menu meals) */
+  '--bg-tile':           '#f4f6f9',  /* a filled tile inside a widget or on the canvas: a lighter grey (the user's call, 2026-12-26; #eef1f5 before) */
   '--bg-lane':           '#eef1f5',  /* planning board swim lanes */
   '--bg-lane-over':      '#dde5ee',  /* a lane while a card is dragged over it: the lane's own colour (#eaf0f6) a step deeper */
   '--bg-lane-card':      '#fcfdff',  /* cards sitting in a lane */
@@ -213,7 +214,7 @@ const LIGHT_CSS_VARS: Record<string, string> = {
   '--bg-rail':           '#eef2f6',  /* = recessed */
   /* The open section's row: a light step from the rail toward the tile
      colour, worked out from the rail's own colour — never a fixed grey */
-  '--bg-rail-logo':      'color-mix(in srgb, var(--bg-rail) 30%, var(--bg-tile))', /* a lighter shade of the tile colour (#eaf0f6): about #edf1f6 */
+  '--bg-rail-logo':      'color-mix(in srgb, var(--bg-rail) 30%, #eef1f5)', /* a lighter shade of the tile colour (#eaf0f6): about #edf1f6 */
   '--bg-rail-active':    'var(--bg-rail-logo)', /* the current page's row: the same light shade as an open section's row */
   /* Chart series — muted, same chroma as the accent presets */
   '--chart-blue':        '#4f8fd1',
@@ -854,8 +855,11 @@ export function App() {
               <Route path="/settings" element={<R><SettingsView /></R>} />
               {/* Every part of the app as a list: Smith's iPhone tab bar's More */}
               <Route path="/more" element={<R><MoreView /></R>} />
+              {/* The day's tab view is the dashboard's own (its Tabs | Dashboard switch) */}
+              <Route path="/today" element={<Navigate to="/dashboard?view=tabs" replace />} />
               {/* The assistant's page, titled with its name */}
               <Route path="/assistant" element={<R><AssistantView /></R>} />
+              <Route path="/letters" element={<R><LettersView /></R>} />
               <Route path="/topics" element={<R><TopicsView /></R>} />
               <Route path="/topics/:topicId" element={<R><TopicDetailView /></R>} />
               <Route path="/calendar" element={<R><CalendarView /></R>} />
@@ -866,13 +870,14 @@ export function App() {
               <Route path="/goals/todos" element={<R><GoalsView /></R>} />
               <Route path="/goals/roadmap" element={<R><PlanRoadmapView /></R>} />
               <Route path="/goals/planner" element={<R><PlannerView /></R>} />
-              <Route path="/goals/habits" element={<Navigate to="/health/habits" replace />} />
+              <Route path="/goals/habits" element={<R><HabitsView /></R>} />
+              <Route path="/goals/lists" element={<R><ShoppingListsView /></R>} />
               <Route path="/goals/filter" element={<R><PlannerFilterView /></R>} />
               <Route path="/menu" element={<R><MenuView /></R>} />
               <Route path="/menu/recipes" element={<R><HealthView topicNames={['Recipe', 'Recipes']} metaFields={[{ key: 'category', label: 'Category' }, { key: 'servings', label: 'Serves' }, { key: 'prepTime', label: 'Prep' }, { key: 'cookTime', label: 'Cook' }]} showDateFilter={false} title={KITCHEN_TITLE} tabBar={<MealsTabBar />} extraAction={<RecipeFromIngredientsButton />} table={RECIPE_TABLE} /></R>} />
               <Route path="/kitchen" element={<R><KitchenDashboardView /></R>} />
               <Route path="/menu/meals" element={<Navigate to="/health/food" replace />} />
-              <Route path="/shopping" element={<R><ShoppingListsView /></R>} />
+              <Route path="/shopping" element={<Navigate to="/goals/lists" replace />} />
 
               {/* Health */}
               <Route path="/finance" element={<R><FinanceBudgetView /></R>} />
@@ -887,7 +892,7 @@ export function App() {
               <Route path="/health/med-history" element={<R><MedHistoryView /></R>} />
               <Route path="/health/schedule" element={<Navigate to="/health" replace />} />
               <Route path="/health/food" element={<R><MealsLogView /></R>} />
-              <Route path="/health/habits" element={<R><HabitsView /></R>} />
+              <Route path="/health/habits" element={<Navigate to="/goals/habits" replace />} />
               <Route path="/health/symptoms" element={<R><SymptomHistoryView /></R>} />
               <Route path="/health/exercise" element={<Navigate to="/health/exercise/schedule" replace />} />
               <Route path="/health/exercise/schedule" element={<R><ExerciseScheduleView /></R>} />

@@ -59,13 +59,13 @@ export function gettingStarted(opts: {
   const add = (key: ChecklistKey, label: string, how: string) => items.push({ key, label, how, done: ticked.has(key) });
   add('name', 'Add your name', 'Settings → Account → Display name. It’s how the dashboard greets you.');
   add('city', 'Add your city for the weather and world clocks', 'Tap the sliders at the top right, then Customize view, and add a city.');
-  add('entry', 'Write your first entry', 'Pick a topic in Quick entry, write your entry, then press Save entry.');
+  add('entry', 'Write your first entry', 'Press New (New entry in the journal on a phone), pick a topic, write your entry, then press Save entry.');
   add('recovery', 'Keep your recovery key somewhere safe', 'It was shown when you signed up. Lost it? Make a new one in Settings → Security.');
   if (opts.passkeySupported) add('passkey', 'Set up a passkey', `Settings → Security → Passkeys. Sign in with your fingerprint, face or device PIN, with no password to type. ${PASSKEY_LASTPASS_NOTE}`);
   add('ai', 'Set up your AI (optional)', 'Settings → In-App AI. Use your own Claude, OpenAI or Amazon Bedrock account for meal and exercise estimates, then turn on AI planning or AI kitchen there, and the chat on the assistant’s page, if you want them. It stays off until you set it up.');
   add('health', 'Explore your Health dashboard', 'Health is where you set up medications and your exercise routine, log meals and symptoms, and see your reports.');
   add('planning', 'Start planning with your vision', 'In Planning, write your vision first. Then add goals that work toward it, break them into milestones, and plan the tasks onto your week.');
-  add('kitchen', 'Explore your Kitchen', 'Your Kitchen dashboard shows today’s meals and your shopping list. Plan the week on the Menu, save recipes and keep your shopping lists there.');
+  add('kitchen', 'Explore your Kitchen', 'Your Kitchen dashboard shows today’s meals and your shopping list. Plan the week on the Menu and save recipes. Your shopping lists are under Planning, in Lists.');
   if (!opts.mediaOff) add('media', 'Start your Media Journal', 'Add the books, movies, TV shows and music you’re into. Rate them, track how far along you are and, if you like, share a public shelf.');
   // The voice command item is off for now, until voice has been fully tested ('voice' stays a key, so a stored tick still reads)
   if (!opts.installed) add('homescreen', 'Add Chronicles to your iPhone or iPad Home Screen to use like an app', HOME_SCREEN_HOW);

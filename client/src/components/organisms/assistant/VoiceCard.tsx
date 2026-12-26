@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import styled from 'styled-components';
 import type { VoiceSetting } from '@chronicles/shared';
-import { Toggle } from '../../atoms/Toggle.js';
 import { PasswordInput } from '../../atoms/PasswordInput.js';
 import { MaterialIcon } from '../../atoms/MaterialIcon.js';
 import { RowNote, RowPill, SettingsActionRow, SettingsGroup, SettingsGroupRow } from '../../molecules/SettingsGroup.js';
@@ -170,7 +169,7 @@ export function VoiceCard({ name }: { name: string }) {
     <SettingsGroup label="Voice">
       <SettingsActionRow
         title="Voice"
-        description={`In Extended, choose Audio first or Text only at the top of the chat: Audio first reads ${name}’s replies aloud as they arrive, and every reply has Hear it either way. The Standard chat is text only.`}
+        description={`In Extended, the speaker at the top of the chat turns voice replies on or off: on, ${name}’s replies are read aloud as they arrive, and every reply has Hear it either way. The chat’s settings also hold the speaking speed and whether replies to typed messages are spoken. The Standard chat is text only.`}
       />
 
       <SettingsActionRow

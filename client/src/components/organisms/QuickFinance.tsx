@@ -7,7 +7,7 @@ import { ExpenseForm } from './SpendingLog.js';
 import { useFinance } from '../../hooks/useFinance.js';
 import { todayStr } from '../../utils/finance.js';
 
-/* The Quick entry's Bill and Spending (Finance on): the topic picker lists
+/* A new entry's Bill and Spending (Finance on): the topic picker lists
    them beside the topics, and picking one swaps the writing area for Budget &
    bills' own forms — the bill editor, or the spending row. They save to the
    finance tables (never the journal), and logged spending comes off the
@@ -20,7 +20,7 @@ export const QUICK_FINANCE_CHOICES: { key: QuickFinanceKind; name: string; icon:
   { key: 'spending', name: 'Spending', icon: 'wallet' },
 ];
 
-/* In the Quick entry the bill and spending fields are outlined like the entry
+/* In the journal the bill and spending fields are outlined like the entry
    forms' boxes — no shaded fill */
 const Wrap = styled.div`
   font-family: var(--font-sans);
@@ -48,7 +48,7 @@ const Saved = styled.p`
   button:hover { text-decoration: underline; }
 `;
 
-/** `onCancel`: leave the form (Cancel) — the Quick entry goes back to Journal */
+/** `onCancel`: leave the form (Cancel) — the entry goes back to Journal */
 export function QuickFinance({ kind, onCancel }: { kind: QuickFinanceKind; onCancel?: () => void }) {
   const navigate = useNavigate();
   const budget = useFinance('budget');

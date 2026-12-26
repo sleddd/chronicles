@@ -24,13 +24,13 @@ export const VIEW_ICONS: Record<string, string> = {
   '/journal': 'book',
   '/media': 'play_lesson',
   '/topics': 'sell',
+  '/letters': 'mail',
   '/health': 'monitor_heart',
   '/health/food': 'restaurant',
   '/health/exercise': 'directions_run',
   '/health/exercise/schedule': 'event_repeat',
   '/health/exercise/training': 'fitness_center',
   '/health/exercise/history': 'history',
-  '/health/habits': 'repeat',
   '/health/symptoms': 'stethoscope',
   '/health/meds': 'medication',
   '/health/med-history': 'pill',
@@ -44,10 +44,11 @@ export const VIEW_ICONS: Record<string, string> = {
   '/goals/tasks': 'checklist',
   '/goals/todos': 'task_alt',
   '/goals/planner': 'calendar_view_week',
+  '/goals/habits': 'repeat',
+  '/goals/lists': 'shopping_cart',
   '/kitchen': 'countertops',
   '/menu': 'menu_book',
   '/menu/recipes': 'skillet',
-  '/shopping': 'shopping_cart',
   '/finance': 'receipt_long',
   '/finance/goals': 'target',
   '/finance/savings': 'savings',
@@ -105,11 +106,15 @@ export function chipLabels(pinned: Shortcut[]): Map<string, string> {
   return new Map(pinned.map(s => [s.path, (uses.get(s.label) ?? 0) > 1 && inSection(s) ? `${s.group} · ${s.label}` : s.label]));
 }
 
+/** Pages that moved: a shortcut pinned to the old address opens the new one */
+const MOVED: Record<string, string> = { '/health/habits': '/goals/habits', '/shopping': '/goals/lists' };
+
 /** The saved list as stored: paths only, each once, in order, at most MAX_SHORTCUTS */
 export function cleanShortcuts(saved: unknown): string[] {
   if (!Array.isArray(saved)) return [];
   const out: string[] = [];
-  for (const p of saved) {
+  for (const raw of saved) {
+    const p: unknown = typeof raw === 'string' && Object.hasOwn(MOVED, raw) ? MOVED[raw] : raw;
     if (typeof p === 'string' && p.startsWith('/') && !p.startsWith('//') && p.length <= 200 && !out.includes(p)) out.push(p);
     if (out.length >= MAX_SHORTCUTS) break;
   }

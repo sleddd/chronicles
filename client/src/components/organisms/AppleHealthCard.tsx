@@ -19,13 +19,24 @@ import { dayWord } from '../../utils/appleHealthPage.js';
    - AppleHealthToday: the Health dashboard's panel, the latest day synced (none: nothing shows)
    - AppleHealthReportPanel: steps, active energy and workouts for a report's range */
 
-const Cards = styled(StatTileRow)`
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  @media (max-width: 680px) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* The figures across the panel's whole width, each wide enough for its figure on one line. A tile is a
+   step up from the panel it sits in (the tile colour: the panel's own would leave it with no box), and
+   a long caption ("11:51 PM to 7:26 AM") drops under the name on one line, never wrapping word by word */
+export const StatCards = styled(StatTileRow)`
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 14px;
+  && > *, html[data-theme] && > * { background: var(--bg-tile); border-color: transparent; box-shadow: none; }
+  & > * > span:first-child { flex-wrap: wrap; gap: 2px 12px; }
+  & > * > span:first-child > span:last-child { white-space: nowrap; text-align: left; }
+  & > * > span:nth-of-type(2) { white-space: nowrap; overflow-wrap: normal; margin-bottom: 4px; }
+  @media (max-width: 680px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    & > * > span:nth-of-type(2) { white-space: normal; font-size: 28px; }
+  }
 `;
 
 const Lines = styled.ul`
-  margin: 14px 0 0;
+  margin: 20px 0 0;
   padding: 0;
   list-style: none;
   display: flex;
@@ -66,9 +77,9 @@ export function AppleHealthDayCard({ day, note = true }: { day: AppleHealthDay; 
   return (
     <div>
       {tiles.length > 0 && (
-        <Cards>
+        <StatCards>
           {tiles.map(t => <StatTile key={t.name} name={t.name} value={t.value} unit={t.unit} caption={t.caption} />)}
-        </Cards>
+        </StatCards>
       )}
       {(day.workouts.length > 0 || day.doses.length > 0 || metricLabels.length > 0) && (
         <Lines>

@@ -23,7 +23,7 @@ const MAX_PAGES = 4;
 
 const Low = styled(Bar)`
   top: auto;
-  bottom: 24px;
+  bottom: calc(24px + var(--tab-bar-h, 0px));
   width: min(620px, calc(100vw - 24px));
   border-left-color: var(--color-accent);
 `;

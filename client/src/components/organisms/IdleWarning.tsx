@@ -16,7 +16,7 @@ import { PillButton } from '../atoms/PillButton.js';
 const Panel = styled.div`
   position: fixed;
   left: 50%;
-  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(24px + var(--tab-bar-h, env(safe-area-inset-bottom, 0px)));
   transform: translateX(-50%);
   z-index: 10000;
   display: flex;

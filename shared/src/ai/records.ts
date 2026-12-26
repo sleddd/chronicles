@@ -54,6 +54,8 @@ export const aiConversationSchema = z.object({
   summary: z.string().max(8_000).default(''),
   /** The person edited the title or recap: kept as written. */
   editedByPerson: z.boolean().default(false),
+  /** "Use memory here" was off for some of it: nothing from it is carried into other chats, searches or the user summary. */
+  memoryOff: z.boolean().optional(),
   movedFrom: aiMovedFromSchema.optional(),
 });
 export type AiConversation = z.infer<typeof aiConversationSchema>;

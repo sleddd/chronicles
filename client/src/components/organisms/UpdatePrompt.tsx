@@ -6,7 +6,7 @@ import { getPendingUpdate, subscribeToUpdate } from '../../services/appUpdate.js
 const Bar = styled.div`
   position: fixed;
   left: 16px;
-  bottom: 16px;
+  bottom: calc(16px + var(--tab-bar-h, 0px));
   z-index: 1000;
   display: flex;
   align-items: center;

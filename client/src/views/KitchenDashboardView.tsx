@@ -318,7 +318,7 @@ function ShoppingChecklist({ list }: { list: ReturnType<typeof useOpenShoppingLi
     return (
       <Note>
         No open shopping list.{' '}
-        <SectionLink type="button" onClick={() => navigate('/shopping')}>Start one</SectionLink>
+        <SectionLink type="button" onClick={() => navigate('/goals/lists')}>Start one</SectionLink>
       </Note>
     );
   }
@@ -432,7 +432,7 @@ export function KitchenDashboardView() {
               subtitle={shopping.list ? shopping.title : undefined}
               action={shopping.list
                 ? <HeadLink type="button" onClick={() => openInJournal(shopping.list!.id)}>Open list</HeadLink>
-                : seeAll('/shopping')}
+                : seeAll('/goals/lists')}
             >
               <ShoppingChecklist list={shopping.list} />
             </DashCard>

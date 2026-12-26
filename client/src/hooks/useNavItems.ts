@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useEntriesStore } from '../stores/entriesStore.js';
 import { VIEW_ICONS } from '../utils/shortcuts.js';
@@ -5,7 +6,7 @@ import { useAiOnHere } from './useAiReady.js';
 import { useAiAppInUse } from './useAiPrivacy.js';
 import { useAssistantStore } from '../stores/assistantStore.js';
 import { useHasAppleHealth } from './useHasAppleHealth.js';
-import { healthViews, journalViews, isViewActive, FINANCE_VIEWS, KITCHEN_VIEWS, PLANNING_VIEWS, type SectionView } from '../utils/sectionViews.js';
+import { healthViews, journalViews, isViewActive, FINANCE_VIEWS, KITCHEN_VIEWS, planningViews, type SectionView } from '../utils/sectionViews.js';
 
 export interface NavItem {
   key: string;
@@ -23,12 +24,15 @@ export interface NavItem {
 
 /** The assistant's pages, as its item's drop-down lists them: Extended has its AI store's tabs too */
 const ASSISTANT_TABS = [
-  { tab: 'summary', label: 'Summary', icon: 'auto_stories' },
-  { tab: 'memories', label: 'Memories', icon: 'psychology' },
-  { tab: 'conversations', label: 'Conversations', icon: 'forum' },
-  { tab: 'letters', label: 'Letters', icon: 'mail' },
+  { tab: 'sam', label: 'Overview', icon: 'auto_awesome' },
+  { tab: 'memory', label: 'Memory', icon: 'psychology' },
   { tab: 'settings', label: 'Settings', icon: 'settings' },
 ] as const;
+/** The page a row opened lights the tab it goes back to (views/AssistantView.tsx PAGES) */
+const ASSISTANT_PARENT: Record<string, string> = {
+  summary: 'memory', memories: 'memory', conversations: 'memory',
+  voice: 'settings', providers: 'settings', privacy: 'settings', all: 'settings',
+};
 export const assistantTabPath = (tab: string) => `/assistant?tab=${tab}`;
 
 /**
@@ -41,8 +45,6 @@ export const assistantTabPath = (tab: string) => `/assistant?tab=${tab}`;
 export function useNavItems(): NavItem[] {
   const { pathname, search } = useLocation();
   const ff = useEntriesStore(s => s.featureFlags);
-  const at = (p: string) => pathname === p;
-  const under = (p: string) => pathname.startsWith(p);
   // The assistant, under the name the person gave it: one item whose main button opens the chat and
   // whose drop-down lists its pages. Its page holds the chat's switch, so it's there whenever In-App
   // AI is on in this browser, chat on or off — and while the Chronicles AI app may sign in, since
@@ -53,41 +55,35 @@ export function useNavItems(): NavItem[] {
   const assistantName = useAssistantStore(s => s.settings.name);
   const extended = useAssistantStore(s => s.loaded && s.settings.mode === 'extended');
   // The tab showing on the assistant's page: the address's, else the page's first (Standard: its settings)
-  const shownTab = pathname === '/assistant' ? new URLSearchParams(search).get('tab') ?? (extended ? 'summary' : 'settings') : null;
-  const assistantViews = ASSISTANT_TABS
-    .filter(t => extended || t.tab === 'settings')
-    .map(t => ({ label: t.label, path: assistantTabPath(t.tab), icon: t.icon, active: shownTab === t.tab }));
-  const hasHealth = ff.medicationEnabled || ff.foodEnabled || ff.exerciseEnabled || ff.allergiesEnabled;
+  const askedTab = pathname === '/assistant' ? new URLSearchParams(search).get('tab') ?? (extended ? 'sam' : 'settings') : null;
+  const shownTab = askedTab === null ? null : ASSISTANT_PARENT[askedTab] ?? askedTab;
   // Health's Apple Health page: only inside Smith with Apple Health, or once the account has its days
   const appleHealth = useHasAppleHealth();
 
-  // Each view with its own icon (the collapsed rail shows views as icons), else its section's
-  const views = (list: SectionView[], icon: string) => list.map(v => ({ ...v, active: isViewActive(v.path, pathname), icon: VIEW_ICONS[v.path] ?? icon }));
-  const items: (NavItem | false)[] = [
-    // The assistant first, under the logo: one item for the chat and its pages
-    assistantOn && { key: 'assistant', label: assistantName, icon: 'auto_awesome', path: '/assistant', active: under('/assistant'), views: assistantViews, assistant: true },
-    // Journal is the parent of the journal, the media journal and Topics
-    { key: 'journal', label: 'Journal', icon: 'book', path: '/journal', active: at('/journal') || at('/media') || under('/topics'), views: views(journalViews(ff), 'book') },
-    // Health shows with any of its features on, or with Apple Health (inside Smith, or once its days are in)
-    !!(hasHealth || appleHealth) && { key: 'health', label: 'Health', icon: 'health_and_safety', path: '/health', active: under('/health'), views: views(healthViews(ff, { appleHealth }), 'health_and_safety') },
-    (ff.goalsEnabled !== false || ff.milestonesEnabled !== false) && { key: 'planning', label: 'Planning', icon: 'target', path: '/goals/overview', active: under('/goals'), views: views(PLANNING_VIEWS, 'target') },
-    { key: 'calendar', label: 'Calendar', icon: 'event', path: '/calendar', active: at('/calendar') },
-    ff.kitchenEnabled !== false && { key: 'kitchen', label: 'Kitchen', icon: 'fork_spoon', path: '/kitchen', active: at('/kitchen') || under('/menu') || at('/shopping'), views: views(KITCHEN_VIEWS, 'fork_spoon') },
-    ff.financeEnabled === true && { key: 'finance', label: 'Finance', icon: 'attach_money', path: '/finance', active: under('/finance'), views: views(FINANCE_VIEWS, 'attach_money') },
-    { key: 'settings', label: 'Settings', icon: 'settings', path: '/settings', active: at('/settings') },
-  ];
-  return items.filter((i): i is NavItem => !!i);
-}
-
-/** The phone menu's list (MobileChrome) and the More page's (MoreView): Home first, then the
- *  nav's destinations in nav order; Settings kept apart, to go last with Sign out under it */
-export function useMenuItems(): { main: NavItem[]; settings: NavItem | undefined } {
-  const items = useNavItems();
-  const { pathname } = useLocation();
-  // The menu starts with Home (the dashboard): on phones the logo opens the menu, not the dashboard
-  const home: NavItem = { key: 'home', label: 'Home', icon: 'home', path: '/dashboard', active: pathname === '/dashboard' };
-  return {
-    main: [home, ...items.filter(item => item.key !== 'settings')],
-    settings: items.find(item => item.key === 'settings'),
-  };
+  // The same list until something it is made of changes: useRailGroups builds the sidebar from it
+  return useMemo(() => {
+    const at = (p: string) => pathname === p;
+    const under = (p: string) => pathname.startsWith(p);
+    const assistantViews = ASSISTANT_TABS
+      .filter(t => extended || t.tab === 'settings')
+      .map(t => ({ label: t.label, path: assistantTabPath(t.tab), icon: t.icon, active: shownTab === t.tab }));
+    const hasHealth = ff.medicationEnabled || ff.foodEnabled || ff.exerciseEnabled || ff.allergiesEnabled;
+    // Each view with its own icon (the collapsed rail shows views as icons), else its section's
+    const views = (list: SectionView[], icon: string) => list.map(v => ({ ...v, active: isViewActive(v.path, pathname), icon: VIEW_ICONS[v.path] ?? icon }));
+    const items: (NavItem | false)[] = [
+      // The assistant first, under the logo: one item for the chat and its pages
+      assistantOn && { key: 'assistant', label: assistantName, icon: 'auto_awesome', path: '/assistant', active: under('/assistant'), views: assistantViews, assistant: true },
+      // Journal is the parent of the journal, the media journal and Topics
+      { key: 'journal', label: 'Journal', icon: 'book', path: '/journal', active: at('/journal') || at('/media') || under('/topics') || at('/letters'), views: views(journalViews(ff, { letters: assistantOn && extended }), 'book') },
+      // Health shows with any of its features on, or with Apple Health (inside Smith, or once its days are in)
+      !!(hasHealth || appleHealth) && { key: 'health', label: 'Health', icon: 'health_and_safety', path: '/health', active: under('/health'), views: views(healthViews(ff, { appleHealth }), 'health_and_safety') },
+      // Always there: with goals and milestones off it still holds Habits and Lists
+      { key: 'planning', label: 'Planning', icon: 'target', path: planningViews(ff)[0].path, active: under('/goals'), views: views(planningViews(ff), 'target') },
+      { key: 'calendar', label: 'Calendar', icon: 'event', path: '/calendar', active: at('/calendar') },
+      ff.kitchenEnabled !== false && { key: 'kitchen', label: 'Kitchen', icon: 'fork_spoon', path: '/kitchen', active: at('/kitchen') || under('/menu'), views: views(KITCHEN_VIEWS, 'fork_spoon') },
+      ff.financeEnabled === true && { key: 'finance', label: 'Finance', icon: 'attach_money', path: '/finance', active: under('/finance'), views: views(FINANCE_VIEWS, 'attach_money') },
+      { key: 'settings', label: 'Settings', icon: 'settings', path: '/settings', active: at('/settings') },
+    ];
+    return items.filter((i): i is NavItem => !!i);
+  }, [pathname, ff, assistantOn, assistantName, extended, shownTab, appleHealth]);
 }

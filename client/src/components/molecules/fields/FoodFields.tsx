@@ -10,7 +10,7 @@ import {
 } from './formKit.js';
 export type { FoodFieldValues } from '../../../types/fields.js';
 
-/* Meals fields — the same form in the journal editor, Quick Entry and the
+/* Meals fields — the same form in the journal editor and the
    Health dashboard's Log a Meal: what you ate as a big borderless title, the
    meal as outline chips, When as a date | time box, the Nutrition panel
    (calories over a ruled micronutrient strip, Estimate pill, italic = AI),

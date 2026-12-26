@@ -1,7 +1,6 @@
 import { createContext, useContext, useState, useCallback, useRef, useEffect, type ReactNode } from 'react';
 import { clearAiPrivacy, markHiddenBeforeCreate, markHiddenOnSave, type AiMarkBatch } from '../services/aiPrivacy.js';
 import { withPhotoCopyKept } from '../utils/photoCopy.js';
-import { clearQuickDraft } from '../services/quickDraftHandoff.js';
 import { withAiHiddenKept } from '../utils/aiHiddenFlag.js';
 import { encryptionService } from '@shared/crypto/encryptionService.js';
 import { toNonExtractable } from '@shared/crypto/primitives.js';
@@ -205,8 +204,6 @@ function dropDecryptedState(): void {
   // And the app-wide copies of the sealed settings (habit log, time log,
   // dashboard layout, chips…) held by useEncryptedSetting
   clearEncryptedSettings();
-  // A Quick entry draft handed to the journal that never got there
-  clearQuickDraft();
   // A calendar sync in flight must not go on against the emptied stores (it
   // would read every event as deleted here), nor keep its Google token
   cancelCalendarSync();

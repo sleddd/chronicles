@@ -6,16 +6,12 @@ import {
 import { Icon } from '../components/atoms/core/Icon.jsx';
 import { moveBeside, moveToRow, normalizeLayout, rowColumns, type HealthWidget } from '../utils/healthLayout.js';
 import styled from 'styled-components';
-import { HabitsToday } from '../components/organisms/HabitsToday.js';
+import { HabitStats } from '../components/organisms/HabitStats.js';
 import { ContentTemplate } from '../components/templates/ContentTemplate.js';
 import { Spinner } from '../components/atoms/Spinner.js';
 import { HealthTabBar } from '../components/molecules/HealthTabBar.js';
-import { QuickLog, QuickSymptom, QuickChange } from '../components/organisms/HealthQuickLog.js';
 import { WellnessCheckIn } from '../components/organisms/WellnessCheckIn.js';
-import { ExerciseToday, MedicationsToday } from '../components/organisms/TodayLists.js';
-import { useTodayDoses } from '../hooks/useTodayDoses.js';
-import { activeRoutines, scheduleTopicIds } from '../utils/routines.js';
-import { stripHtml } from '../utils/stripHtml.js';
+import { ExerciseStats } from '../components/organisms/ExerciseStats.js';
 import { DayAtAGlance } from '../components/organisms/FoodLog.js';
 import { useEncryptedSetting } from '../hooks/useEncryptedSetting.js';
 import { foodRowsFrom } from '../utils/foodLog.js';
@@ -131,8 +127,7 @@ const collisions: CollisionDetection = args => {
 };
 
 const NAMES: Record<HealthWidget, string> = {
-  wellness: 'Wellness check-in', quickLog: 'Quick log', symptom: 'Log a symptom', meds: 'Medications',
-  habits: 'Habits', change: 'Log a change', exercise: 'Exercise schedule', appleHealth: 'Apple Health',
+  wellness: 'Wellness check-in', habitStats: 'Habits', exercise: 'Exercise', appleHealth: 'Apple Health',
 };
 
 function WidgetSlot({ id, children }: { id: HealthWidget; children: ReactNode }) {
@@ -199,45 +194,18 @@ function FoodGlance() {
   return <DayAtAGlance rows={todayRows} goals={goals} />;
 }
 
-/** True when an active medication has at least one scheduled dose time. */
-function useHasScheduledMeds(): boolean {
-  const entries = useEntriesStore(s => s.decryptedEntries);
-  const allTopics = useEntriesStore(s => s.allTopics);
-  return useMemo(() => {
-    const medId = allTopics.find(t => t.name.toLowerCase() === 'medication')?.id;
-    if (!medId) return false;
-    return entries.some(e => {
-      const meta = e.metadata as Record<string, unknown> | undefined;
-      if (!meta || meta._taxonomyId !== medId) return false;
-      const cf = (meta._customFields as Record<string, unknown>) || {};
-      return cf.isActive !== false && Array.isArray(cf.scheduleTimes) && cf.scheduleTimes.length > 0;
-    });
-  }, [entries, allTopics]);
-}
 
-/** True when an active exercise routine has at least one time. */
-function useHasRoutines(): boolean {
-  const entries = useEntriesStore(s => s.decryptedEntries);
-  const allTopics = useEntriesStore(s => s.allTopics);
-  return useMemo(() => {
-    return activeRoutines(entries, scheduleTopicIds(allTopics), stripHtml).some(r => r.times.length > 0);
-  }, [entries, allTopics]);
-}
 
 /* ── View ── */
 
 /**
- * Health dashboard — the landing tab for Health: today's nutrient strip, then
- * one column of panels: the wellness check-in, a quick meal / exercise log,
- * the day's medications and a quick symptom log.
+ * Health dashboard — the landing tab for Health, mostly figures: today's nutrient strip, then
+ * the wellness check-in, Apple Health's day, the habits' stats and the exercise stats.
+ * (Logging a meal, a symptom, a dose or a change is on the home dashboard's tabs.)
  */
 export function HealthDashboardView() {
   const { isReady, isLoading } = useInitializeData();
   const ff = useEntriesStore(s => s.featureFlags);
-  const hasMeds = useHasScheduledMeds();
-  const hasRoutines = useHasRoutines();
-  const medsOn = ff.medicationEnabled !== false;
-  const doses = useTodayDoses(isReady && medsOn);
   // The latest day Smith synced from Apple Health (none: the panel doesn't show)
   const appleDay = useLatestAppleHealthDay();
   // The widgets' arrangement, saved encrypted like the home dashboard's
@@ -260,22 +228,18 @@ export function HealthDashboardView() {
 
   const food = ff.foodEnabled !== false;
   const exercise = ff.exerciseEnabled !== false;
-  const routines = exercise && hasRoutines;
 
   /* The widgets, and which of them show */
   const widgets: Record<HealthWidget, ReactNode> = {
     wellness: <WellnessCheckIn title="Wellness check-in" variant="panel" />,
-    quickLog: <QuickLog meal={food} exercise={exercise} medication={medsOn} />,
-    symptom: <QuickSymptom />,
-    // Only once a medication has scheduled times
-    meds: <MedicationsToday doses={doses} hideWhenEmpty panel />,
-    habits: <HabitsToday variant="panel" />,
-    change: <QuickChange />,
-    exercise: <ExerciseToday panel />,
+    // Figures only: habits are ticked on the home dashboard's Habits tab and in Planning
+    habitStats: <HabitStats />,
+    // Figures only: the schedule is on the home dashboard's Exercise tab and under Health → Exercise
+    exercise: <ExerciseStats />,
     appleHealth: appleDay ? <AppleHealthToday day={appleDay} /> : null,
   };
   const shown = (Object.keys(widgets) as HealthWidget[]).filter(k =>
-    k === 'meds' ? medsOn && hasMeds : k === 'exercise' ? routines : k === 'appleHealth' ? !!appleDay : true);
+    k === 'exercise' ? exercise : k === 'appleHealth' ? !!appleDay : true);
   const rows = normalizeLayout(savedLayout.rows, shown);
   const save = (next: HealthWidget[][]) => {
     if (!layoutLoaded) return;

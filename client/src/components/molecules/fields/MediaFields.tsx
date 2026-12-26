@@ -17,7 +17,7 @@ import { searchCovers, fetchCover, type CoverCandidate } from '../../../services
 import { applyLookupDetails, blankDetailKeys, type DetailKey, type MediaDetails } from '../../../services/mediaDetails.js';
 export type { MediaFieldValues } from '../../../utils/media.js';
 
-/* Media fields — the journal editor and the Quick entry: the title as a big
+/* Media fields — the journal editor: the title as a big
    borderless title, Type chips, then the cover beside one outlined box of
    rows (Author / Director / Artist, Album or Season, Year, Genre), Shelf
    chips, the star rating and Notes. Find cover looks the title up in a fixed

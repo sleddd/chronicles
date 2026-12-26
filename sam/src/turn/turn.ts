@@ -25,7 +25,7 @@
  */
 import {
   AI_STORE_FULL, AI_STORE_NOT_ENABLED, findBanned, limitEmojis, rewriteInstruction, scrubBanned,
-  type AiConversationRow, type AiMemoryChange, type AiUserSummary, type AssistantSettings,
+  type AiConversation, type AiConversationRow, type AiMemoryChange, type AiUserSummary, type AssistantSettings,
 } from '@chronicles/shared';
 import type { ProviderInfo, SamHost, TurnEvent, TurnInput, TurnResult, TurnStep } from '../contract.js';
 import { applyMemoryOperations } from '../memory/applyMemory.js';
@@ -47,7 +47,7 @@ import { ReplyGuard } from '../util/replyGuard.js';
 import { errorMessage, matchScore, neutralizeNoteTags } from '../util/text.js';
 import { conversationTime, describeWhen, sentAt } from '../util/time.js';
 import {
-  buildExtendedPrompt, chooseConversation, loadConversationContext, VERBATIM_TURNS, type ConversationChoice, type ConversationContext,
+  buildExtendedPrompt, findConversation, loadConversationContext, VERBATIM_TURNS, type ConversationChoice, type ConversationContext,
 } from './context.js';
 import { inferWithTools, type InferOutcome } from './infer.js';
 import { standingOfLast, standingOpened } from './standing.js';
@@ -349,7 +349,7 @@ async function* conversationStep(turn: ExtendedTurn): AsyncGenerator<TurnEvent, 
   const startedAt = Date.now();
   let choice: ConversationChoice | null;
   try {
-    choice = chooseConversation(await turn.store.conversationRows(), turn.input.conversationId, turn.now);
+    choice = await findConversation(turn.store, turn.input.conversationId, turn.now);
   } catch (error) {
     yield* stopAt('conversation', startedAt, error);
     return null;
@@ -379,7 +379,7 @@ async function* loadStep(turn: ExtendedTurn, choice: ConversationChoice): AsyncG
       host, info: turn.info, store, names: turn.names, choice, now: turn.now,
       // Writing a reply again reads every turn: the reply it replaces may be one the recap already covers
       turns: input.regenerate ? 'all' : 'sinceRecap',
-      refreshPreviousRecap: true, onUsage: recorded => usage.push(recorded), signal: input.signal,
+      refreshPreviousRecap: true, withoutMemory: input.withoutMemory, onUsage: recorded => usage.push(recorded), signal: input.signal,
     });
     yield* usageEvents(usage, 'load');
     const notes = [summary ? 'user summary' : 'no user summary yet', ...context.notes];
@@ -444,7 +444,7 @@ async function* buildStep(turn: ExtendedTurn, choice: ConversationChoice, loaded
 
   const memories = new TurnMemories(store, replacing?.turn.memoryChanges ?? []);
   const prompt = await buildExtendedPrompt({
-    host, settings: turn.settings, names, now, summary: loaded.summary, memories,
+    host, settings: turn.settings, names, now, summary: input.withoutMemory ? null : loaded.summary, memories,
     conversationRecap: resetRecap ? undefined : conversation?.value.summary,
     lastConversation: context.lastConversation, talkedToday: context.talkedToday, lastMessage,
     underWay: covered > 0 || answering.length > (input.regenerate ? 1 : 0),
@@ -462,8 +462,11 @@ async function* buildStep(turn: ExtendedTurn, choice: ConversationChoice, loaded
 
   const toolContext: ToolContext = {
     names, now, chronicles: host.chronicles,
-    memories: () => memories.list(),
-    conversations: earlierConversations(store, choice, conversationId, now),
+    // Memory switched off for this chat: memory_search and find_conversation have nothing to read
+    ...(input.withoutMemory ? {} : {
+      memories: () => memories.list(),
+      conversations: earlierConversations(store, choice, conversationId, now),
+    }),
   };
   return {
     conversationId, isNew: conversation === null, verbatimTurns, replacing, resetRecap, recapCovers: resetRecap ? 0 : covered,
@@ -473,12 +476,13 @@ async function* buildStep(turn: ExtendedTurn, choice: ConversationChoice, loaded
 
 /**
  * find_conversation's reads, for this turn: each earlier conversation opened at most once (a second
- * search reuses it), and of a conversation's turns only the last ones it shows are opened.
+ * search reuses it), and of a conversation's turns only the last ones it shows are opened. One had
+ * with memory off isn't found.
  */
 function earlierConversations(store: AiStore, choice: ConversationChoice, conversationId: string, now: Date): ToolContext['conversations'] {
   const opened = new Map<string, Promise<OpenedConversation | null>>();
   const open = (row: ConversationChoice['byRecent'][number]) => {
-    if (!opened.has(row.id)) opened.set(row.id, store.openConversation(row).catch(() => null));
+    if (!opened.has(row.id)) opened.set(row.id, store.openConversation(row).then(found => (found.value.memoryOff ? null : found), () => null));
     return opened.get(row.id)!;
   };
   return {
@@ -486,7 +490,7 @@ function earlierConversations(store: AiStore, choice: ConversationChoice, conver
       const matches: { id: string; when: string; title: string; recap: string; score: number }[] = [];
       for (const row of choice.byRecent) {
         if (row.id === conversationId) continue;
-        // A conversation that doesn't open isn't offered
+        // A conversation that doesn't open, or was had with memory off, isn't offered
         const conversation = await open(row);
         if (!conversation) continue;
         const { value } = conversation;
@@ -496,7 +500,8 @@ function earlierConversations(store: AiStore, choice: ConversationChoice, conver
       return matches.sort((first, second) => second.score - first.score).slice(0, MAX_CONVERSATION_MATCHES);
     },
     async turns(id, limit = MAX_TURNS_SHOWN) {
-      if (!choice.byRecent.some(row => row.id === id)) return null;
+      const asked = choice.byRecent.find(row => row.id === id);
+      if (!asked || (id !== conversationId && !(await open(asked)))) return null;
       const rows = await store.turnRows(id, 0);
       const byRowId = new Map<string, TurnRecord | null>();
       // From the end, in growing batches, until enough turns stand (a withdraw marker can take out the ones before it)
@@ -519,6 +524,11 @@ function earlierConversations(store: AiStore, choice: ConversationChoice, conver
 /** 5. Remember: the memory note applied (to the memories as this turn sees them), where it rests on the person's own words. */
 async function* rememberStep(turn: ExtendedTurn, built: Built, outcome: InferOutcome): AsyncGenerator<TurnEvent, AiMemoryChange[]> {
   const startedAt = Date.now();
+  // Memory switched off for this chat: whatever the note says, nothing is remembered
+  if (turn.input.withoutMemory) {
+    yield stepEvent('remember', startedAt, true, 'memory is off for this chat');
+    return [];
+  }
   const operations = parseMemoryNote(outcome.hidden);
   if (!operations.length) {
     yield stepEvent('remember', startedAt, true, outcome.hidden.trim() ? 'no memory changes' : 'no memory note');
@@ -559,11 +569,13 @@ async function* saveStep(
   let conversation = context.conversation;
   let personTurnId: string | undefined;
   const cancelled = () => input.signal?.aborted === true;
+  // Once memory was off for some of it, the conversation stays marked (recaps and edits keep the mark)
+  const marked = (value: AiConversation): AiConversation => (input.withoutMemory ? { ...value, memoryOff: true } : value);
   let replySaved = false;
   let headProblem: unknown = null;
   try {
     if (!conversation) {
-      conversation = await store.putConversation(built.conversationId, 1, { title: '', app: host.app, summary: '', editedByPerson: false }, {
+      conversation = await store.putConversation(built.conversationId, 1, marked({ title: '', app: host.app, summary: '', editedByPerson: false }), {
         startedAt: now.toISOString(), endedAt: null, summarizedThroughSeq: 0, summaryUpdatedAt: null,
       });
     }
@@ -587,8 +599,8 @@ async function* saveStep(
       turns.push({ id: assistantTurnId, seq: seq + turns.length + 1, turn: assistantTurn });
       // A recap that held the replaced reply is cleared, to be written again
       const exchange = built.resetRecap
-        ? await store.saveExchange(conversation, turns, previousCiphertext, { ...conversation.value, summary: '' }, { summarizedThroughSeq: 0, summaryUpdatedAt: null })
-        : await store.saveExchange(conversation, turns, previousCiphertext, conversation.value);
+        ? await store.saveExchange(conversation, turns, previousCiphertext, marked({ ...conversation.value, summary: '' }), { summarizedThroughSeq: 0, summaryUpdatedAt: null })
+        : await store.saveExchange(conversation, turns, previousCiphertext, marked(conversation.value));
       for (const { turn: saved } of turns) known.set(++seq, { ...saved, previousTurnHash: '' });
       previousCiphertext = exchange.ciphertexts[exchange.ciphertexts.length - 1];
       replySaved = true;
@@ -609,7 +621,7 @@ async function* saveStep(
     let headNote = '';
     if (personTurnId && previousCiphertext) {
       try {
-        await store.updateConversation(conversation, conversation.value, {}, await store.headOf(seq, previousCiphertext));
+        await store.updateConversation(conversation, marked(conversation.value), {}, await store.headOf(seq, previousCiphertext));
       } catch (error) {
         headNote = `; the conversation's head couldn't be sealed: ${errorMessage(error)}`;
       }

@@ -114,6 +114,18 @@ export function AssistantSettingsArea({ extended }: { extended: boolean }) {
   );
 }
 
+/** The Chat group on its own (the hub's AI & Providers page): the same rows as the full settings show */
+export function ChatSettingsGroup() {
+  const name = useAssistantStore(s => s.settings.name);
+  const onHere = useSyncExternalStore(subscribeAi, isAiOnHere, () => false);
+  const notHere = useSyncExternalStore(subscribeAi, isAiOnButNotHere, () => false);
+  return (
+    <SettingsGroup label="Chat">
+      <ChatRows name={name} onHere={onHere} notHere={notHere} modeSwitch={<AssistantModeSwitch />} />
+    </SettingsGroup>
+  );
+}
+
 /** The chat's switch, Extended right under it, then its name, look and notes — or, with In-App AI off here,
  *  where to turn it on (Extended still under it) */
 function ChatRows({ name, onHere, notHere, modeSwitch }: { name: string; onHere: boolean; notHere: boolean; modeSwitch: ReactNode }) {

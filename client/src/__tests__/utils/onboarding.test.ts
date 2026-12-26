@@ -12,7 +12,7 @@ describe('onboarding', () => {
     const items = gettingStarted({ state: {}, voiceSupported: true });
     expect(items.map(i => i.key)).toEqual(['name', 'city', 'entry', 'recovery', 'ai', 'health', 'planning', 'kitchen', 'media', 'homescreen']);
     expect(items.every(i => !i.done)).toBe(true);
-    expect(items.find(i => i.key === 'entry')!.how).toMatch(/Pick a topic in Quick entry/);
+    expect(items.find(i => i.key === 'entry')!.how).toMatch(/Press New/);
     expect(items.every(i => i.how && !i.how.includes(';'))).toBe(true);
     // No voice command item for now, even where the browser can do speech
     expect(items.map(i => i.key)).not.toContain('voice');

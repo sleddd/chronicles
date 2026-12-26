@@ -151,7 +151,7 @@ export function ExpenseForm({ initial, categories, submitLabel, onSubmit, onCanc
   submitLabel: string;
   onSubmit: (e: FinanceExpense) => void;
   onCancel?: () => void;
-  /** The entry card's layout (the Quick entry): label-left rows and a foot band */
+  /** The entry card's layout (a new entry in the journal): label-left rows and a foot band */
   card?: boolean;
 }) {
   const [d, setD] = useState(initial);

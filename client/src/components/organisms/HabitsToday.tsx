@@ -262,14 +262,14 @@ export function HabitsToday({ day, variant = 'home' }: HabitsTodayProps) {
         {dueToday.length > 0 && <span className="aside">Today · {doneToday} of {dueToday.length}</span>}
       </WidgetHead>
       {due.length === 0 ? <Muted>No habits yet. Add one in Health.</Muted> : rows}
-      <Foot type="button" onClick={() => navigate('/health/habits')}>View all habits <Icon name="arrow-right" size={16} strokeWidth={1.8} /></Foot>
+      <Foot type="button" onClick={() => navigate('/goals/habits')}>View all habits <Icon name="arrow-right" size={16} strokeWidth={1.8} /></Foot>
     </section>
   );
   return (
     <DashPanel aria-label="Habits">
       <SectionHead>
         <h2>Habits</h2>
-        <button type="button" onClick={() => navigate('/health/habits')}>Habits</button>
+        <button type="button" onClick={() => navigate('/goals/habits')}>Habits</button>
       </SectionHead>
       {due.length === 0 ? <Muted>{habits.length > 0 ? 'No habits due today.' : 'No habits yet. Add one in Health.'}</Muted> : rows}
     </DashPanel>

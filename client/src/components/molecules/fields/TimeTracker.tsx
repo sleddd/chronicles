@@ -120,13 +120,11 @@ export interface TimeTrackerProps {
   onRemove: (id: string) => void;
   /** Exercise: put the tracked minutes in its Duration */
   onUseAsDuration?: (minutes: number) => void;
-  /** No "+ Add time" (the Quick entry, where the entry isn't saved yet) */
-  noAdd?: boolean;
   /** A note under the box in place of the usual ones */
   note?: string;
 }
 
-export function TimeTracker({ sessions, totalMs, running, otherRunning, now, disabled, onStart, onStop, onAdd, onRemove, onUseAsDuration, noAdd, note }: TimeTrackerProps) {
+export function TimeTracker({ sessions, totalMs, running, otherRunning, now, disabled, onStart, onStop, onAdd, onRemove, onUseAsDuration, note }: TimeTrackerProps) {
   const [adding, setAdding] = useState(false);
   const [addDay, setAddDay] = useState(() => toDateStr(new Date()));
   const [addMinutes, setAddMinutes] = useState('');
@@ -195,7 +193,7 @@ export function TimeTracker({ sessions, totalMs, running, otherRunning, now, dis
             <PillButton type="submit" disabled={!(Number(addMinutes) > 0)}>Add</PillButton>
             <PillButton type="button" $variant="neutral" onClick={() => setAdding(false)}>Cancel</PillButton>
           </AddRow>
-        ) : noAdd ? null : (
+        ) : (
           <Foot>
             <TextAction type="button" disabled={disabled} onClick={() => setAdding(true)}>+ Add time</TextAction>
             {sessions.length > SHOWN && (

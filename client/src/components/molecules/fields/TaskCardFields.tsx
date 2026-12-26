@@ -21,7 +21,7 @@ import {
   type BlockerTask, type TaskBlocker,
 } from '../../../utils/taskBlockers.js';
 
-/* The task card (journal and Quick entry): a header with the topic picker and the
+/* The task card (journal): a header with the topic picker and the
    Single task | To-do list switch, the title in a box with its Priority and tools, then
    label-left rows — To-dos (a to-do list's items), Status, Contributes to (goal, milestone
    and the task's type), Blocked by (other tasks or short notes it's waiting on), Time

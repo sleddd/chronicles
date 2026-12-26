@@ -192,6 +192,8 @@ export interface MedicationFieldValues {
   scheduleTimes: string[];
   isActive: boolean;
   notes: string;
+  /** A refill is ready to pick up: it shows under Refills on the dashboard's Meds tab until marked picked up */
+  refillReady?: boolean;
 }
 
 export interface SymptomFieldValues {

@@ -21,7 +21,15 @@ export const voiceSettingSchema = z.object({
   expression: z.string().max(40).optional(),
   /** A browser voice (by name) when ElevenLabs isn't used. */
   browserVoice: z.string().max(200).optional(),
+  /** Replies to typed messages are read aloud too (unset = yes). Off: only a message that was spoken gets a spoken reply. */
+  speakTyped: z.boolean().optional(),
+  /** How fast the voice speaks, 1 = its own pace (unset = 1). */
+  speed: z.number().min(0.7).max(1.2).optional(),
 });
+
+/** The slowest and fastest the voice is offered at (ElevenLabs takes 0.7 to 1.2). */
+export const VOICE_SPEED_MIN = 0.7;
+export const VOICE_SPEED_MAX = 1.2;
 export type VoiceSetting = z.infer<typeof voiceSettingSchema>;
 
 export function parseVoiceSetting(value: unknown): VoiceSetting {

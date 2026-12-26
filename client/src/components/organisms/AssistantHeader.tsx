@@ -139,8 +139,8 @@ export function HeaderOrb({ size }: { size: number }) {
   );
 }
 
-/** The path of the assistant's Settings tab, where the chat's switch is */
-export const ASSISTANT_SETTINGS_PATH = '/assistant?tab=settings';
+/** The path of the assistant's full settings (All settings: the page itself in Standard), where the chat's switch is */
+export const ASSISTANT_SETTINGS_PATH = '/assistant?tab=all';
 
 /**
  * What the assistant's orb does: with the chat on, opens and closes it; with the chat

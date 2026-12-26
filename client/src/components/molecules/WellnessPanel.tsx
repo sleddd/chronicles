@@ -443,7 +443,7 @@ const SmallFacesQuad = styled(QuadWrapper)`
   }
 `;
 
-/* One row (journal / Quick entry Wellness, Health dashboard): Water | Sleep |
+/* One row (journal Wellness, Health dashboard): Water | Sleep |
    Mood | Cycle across one outlined box, rules between the cells; two by two
    only under 760px, stacked on phones. Water and Sleep get a − button, Cycle
    a joined group */
@@ -461,7 +461,7 @@ const RowWrapper = styled(CompactWrapper)`
   && ${FaceBtn} { flex: none; width: 32px; height: 32px; & > span { font-size: 38px; } }
 `;
 
-/* The journal / Quick entry: no outer border or fill (the entry card is the
+/* The journal: no outer border or fill (the entry card is the
    container) — only the rules between the cells; overflow clips the outer edges' rules */
 const Row4 = styled.div`
   display: grid;
@@ -478,7 +478,7 @@ const Row4 = styled.div`
     box-shadow: -1px 0 0 var(--border-card), 0 -1px 0 var(--border-card); /* rules between cells */
   }
   /* Four across where there's room; two by two (Water | Sleep over Mood | Cycle) in a
-     narrower card — the journal beside its list, the Quick entry — so nothing squeezes */
+     narrower card — the journal beside its list — so nothing squeezes */
   @container (max-width: 1000px) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   @container (max-width: 480px) { grid-template-columns: minmax(0, 1fr); & > * { padding: 20px; } }
   /* Cycle tracking off: Water | Sleep | Mood, and Mood across when two by two */
@@ -726,7 +726,7 @@ interface WellnessPanelProps {
   quad?: boolean;
   /** Slightly smaller mood faces, kept on one line (the home dashboard's narrow card) */
   smallFaces?: boolean;
-  /** One row: Water | Sleep | Mood | Cycle in one outlined box (journal, Quick entry, Health dashboard) */
+  /** One row: Water | Sleep | Mood | Cycle in one outlined box (journal, Health dashboard) */
   row?: boolean;
   /** Strip: Water | Sleep | Mood | Cycle across one lifted card (home dashboard), no icon
    *  badges; its footer (Your day) as a full-width last row */

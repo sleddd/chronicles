@@ -1,5 +1,4 @@
 import { useSealedDraft } from '../hooks/useSealedDraft.js';
-import { takeQuickDraft } from '../services/quickDraftHandoff.js';
 import { moodSummary } from '../utils/moodFields.js';
 import { useAiIsOn, useAiPrivacy } from '../hooks/useAiPrivacy.js';
 import { AI_HIDDEN_META, loadAiPrivacy, reconcileAfterLoad, sealedCopyStored } from '../services/aiPrivacy.js';
@@ -285,8 +284,6 @@ export function JournalView() {
      entry. The load effect switches only when this changes — reloading on every
      store update would overwrite what's being typed with the last saved copy. */
   const shownRef = useRef<string | null>(null);
-  // The Quick entry's hand-off, while its topic and fields are still on their way to the load effect
-  const carriedDraftRef = useRef<{ topicId: number | null; fieldsKey: string } | null>(null);
   const dictationControlRef = useRef<DictationControls | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null);
@@ -332,39 +329,19 @@ export function JournalView() {
   }, []);
 
   useEffect(() => {
-    const state = location.state as { newEntry?: number; newEntryDate?: string; newEntryTopicId?: number; newEntryFields?: Record<string, unknown>; from?: string; quickDraft?: boolean } | null;
+    const state = location.state as { newEntry?: number; newEntryDate?: string; newEntryTopicId?: number; newEntryFields?: Record<string, unknown>; from?: string } | null;
     // The logo (home): a fresh blank entry, even when the journal is already open
     if (state?.newEntry) {
-      setSelectedEntryId(null);
-      showBlankEntryRef.current();
-      setPendingEntryDate(null);
-      setPendingNewTopicId(null);
-      setPendingNewFields(null);
-      setEditorExpanded(false);
-      setShowMobileEditor(true);
-      navigate(location.pathname, { replace: true, state: null });
-      return;
-    }
-    // The Quick entry's expand: what was typed there (topic, fields, text) opens here as a new
-    // entry, still unsaved. It comes through memory (quickDraftHandoff), never router state
-    if (state?.quickDraft) {
-      const d = takeQuickDraft();
-      if (d) {
-        const fields = Object.keys(d.fields).length ? d.fields : null;
-        // The load effect leaves the editor alone until the pending topic and fields match these
-        carriedDraftRef.current = { topicId: d.topicId, fieldsKey: JSON.stringify(fields ?? {}) };
-        setSelectedEntryId(null);
+      // Clearing the router state waits too: it drops a preset topic, which would blank the editor early
+      let current = true;
+      leaveForNewEntryRef.current(() => {
         setPendingEntryDate(null);
-        setPendingNewTopicId(d.topicId);
-        setPendingNewFields(fields);
-        showBlankEntryRef.current(d.topicId, fields);
-        setEditorContent(d.content);
-        // Typed there, so it is unsaved writing here (not a preset): the autosave and the sealed draft keep it
-        loadedStateRef.current = { ...loadedStateRef.current, customFields: '{}' };
-        setShowMobileEditor(true);
-      }
-      navigate(location.pathname, { replace: true, state: state.from ? { from: state.from } : null });
-      return;
+        setPendingNewTopicId(null);
+        setPendingNewFields(null);
+        setEditorExpanded(false);
+        navigate(location.pathname, { replace: true, state: null });
+      }, () => current);
+      return () => { current = false; };
     }
     if (state?.newEntryTopicId) {
       setSelectedEntryId(null);
@@ -463,6 +440,10 @@ export function JournalView() {
           createdAt: new Date(result.createdAt as string), updatedAt: new Date((result.updatedAt || result.createdAt) as string) });
         if (editSessionRef.current === session) adoptCreatedEntry(result.id as number);
       }
+      // Saved: the general autosave has nothing left to write
+      if (editSessionRef.current === session) {
+        loadedStateRef.current = { content: editorContent, customFields: JSON.stringify(customFields), images: imagesSig(entryImages, featuredKey) };
+      }
     } catch (err) { console.error('Wellness auto-save failed:', err); }
   };
 
@@ -480,6 +461,7 @@ export function JournalView() {
     if (wellnessAutoDebounceRef.current) clearTimeout(wellnessAutoDebounceRef.current);
     const session = editSessionRef.current;
     wellnessAutoDebounceRef.current = setTimeout(() => {
+      wellnessAutoDebounceRef.current = null;
       void runSave(async () => { if (editSessionRef.current === session) await wellnessAutoSaveDoRef.current(); });
     }, 600);
   }, [runSave]);
@@ -493,7 +475,8 @@ export function JournalView() {
 
   // Auto-save: fires 3s after user stops editing, saves in place without closing the editor
   const editorFields = customFields;
-  const autoSaveDoRef = useRef<(fill?: { content: string; fields: Record<string, unknown> }) => Promise<void>>(async () => {});
+  // Resolves to false only when there was something to save and it couldn't be saved
+  const autoSaveDoRef = useRef<(fill?: { content: string; fields: Record<string, unknown> }) => Promise<boolean>>(async () => true);
   // `fill`: what a Start timer press saves when nothing was typed yet (a dated name)
   autoSaveDoRef.current = async (fill) => {
     const customFields = fill ? { ...editorFields, ...fill.fields } : editorFields;
@@ -506,11 +489,11 @@ export function JournalView() {
       currentContent === loadedStateRef.current.content &&
       currentFields === loadedStateRef.current.customFields &&
       currentImages === loadedStateRef.current.images
-    ) return;
+    ) return true;
     const hasText = !!stripHtml(currentContent).trim();
     const hasDrawing = currentContent.includes('data-type="drawing"');
     const hasFieldData = Object.keys(customFields).length > 0;
-    if (!hasText && !hasDrawing && entryImages.length === 0 && !hasFieldData) return;
+    if (!hasText && !hasDrawing && entryImages.length === 0 && !hasFieldData) return true;
 
     // No topic picked: saved under Journal, but not shown as picked — the picker keeps
     // asking ("choose a topic") until one is chosen
@@ -565,14 +548,18 @@ export function JournalView() {
         addDecryptedEntry({ id: newId, content: contentToSave, metadata, isEncrypted: true,
           createdAt: new Date(result.createdAt as string), updatedAt: new Date((result.updatedAt || result.createdAt) as string) });
         // The editor moved on while this was saving: the entry exists, but don't pull the editor back to it
-        if (editSessionRef.current !== session) return;
+        if (editSessionRef.current !== session) return true;
         setPendingEntryDate(null);
         adoptCreatedEntry(newId);
       }
-      if (editSessionRef.current !== session) return;
+      if (editSessionRef.current !== session) return true;
       loadedStateRef.current = { content: contentToSave, customFields: JSON.stringify(fieldsToSave), images: currentImages };
       setLastSavedAt(new Date());
-    } catch (err) { console.error('Auto-save failed:', err); }
+      return true;
+    } catch (err) {
+      console.error('Auto-save failed:', err);
+      return false;
+    }
   };
 
   useEffect(() => {
@@ -585,6 +572,20 @@ export function JournalView() {
     autoSaveTimerRef.current = timer;
     return () => clearTimeout(timer);
   }, [editorContent, customFields, entryImages, featuredKey, aiHidden, runSave]);
+
+  /** Save what's waiting for the autosave now, before the editor shows something else.
+   *  False when it couldn't be saved: the editor should stay on it then. */
+  const savePendingEdits = useCallback(async (): Promise<boolean> => {
+    const session = editSessionRef.current;
+    if (wellnessAutoDebounceRef.current) {
+      clearTimeout(wellnessAutoDebounceRef.current);
+      wellnessAutoDebounceRef.current = null;
+      await runSave(async () => { if (editSessionRef.current === session) await wellnessAutoSaveDoRef.current(); });
+    }
+    if (autoSaveTimerRef.current) { clearTimeout(autoSaveTimerRef.current); autoSaveTimerRef.current = null; }
+    // Asked for even with no autosave waiting: an earlier one may have failed (nothing new is a no-op)
+    return runSave(async () => editSessionRef.current !== session || autoSaveDoRef.current());
+  }, [runSave]);
 
   /* × / Escape on the full-width editor: in edit view (opened from another
      page) it closes the entry and returns there, like Save; in the plain
@@ -763,6 +764,34 @@ export function JournalView() {
     setLastSavedAt(null);
   }, []);
 
+  /** Whether the editor holds anything that isn't saved yet */
+  const hasUnsavedEdits = () => {
+    const saved = loadedStateRef.current;
+    return editorContent !== saved.content || JSON.stringify(customFields) !== saved.customFields
+      || imagesSig(entryImages, featuredKey) !== saved.images;
+  };
+
+  /** New entry: a blank editor, once what's being written is saved (it stays open, with a note,
+   *  when it can't be). `then` runs with the switch; `wanted` says whether it's still asked for. */
+  const leaveForNewEntry = (then?: () => void, wanted: () => boolean = () => true) => {
+    const show = () => {
+      setSelectedEntryId(null);
+      showBlankEntry();
+      setShowMobileEditor(true);
+      then?.();
+    };
+    if (!hasUnsavedEdits()) { show(); return; }
+    const session = editSessionRef.current;
+    void savePendingEdits().then(ok => {
+      if (!wanted() || editSessionRef.current !== session) return;
+      if (ok) show();
+      else showFlash('Couldn’t save this entry, so it’s still open. Try New again in a moment.');
+    });
+  };
+  // Read by the keyboard shortcuts and the router-state effect, which outlive a render
+  const leaveForNewEntryRef = useRef(leaveForNewEntry);
+  leaveForNewEntryRef.current = leaveForNewEntry;
+
   // AI insights' "Write about this": a new Journal entry that opens with the
   // prompt as its first line. Like a preset, it isn't an edit yet — nothing is
   // saved until something is written under it
@@ -816,12 +845,46 @@ export function JournalView() {
     draft.taken();
   };
 
+  /* Another entry was picked while this one holds unsaved writing: that is saved first, and
+     the pick waits for it. When it can't be saved, the editor stays on it with a note. */
+  const [picksOpened, setPicksOpened] = useState(0);
+  const waitingPickRef = useRef<number | null>(null); // the entry picked last, while the save runs
+  const readyPickRef = useRef<number | null>(null);   // the pick whose wait is over
+  const saveBeforeOpening = (picked: number) => {
+    const alreadySaving = waitingPickRef.current !== null;
+    waitingPickRef.current = picked;
+    if (alreadySaving) return;
+    const session = editSessionRef.current;
+    void savePendingEdits().then(ok => {
+      const next = waitingPickRef.current;
+      waitingPickRef.current = null;
+      if (editSessionRef.current !== session) return;
+      if (ok) {
+        readyPickRef.current = next;
+        setSelectedEntryId(next); // saving a new entry had selected that one
+        setPicksOpened(n => n + 1); // the id may not have changed, and the effect below must run
+      } else {
+        setSelectedEntryId(entryIdRef.current);
+        showFlash('Couldn’t save this entry, so it’s still open. Try again in a moment.');
+      }
+    });
+  };
+  const saveBeforeOpeningRef = useRef(saveBeforeOpening);
+  saveBeforeOpeningRef.current = saveBeforeOpening;
+  const hasUnsavedEditsRef = useRef(hasUnsavedEdits);
+  hasUnsavedEditsRef.current = hasUnsavedEdits;
+
   useEffect(() => {
     if (selectedEntryId) {
       // Already showing it (opened earlier, or just created by a save): don't reload
       if (shownRef.current === `e${selectedEntryId}`) return;
       const entry = decryptedEntries.find(e => e.id === selectedEntryId);
       if (entry) {
+        if (readyPickRef.current !== selectedEntryId && hasUnsavedEditsRef.current()) {
+          saveBeforeOpeningRef.current(selectedEntryId);
+          return;
+        }
+        readyPickRef.current = null;
         editSessionRef.current++;
         entryIdRef.current = selectedEntryId;
         shownRef.current = `e${selectedEntryId}`;
@@ -847,17 +910,11 @@ export function JournalView() {
         setPendingNewFields(null);
       }
     } else {
-      // The Quick entry's hand-off is showing: its topic and fields reach this effect a render later
-      const carried = carriedDraftRef.current;
-      if (carried) {
-        if (pendingNewTopicId === carried.topicId && JSON.stringify(pendingNewFields ?? {}) === carried.fieldsKey) carriedDraftRef.current = null;
-        return;
-      }
       if (shownRef.current === `new:${pendingNewTopicId}:${JSON.stringify(pendingNewFields ?? {})}`) return;
       showBlankEntry(pendingNewTopicId, pendingNewFields);
       calendarArrivalRef.current = false;
     }
-  }, [selectedEntryId, decryptedEntries, pendingNewTopicId, pendingNewFields, showBlankEntry]);
+  }, [selectedEntryId, picksOpened, decryptedEntries, pendingNewTopicId, pendingNewFields, showBlankEntry]);
 
   const handleSave = useCallback(async () => {
     const userFieldDefs = editorTopicId != null ? (topicCustomFields[editorTopicId] ?? []) : [];
@@ -1131,8 +1188,6 @@ export function JournalView() {
   // Keep a fresh ref to handleSave so the global keydown listener never captures a stale version
   const handleSaveRef = useRef(handleSave);
   handleSaveRef.current = handleSave;
-  const showBlankEntryRef = useRef(showBlankEntry);
-  showBlankEntryRef.current = showBlankEntry;
 
   // Global keyboard shortcuts — read store directly to avoid stale refs
   useEffect(() => {
@@ -1146,8 +1201,7 @@ export function JournalView() {
       // Ctrl+N or Cmd+N → new entry
       if (e.key === 'n' && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
-        setSelectedEntryId(null); showBlankEntryRef.current();
-        setShowMobileEditor(true);
+        leaveForNewEntryRef.current();
         return;
       }
       // Shift+N (when not in editable) → new entry
@@ -1156,8 +1210,7 @@ export function JournalView() {
         const editable = (e.target as HTMLElement)?.isContentEditable;
         if (tag === 'INPUT' || tag === 'TEXTAREA' || editable) return;
         e.preventDefault();
-        setSelectedEntryId(null); showBlankEntryRef.current();
-        setShowMobileEditor(true);
+        leaveForNewEntryRef.current();
         return;
       }
       // Ctrl+D / Cmd+D → delete selected entry with confirmation
@@ -1193,11 +1246,9 @@ export function JournalView() {
     const content = editorContent;
     const topic = editorTopicId;
     const fields = duplicateEntryFields(customFields);
-    if (autoSaveTimerRef.current) {
-      clearTimeout(autoSaveTimerRef.current);
-      autoSaveTimerRef.current = null;
-      const session = editSessionRef.current;
-      await runSave(async () => { if (editSessionRef.current === session) await autoSaveDoRef.current(); });
+    if (!await savePendingEdits()) {
+      showFlash('Couldn’t save this entry, so it wasn’t copied. Try again in a moment.');
+      return;
     }
     setSelectedEntryId(null);
     setPendingEntryDate(null);
@@ -1208,7 +1259,7 @@ export function JournalView() {
     setAiHidden(aiHidden);
     setEditorContent(content);
     setShowMobileEditor(true);
-  }, [editorContent, editorTopicId, customFields, aiHidden, runSave, setSelectedEntryId, showBlankEntry]);
+  }, [editorContent, editorTopicId, customFields, aiHidden, savePendingEdits, setSelectedEntryId, showBlankEntry]);
 
   const handleBookmark = useCallback(async () => {
     if (!selectedEntryId) return;
@@ -1295,18 +1346,12 @@ export function JournalView() {
             )}
           </HeaderActions>
         )}
-        // New entry: an outlined pill right beside the title
-        titleAside={(
+        // (No New entry button here: New is in the sidebar, and in the tab bar on phones and tablets.)
+        // AI insights: only while it is on and agreed to in this browser (Settings → In-App AI)
+        titleAside={aiInsightsOn && (
           <TopBarAction>
-            {/* The same New button as every other page's (solid on wider screens, outlined in the phone top bar) */}
-            <PillButton type="button" $variant="solid" onClick={() => { setSelectedEntryId(null); setShowMobileEditor(true); }}>
-              New entry
-            </PillButton>
-            {/* Only while AI insights is on and agreed to in this browser (Settings → In-App AI) */}
-            {aiInsightsOn && (
-              <AiInsights onWrite={writeFromPrompt}
-                trigger={open => <PillButton type="button" $variant="neutral" onClick={open} style={{ marginLeft: 10 }}>AI insights</PillButton>} />
-            )}
+            <AiInsights onWrite={writeFromPrompt}
+              trigger={open => <PillButton type="button" $variant="neutral" onClick={open}>AI insights</PillButton>} />
           </TopBarAction>
         )}
         sidePanel={

@@ -8,47 +8,40 @@ describe('normalizeLayout', () => {
     expect(normalizeLayout(undefined, all)).toEqual(DEFAULT_HEALTH_LAYOUT);
   });
 
-  it('drops hidden, unknown and repeated widgets and empty rows', () => {
-    const saved = [['wellness', 'nope'], ['meds'], ['quickLog', 'quickLog', 'symptom'], []];
-    const shown = all.filter(k => k !== 'meds');
-    // Habits, Log a change, the exercise schedule and Apple Health aren't in the saved layout: each joins at its default row
-    expect(normalizeLayout(saved, shown)).toEqual([['wellness'], ['appleHealth'], ['quickLog', 'symptom'], ['habits'], ['change'], ['exercise']]);
+  it('drops hidden, unknown and repeated widgets, empty rows, and the widgets that left the dashboard', () => {
+    const saved = [['wellness', 'nope'], ['meds'], ['quickLog', 'habitStats', 'habitStats', 'symptom'], ['habits', 'change'], []];
+    const shown: HealthWidget[] = ['wellness', 'habitStats', 'exercise'];
+    // The exercise schedule wasn't in the saved layout: it goes in at its default row
+    expect(normalizeLayout(saved, shown)).toEqual([['wellness'], ['habitStats'], ['exercise']]);
   });
 
-  it('splits a row over two widgets', () => {
-    const saved = [['quickLog', 'symptom', 'habits']];
-    expect(normalizeLayout(saved, ['quickLog', 'symptom', 'habits'])).toEqual([['quickLog', 'symptom'], ['habits']]);
+  it('keeps a row to two widgets: the extra moves under it', () => {
+    expect(normalizeLayout([['wellness', 'habitStats', 'exercise']], ['wellness', 'habitStats', 'exercise'])).toEqual([['wellness', 'habitStats'], ['exercise']]);
   });
 });
 
 describe('rowColumns', () => {
-  it('fills the row with one, halves two one-column widgets, gives a wide one two thirds', () => {
-    expect(rowColumns(['wellness'])).toBe('minmax(0, 1fr)');
-    expect(rowColumns(['habits'])).toBe('minmax(0, 1fr)');
-    expect(rowColumns(['habits', 'change'])).toBe('minmax(0, 1fr) minmax(0, 1fr)');
-    expect(rowColumns(['wellness', 'habits'])).toBe('minmax(0, 2fr) minmax(0, 1fr)');
-    expect(rowColumns(['symptom', 'meds'])).toBe('minmax(0, 1fr) minmax(0, 2fr)');
+  it('one widget fills the row; a wide one takes two thirds beside a one-column one', () => {
+    expect(rowColumns(['habitStats'])).toBe('minmax(0, 1fr)');
+    expect(rowColumns(['wellness', 'habitStats'])).toBe('minmax(0, 2fr) minmax(0, 1fr)');
+    expect(rowColumns(['wellness', 'exercise'])).toBe('minmax(0, 2fr) minmax(0, 2fr)');
   });
 });
 
-describe('moving widgets', () => {
-  const layout: HealthWidget[][] = [['wellness'], ['quickLog', 'symptom'], ['habits', 'change']];
+describe('moving a widget', () => {
+  const layout: HealthWidget[][] = [['wellness'], ['appleHealth', 'habitStats'], ['exercise']];
 
-  it('puts one beside a wide widget, sharing its row', () => {
-    expect(moveBeside(layout, 'habits', 'wellness', 'after')).toEqual([['wellness', 'habits'], ['quickLog', 'symptom'], ['change']]);
-    expect(moveBeside(layout, 'habits', 'wellness', 'before')).toEqual([['habits', 'wellness'], ['quickLog', 'symptom'], ['change']]);
+  it('beside another, on the side it was let go', () => {
+    expect(moveBeside(layout, 'exercise', 'wellness', 'after')).toEqual([['wellness', 'exercise'], ['appleHealth', 'habitStats']]);
+    expect(moveBeside(layout, 'exercise', 'wellness', 'before')).toEqual([['exercise', 'wellness'], ['appleHealth', 'habitStats']]);
   });
 
-  it('a full row keeps the two that meet and moves the other under them', () => {
-    expect(moveBeside(layout, 'habits', 'quickLog', 'after')).toEqual([['wellness'], ['quickLog', 'habits'], ['symptom'], ['change']]);
+  it('into a full row: the two that met stay, the third moves under them', () => {
+    expect(moveBeside(layout, 'exercise', 'appleHealth', 'after')).toEqual([['wellness'], ['appleHealth', 'exercise'], ['habitStats']]);
   });
 
-  it('swaps sides within a row', () => {
-    expect(moveBeside(layout, 'quickLog', 'symptom', 'after')).toEqual([['wellness'], ['symptom', 'quickLog'], ['habits', 'change']]);
-  });
-
-  it('drops one on a row of its own', () => {
-    expect(moveToRow(layout, 'symptom', 0)).toEqual([['symptom'], ['wellness'], ['quickLog'], ['habits', 'change']]);
-    expect(moveToRow(layout, 'wellness', 3)).toEqual([['quickLog', 'symptom'], ['habits', 'change'], ['wellness']]);
+  it('to a row of its own, in the gap it was dropped on', () => {
+    expect(moveToRow(layout, 'habitStats', 0)).toEqual([['habitStats'], ['wellness'], ['appleHealth'], ['exercise']]);
+    expect(moveToRow(layout, 'wellness', 3)).toEqual([['appleHealth', 'habitStats'], ['exercise'], ['wellness']]);
   });
 });

@@ -351,7 +351,7 @@ const Figures = styled.div`
 /* ── Symptoms at a glance ── */
 
 const SEVERITY_COLOR: Record<GlanceCell, string> = {
-  mild: 'var(--mood-4)', moderate: 'var(--chart-amber)', severe: 'var(--mood-1)', none: 'var(--border-subtle)', unlogged: 'transparent',
+  mild: 'var(--mood-4)', moderate: 'var(--chart-amber)', severe: 'var(--mood-1)', unrated: 'var(--text-hint)', none: 'var(--border-subtle)', unlogged: 'transparent',
 };
 
 /* The squares and their key are shared with the habit tracker (molecules/DaySquares) */
@@ -630,7 +630,7 @@ interface HealthReportProps {
   events: TriggerEvent[];
   /** Exercise sessions in the range */
   sessions: { day: string; minutes: number; type?: string }[];
-  /** Habits with their check-ins (Health → Habits), compared with mood or the chosen symptom */
+  /** Habits with their check-ins (Planning → Habits), compared with mood or the chosen symptom */
   habits?: ReportHabit[];
   /** The owner's verdicts on possible triggers (encrypted setting, held by the view) */
   triggerReviews?: TriggerReviews;
@@ -1060,9 +1060,12 @@ export function HealthReport({
                 {glance.rows.length} {plural(glance.rows.length, 'symptom', 'symptoms')} logged. Each square is a {glance.unit}. Symptoms that line up in the same column happened together.
               </Sub>
               <Legend>
-                {(['mild', 'moderate', 'severe', 'none'] as const).map(b => (
-                  <span key={b}><Swatch $c={SEVERITY_COLOR[b]} />{b.charAt(0).toUpperCase() + b.slice(1)}</span>
-                ))}
+                {(['mild', 'moderate', 'severe', 'unrated', 'none'] as const)
+                  // "No severity" only when a square shows it
+                  .filter(b => b !== 'unrated' || glance.rows.some(r => r.cells.includes('unrated')))
+                  .map(b => (
+                    <span key={b}><Swatch $c={SEVERITY_COLOR[b]} />{b === 'unrated' ? 'No severity' : b.charAt(0).toUpperCase() + b.slice(1)}</span>
+                  ))}
               </Legend>
             </PanelHead>
             <HeatRow $head>

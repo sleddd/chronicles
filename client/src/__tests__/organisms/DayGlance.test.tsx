@@ -97,7 +97,10 @@ describe('Your Agenda', () => {
     expect(list).toHaveTextContent('11:00 PM – 11:30 PM');
     expect(list).toHaveTextContent('Write report');
     expect(screen.getByRole('button', { name: 'View full calendar' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Mark “Write report” done' }));
+    // The first thing still to do is the highlighted card, with Start focus and Mark done
+    const next = screen.getByRole('group', { name: 'Up now: Write report' });
+    expect(next.querySelector('button[data-main]')).toHaveTextContent('Start focus');
+    fireEvent.click(screen.getByRole('button', { name: 'Mark done' }));
     expect(saveFields).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }), expect.objectContaining({ isCompleted: true }));
   });
 

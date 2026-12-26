@@ -1,2 +1,2 @@
-/** The dashboard Quick entry's one placeholder, in every field whatever the topic */
+/** A new entry's placeholder in the journal */
 export const QUICK_PLACEHOLDER = 'Enter title/text...';

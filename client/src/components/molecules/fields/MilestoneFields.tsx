@@ -10,7 +10,7 @@ import {
 import { PillPick, FootPickBox, StatusDropdown, WhenBox2, WhenLine, WhenLabel, DateTimeInput, TimerPopButton } from './TaskCardFields.js';
 export type { MilestoneFieldValues } from '../../../types/fields.js';
 
-/* Milestone fields — the same form in the journal editor and Quick Entry: the
+/* Milestone fields — in the journal editor: the
    objective as the text's first line, its Goal in the text box's foot strip
    (MilestoneGoalPick); then rows — Status (where it's reached for, like a
    task's and a goal's), When (Starts = the start date, Deadline = the target date, the two ends

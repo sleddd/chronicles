@@ -20,7 +20,7 @@ import { toDateStr } from '../../../utils/dateUtils.js';
 const todayStr = () => toDateStr(new Date());
 export type { TaskFieldValues } from '../../../types/fields.js';
 
-/* Task fields — the same form in the journal editor and Quick Entry: the task
+/* Task fields — in the journal editor: the task
    as a big borderless title ("What needs doing?"; an older task's text fills
    it once), then one outlined box of rows — Format (Single task / To-do list),
    Part of (goal and milestone pills),

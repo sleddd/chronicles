@@ -14,12 +14,12 @@ import { describeDays } from '../../../utils/routines.js';
 import { describeTarget, habitFrom, weekTarget } from '../../../utils/habits.js';
 export type { HabitFieldValues } from '../../../types/fields.js';
 
-/* Habit fields — the same form in the journal editor and Quick Entry: the
+/* Habit fields — in the journal editor: the
    habit as a big borderless title, then one outlined box of rows — Target
    (how many times, a day or a week), Category (the goal categories) and Part
    of (a goal) — then the Days it's due (none = any day), Notes and an "On my
    habits" card with a switch. Check-ins aren't here: they're ticked on
-   Health → Habits and the dashboard. Props only. */
+   Planning → Habits and the dashboard. Props only. */
 
 const DAY_CHIPS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -154,7 +154,7 @@ export function HabitFields({ values, onChange, goalOptions = [], categories = [
               </TargetRow>
               <span className="active" title={values.isActive === false
                 ? 'Paused. It keeps its history and stays off your lists.'
-                : `${describeTarget(habit, describeDays)}, so ${perWeek} ${perWeek === 1 ? 'time' : 'times'} makes a full week. Tick it off on Health → Habits or the dashboard.`}>
+                : `${describeTarget(habit, describeDays)}, so ${perWeek} ${perWeek === 1 ? 'time' : 'times'} makes a full week. Tick it off on Planning → Habits or the dashboard.`}>
                 Active
                 <Toggle checked={values.isActive !== false} aria-label="Active" onChange={v => set({ isActive: v })} />
               </span>

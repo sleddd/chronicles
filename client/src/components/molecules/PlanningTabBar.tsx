@@ -1,19 +1,19 @@
 import { useLocation, useNavigate } from 'react-router-dom';
 import { SectionTabBar, SectionTab } from '../../styles/sectionTabs.js';
-import { PLANNING_VIEWS, isViewActive } from '../../utils/sectionViews.js';
+import { useEntriesStore } from '../../stores/entriesStore.js';
+import { planningViews, isViewActive } from '../../utils/sectionViews.js';
 
 const Bar = SectionTabBar;
 const TabBtn = SectionTab;
 
-const TABS = PLANNING_VIEWS;
-
 export function PlanningTabBar() {
   const location = useLocation();
   const navigate = useNavigate();
+  const ff = useEntriesStore(s => s.featureFlags) ?? {};
 
   return (
     <Bar aria-label="Planning sections">
-      {TABS.map((t) => {
+      {planningViews(ff).map((t) => {
         // Todos is a view of the Tasks tab (its Show pill), reached at /goals/todos
         const isActive = isViewActive(t.path, location.pathname);
         return (

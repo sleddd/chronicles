@@ -1,22 +1,22 @@
 /* The Health dashboard's widget layout: rows of one or two widgets, rearranged by
-   dragging. Wide widgets (the wellness check-in, Apple Health, medications, the exercise
-   schedule) fill a row on their own; beside a one-column widget they take two
+   dragging. The dashboard is mostly figures: the quick meal log, Log a symptom, Medications,
+   Log a change and the Habits checklist left it (they are on the home dashboard's tabs), and a
+   saved layout that still names them just drops them. Wide widgets (the wellness check-in, Apple
+   Health, the exercise stats) fill a row on their own; beside a one-column widget they take two
    thirds of it. Two one-column widgets share a row half and half. Pure. */
 
-export type HealthWidget = 'wellness' | 'quickLog' | 'symptom' | 'meds' | 'habits' | 'change' | 'exercise' | 'appleHealth';
+export type HealthWidget = 'wellness' | 'habitStats' | 'exercise' | 'appleHealth';
 
 /* Apple Health shows only once a day has been synced (Smith on iPhone and iPad) */
-export const HEALTH_WIDGETS: readonly HealthWidget[] = ['wellness', 'quickLog', 'symptom', 'meds', 'habits', 'change', 'exercise', 'appleHealth'];
+export const HEALTH_WIDGETS: readonly HealthWidget[] = ['wellness', 'habitStats', 'exercise', 'appleHealth'];
 
 /** Widgets that are full width on a row of their own (two thirds beside a one-column one) */
-export const WIDE_WIDGETS: ReadonlySet<HealthWidget> = new Set<HealthWidget>(['wellness', 'meds', 'exercise', 'appleHealth']);
+export const WIDE_WIDGETS: ReadonlySet<HealthWidget> = new Set<HealthWidget>(['wellness', 'exercise', 'appleHealth']);
 
 export const DEFAULT_HEALTH_LAYOUT: HealthWidget[][] = [
   ['wellness'],
   ['appleHealth'],
-  ['quickLog', 'symptom'],
-  ['meds'],
-  ['habits', 'change'],
+  ['habitStats'],
   ['exercise'],
 ];
 

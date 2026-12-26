@@ -201,15 +201,6 @@ describe('EntryForm', () => {
     expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull();
   });
 
-  it('the Quick entry keeps each field\'s own hint (no "Enter title/text..." over them)', () => {
-    renderWithTheme(<EntryForm {...defaultProps} variant="quick" quickOpen topicId={6}
-      topics={[{ id: 6, name: 'Event', icon: null, color: null } as never]} />);
-    for (const label of ['Venue name', 'Full address', 'Contact number']) {
-      expect(screen.getByLabelText(label)).toHaveAttribute('placeholder', label);
-    }
-    expect(screen.queryAllByPlaceholderText('Enter title/text...').filter(el => el.tagName === 'INPUT')).toHaveLength(0);
-  });
-
   it('renders editor', () => {
     renderWithTheme(<EntryForm {...defaultProps} />);
     expect(screen.getByTestId('editor')).toBeInTheDocument();
@@ -572,43 +563,5 @@ describe('EntryForm', () => {
     unmount2();
     renderWithTheme(<EntryForm {...defaultProps} entryId={4} topicId={1} isEditing />);
     expect(screen.getByText('journal')).toBeInTheDocument();
-  });
-
-  describe('Quick entry', () => {
-    it('Escape inside it, once open, clears it back to the question', () => {
-      const onNew = vi.fn();
-      renderWithTheme(<EntryForm {...defaultProps} variant="quick" quickOpen onNew={onNew} />);
-      fireEvent.keyDown(screen.getByTestId('editor'), { key: 'Escape' });
-      expect(onNew).toHaveBeenCalledTimes(1);
-    });
-
-    it('Escape with nothing focused (the picker just swapped out) clears it too', () => {
-      const onNew = vi.fn();
-      renderWithTheme(<EntryForm {...defaultProps} variant="quick" quickOpen onNew={onNew} />);
-      fireEvent.keyDown(document.body, { key: 'Escape' });
-      expect(onNew).toHaveBeenCalledTimes(1);
-    });
-
-    it('Escape a field already used (its own add box) is left alone', () => {
-      const onNew = vi.fn();
-      renderWithTheme(<EntryForm {...defaultProps} variant="quick" quickOpen onNew={onNew} />);
-      const editor = screen.getByTestId('editor');
-      editor.addEventListener('keydown', e => e.preventDefault());
-      fireEvent.keyDown(editor, { key: 'Escape' });
-      expect(onNew).not.toHaveBeenCalled();
-    });
-
-    it('waits asking for a topic — "choose a topic", never naming Journal', () => {
-      renderWithTheme(<EntryForm {...defaultProps} variant="quick" quickOpen={false} />);
-      expect(screen.getByText('choose a topic')).toBeInTheDocument();
-      expect(screen.queryByText('a journal')).not.toBeInTheDocument();
-    });
-
-    it('Escape does nothing while it waits with the question', () => {
-      const onNew = vi.fn();
-      const { container } = renderWithTheme(<EntryForm {...defaultProps} variant="quick" quickOpen={false} onNew={onNew} />);
-      fireEvent.keyDown(container.querySelector('h2')!, { key: 'Escape' });
-      expect(onNew).not.toHaveBeenCalled();
-    });
   });
 });

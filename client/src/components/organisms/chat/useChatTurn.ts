@@ -74,10 +74,12 @@ interface ChatTurnOptions {
   topicRefsRef: { current: TopicRef[] };
   topicCustomFields: Parameters<typeof chatSaveFormats>[1];
   voiceOnRef: { current: boolean };
+  /** Extended, "Use memory here" switched off for this chat: each turn goes without the assistant's memory */
+  memoryOffRef?: { current: boolean };
   push: (...messages: NewChatMessage[]) => number;
 }
 
-export function useChatTurn({ sam, assistantName, topicRefsRef, topicCustomFields, voiceOnRef, push }: ChatTurnOptions) {
+export function useChatTurn({ sam, assistantName, topicRefsRef, topicCustomFields, voiceOnRef, memoryOffRef, push }: ChatTurnOptions) {
   const samRef = useRef(sam);
   samRef.current = sam;
   const [busy, setBusy] = useState(false);
@@ -297,7 +299,11 @@ export function useChatTurn({ sam, assistantName, topicRefsRef, topicCustomField
   const forgetReactions = (ids: Set<number>) => { for (const id of ids) reactionsRef.current.delete(id); };
 
   /** The voice is on: the reply will be read aloud */
-  const spokenFlag = (): Pick<TurnInput, 'spoken'> => (voiceOnRef.current ? { spoken: true } : {});
+  const spokenFlag = (): Pick<TurnInput, 'spoken' | 'withoutMemory'> => ({
+    ...(voiceOnRef.current ? { spoken: true } : {}),
+    // Extended only: Standard has no memory to leave out
+    ...(memoryOffRef?.current && useAssistantStore.getState().settings.mode === 'extended' ? { withoutMemory: true } : {}),
+  });
 
   /**
    * Standard: Chronicles' own assistant prompt, built exactly as the chat always built it. A topic kept

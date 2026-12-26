@@ -14,7 +14,7 @@ import { PII_PLACEHOLDER_NOTE } from '../prompts/safetyTexts.js';
 import { namesFor } from '../prompts/systemPrompt.js';
 import { AiStore } from '../store/aiStore.js';
 import { errorMessage } from '../util/text.js';
-import { buildExtendedPrompt, chooseConversation, loadConversationContext, type ConversationContext } from './context.js';
+import { buildExtendedPrompt, findConversation, loadConversationContext, type ConversationContext } from './context.js';
 
 export interface PromptReadoutOptions {
   /** Extended: the topics a save may go to and their save formats. */
@@ -25,6 +25,8 @@ export interface PromptReadoutOptions {
   eatingConcern?: boolean;
   /** As for a reply read aloud (the voice is on). */
   spoken?: boolean;
+  /** As for a chat with "Use memory here" off. */
+  withoutMemory?: boolean;
   /** The message the reply would answer, when known (who leads the reply depends on it). */
   message?: string;
 }
@@ -41,15 +43,15 @@ export async function systemPromptReadout(host: SamHost, options: PromptReadoutO
   const store = new AiStore(host);
 
   let summary = null;
-  try { summary = (await store.userSummary())?.value ?? null; } catch (error) { notes.push(`The user summary couldn't be read: ${errorMessage(error)}`); }
+  if (!options.withoutMemory) try { summary = (await store.userSummary())?.value ?? null; } catch (error) { notes.push(`The user summary couldn't be read: ${errorMessage(error)}`); }
 
   let context: ConversationContext = { conversation: null, opened: [], rows: [], lastConversation: null, notes: [], problems: [] };
   try {
-    const choice = chooseConversation(await store.conversationRows(), options.conversationId, now);
+    const choice = await findConversation(store, options.conversationId, now);
     if (!choice) {
       notes.push('The conversation open in the chat is no longer there.');
     } else {
-      context = await loadConversationContext({ host, info, store, names, choice, now, turns: 'none', refreshPreviousRecap: false });
+      context = await loadConversationContext({ host, info, store, names, choice, now, turns: 'none', refreshPreviousRecap: false, withoutMemory: options.withoutMemory });
     }
   } catch (error) {
     notes.push(`Conversations couldn't be read: ${errorMessage(error)}`);

@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
 import { ContentTemplate } from '../components/templates/ContentTemplate.js';
@@ -5,16 +6,14 @@ import { SettingsGroup } from '../components/molecules/SettingsGroup.js';
 import { Page, Inner, Head, Title } from '../components/molecules/HistoryKit.js';
 import { MaterialIcon } from '../components/atoms/MaterialIcon.js';
 import { Icon } from '../components/atoms/core/Icon.jsx';
-import { ASSISTANT_SETTINGS_PATH } from '../components/organisms/AssistantHeader.js';
 import { useAssistantName } from '../stores/assistantStore.js';
-import { useMenuItems, type NavItem } from '../hooks/useNavItems.js';
+import { useRailGroups, type RailItem } from '../hooks/useRailGroups.js';
 import { useSignOut } from '../hooks/useSignOut.js';
 
-/* More: every part of the app as a list, for Smith's iPhone tab bar (Home, Journal, the
-   assistant, More). The same destinations as the phone menu and the desktop rail, in the same
-   order with the same icons and the same rules for what shows (useMenuItems): a section with
-   views is a group of its views under its name; the pages of their own sit together; Settings
-   and Sign out last. It works in a browser too. */
+/* More: every part of the app as a list (the phone tab bar's last tab), laid out as the desktop
+   sidebar is — Today and Calendar, then the groups Journal, Plan, Life and Settings, from the same
+   hook (useRailGroups) — so it lists the same things in the same order. A section's pages sit under
+   its row. Sign out last. */
 
 const List = styled.div`
   max-width: 720px;
@@ -46,31 +45,19 @@ const Row = styled.button<{ $active?: boolean; $quiet?: boolean }>`
 
 interface Destination { key: string; label: string; icon: string; path: string; active: boolean }
 
-/** The list's groups: a section with views is its own group, under its name; the items without
- *  views next to each other make an untitled group, in nav order */
-export function moreGroups(items: NavItem[]): { key: string; label?: string; rows: Destination[] }[] {
-  const groups: { key: string; label?: string; rows: Destination[] }[] = [];
-  for (const item of items) {
-    if (item.views?.length) {
-      groups.push({
-        key: item.key,
-        label: item.label,
-        rows: item.views.map(view => ({ key: view.path, label: view.label, icon: view.icon, path: view.path, active: view.active })),
-      });
-      continue;
-    }
-    const row = { key: item.key, label: item.label, icon: item.icon, path: item.path, active: item.active };
-    const last = groups[groups.length - 1];
-    if (last && last.label === undefined) last.rows.push(row);
-    else groups.push({ key: item.key, rows: [row] });
-  }
-  return groups;
-}
+/* A section's own pages under its row (Health's tabs, the assistant's other pages): a step in, a step smaller */
+const SubRow = styled(Row)`
+  min-height: 46px;
+  padding-left: 58px;
+  font-size: 15px;
+  color: var(--text-secondary);
+`;
 
 export function MoreView() {
   const navigate = useNavigate();
   const signOut = useSignOut();
-  const { main, settings } = useMenuItems();
+  // The desktop sidebar's own layout: Today and Calendar, then Journal, Plan, Life and Settings
+  const { top, groups } = useRailGroups();
   const assistantName = useAssistantName();
 
   const row = (destination: Destination) => (
@@ -81,6 +68,19 @@ export function MoreView() {
       <Icon name="chevron-right" size={18} aria-hidden="true" />
     </Row>
   );
+  // A section (Health, Kitchen, Finance, the assistant's settings): its row, then its pages under it
+  const item = (it: RailItem) => (
+    <Fragment key={it.key}>
+      {row(it)}
+      {it.views?.map(view => (
+        <SubRow key={view.path} type="button" $active={view.active} aria-current={view.active ? 'page' : undefined} onClick={() => navigate(view.path)}>
+          <span style={{ flex: 'none', width: 0 }} />
+          <span>{view.label}</span>
+          <Icon name="chevron-right" size={16} aria-hidden="true" />
+        </SubRow>
+      ))}
+    </Fragment>
+  );
 
   return (
     <ContentTemplate>
@@ -90,18 +90,16 @@ export function MoreView() {
             <Title>More</Title>
           </Head>
           <List>
-            {/* The assistant: its page, and its settings */}
-            <SettingsGroup label={assistantName}>
-              {row({ key: 'assistant', label: assistantName, icon: 'auto_awesome', path: '/assistant', active: false })}
-              {row({ key: 'assistant-settings', label: `${assistantName} settings`, icon: 'tune', path: ASSISTANT_SETTINGS_PATH, active: false })}
-            </SettingsGroup>
-            {moreGroups(main).map(group => (
+            <SettingsGroup>{top.map(item)}</SettingsGroup>
+            {groups.map(group => (
               <SettingsGroup key={group.key} label={group.label}>
-                {group.rows.map(row)}
+                {group.items.map(item)}
+                {/* The assistant's own page sits with its settings */}
+                {group.key === 'settings' && group.items.some(it => it.key === 'sam-settings')
+                  && row({ key: 'assistant', label: assistantName, icon: 'auto_awesome', path: '/assistant', active: false })}
               </SettingsGroup>
             ))}
             <SettingsGroup>
-              {settings && row(settings)}
               <Row type="button" $quiet onClick={() => void signOut()}>
                 <MaterialIcon $size={22} aria-hidden="true">logout</MaterialIcon>
                 <span>Sign out</span>

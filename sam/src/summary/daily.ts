@@ -423,11 +423,11 @@ async function conversationsStep(options: {
   }
 }
 
-/** The recaps of the most recent conversations that have one, newest first. */
+/** The recaps of the most recent conversations that have one, newest first (none of a chat had with memory off). */
 function recentRecaps(conversations: OpenedConversation[]): Recap[] {
   return [...conversations]
     .sort((first, second) => conversationTime(second.row).localeCompare(conversationTime(first.row)))
-    .filter(conversation => conversation.value.summary.trim())
+    .filter(conversation => conversation.value.summary.trim() && !conversation.value.memoryOff)
     .slice(0, Math.max(TIDY_CONVERSATIONS_READ, SUMMARY_CONVERSATIONS_READ))
     .map(conversation => ({ day: conversationTime(conversation.row).slice(0, 10), text: conversation.value.summary.trim() }));
 }

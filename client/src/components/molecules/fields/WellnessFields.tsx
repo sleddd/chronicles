@@ -4,7 +4,7 @@ import type { WellnessFieldValues } from '../../../types/fields.js';
 import { moodFields, moodOf } from '../../../utils/moodFields.js';
 export type { WellnessFieldValues } from '../../../types/fields.js';
 
-/* Wellness check-in fields in the journal editor and Quick entry — the same
+/* Wellness check-in fields in the journal editor — the same
    WellnessPanel as the dashboards, in one row (Water | Sleep | Mood | Cycle in
    one outlined box), with no title above it — and "Your day", the rest of
    the daily inventory (DayInventory), as the box's last row. */

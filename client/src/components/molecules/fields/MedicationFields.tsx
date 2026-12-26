@@ -13,7 +13,7 @@ import {
 } from './formKit.js';
 export type { MedicationFieldValues } from '../../../types/fields.js';
 
-/* Medication fields (journal editor + Quick Entry): the name as a big
+/* Medication fields (journal editor): the name as a big
    borderless title, then Dosage in an outlined box under its label; How often as
    outline chips; Reminders as time pills plus a dashed "+ Add time" pill;
    Nutrients per dose as an outlined strip; Notes behind "+ Add notes"; and a
@@ -249,6 +249,18 @@ export function MedicationFields({ values, onChange, entryName = '' }: Medicatio
           </StatusNote>
         </div>
         <Toggle checked={values.isActive} aria-label="Currently taking" onChange={v => set({ isActive: v })} />
+      </StatusCard>
+
+      <StatusCard style={{ marginTop: 14 }}>
+        <div>
+          <StatusTitle>Prescription ready for pickup</StatusTitle>
+          <StatusNote>
+            {values.refillReady
+              ? 'Shows under Refills on the dashboard’s Meds tab until you mark it picked up'
+              : 'Switch on when a refill is waiting at the pharmacy'}
+          </StatusNote>
+        </div>
+        <Toggle checked={!!values.refillReady} aria-label="Prescription ready for pickup" onChange={v => set({ refillReady: v })} />
       </StatusCard>
 
       {history.length > 0 && (

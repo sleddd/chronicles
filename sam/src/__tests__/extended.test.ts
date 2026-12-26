@@ -128,6 +128,66 @@ describe('Extended: which conversation', () => {
 });
 
 describe('Extended: memory notes', () => {
+  it('"Use memory here" off for a chat (withoutMemory): the reply makes no memory changes, and a later turn with memory on does', async () => {
+    const test = scenario();
+    const said = 'My sister Joanna lives in Leeds';
+    const note = memoryNote([{ op: 'add', kind: 'fact', text: 'Their sister Joanna lives in Leeds.', said }]);
+    test.replies = [{ text: `Good to know.\n\n${note}` }];
+    const events = await test.turn({ message: said, withoutMemory: true });
+    const turn = doneOf(events);
+    // The note is still never shown, and nothing was remembered
+    expect(turn.text).toBe('Good to know.');
+    expect(turn.memoryChanges).toEqual([]);
+    expect(await currentMemories(test)).toEqual([]);
+    expect(stepsOf(events).find(step => step.step === 'remember')).toMatchObject({ ok: true, detail: 'memory is off for this chat' });
+
+    test.replies = [{ text: `Good to know.\n\n${note}` }];
+    const again = doneOf(await test.turn({ message: said, conversationId: turn.conversationId }));
+    expect(again.memoryChanges).toHaveLength(1);
+    expect(await currentMemories(test)).toHaveLength(1);
+  });
+
+  it('a chat had with memory off stays out of the next chat, a search and the summary, and says so when opened', async () => {
+    const test = scenario();
+    test.recap = { text: 'They talked about the surprise party.' };
+    const off = doneOf(await test.turn({ message: 'Secret: a surprise party.', withoutMemory: true }));
+    await test.sam.endConversation(off.conversationId!);
+    expect((await test.sam.conversation(off.conversationId!))!.memoryOff).toBe(true);
+    // An edit of its title keeps the mark
+    await test.sam.store.editConversation(off.conversationId!, { title: 'Party' });
+    expect((await test.sam.conversation(off.conversationId!))!.memoryOff).toBe(true);
+
+    test.host.advance(HOUR);
+    test.replies = [{ toolCalls: [{ name: 'find_conversation', input: { query: 'surprise party' } }, { name: 'find_conversation', input: { conversation_id: off.conversationId } }] }, { text: 'Hello.' }];
+    const next = doneOf(await test.turn({ message: 'Anything planned?' }));
+    expect(next.conversationId).not.toBe(off.conversationId);
+    expect(JSON.stringify(test.bodies('reply').slice(1))).not.toMatch(/Secret: a surprise|talked about the surprise/);
+
+    test.recap = { text: 'They said hello.' }; // the second chat's
+    await test.sam.dailySummary({ force: true });
+    expect(JSON.stringify([...test.bodies('summary'), ...test.bodies('tidy')])).not.toContain('talked about the surprise');
+  });
+
+  it('a chat with memory off is not told about the last conversation, and cannot search the earlier ones', async () => {
+    const test = scenario();
+    test.recap = { text: 'They planted tomatoes.' };
+    const first = doneOf(await test.turn({ message: 'I planted tomatoes.' }));
+    await test.sam.endConversation(first.conversationId!);
+    expect((await test.sam.conversation(first.conversationId!))!.memoryOff).toBe(false);
+    test.replies = [{ toolCalls: [{ name: 'find_conversation', input: { query: 'tomatoes' } }] }, { text: 'Hello.' }];
+    await test.turn({ message: 'Hi there.', withoutMemory: true });
+    expect(JSON.stringify(test.bodies('reply').slice(1))).not.toContain('planted tomatoes');
+    expect(await test.sam.systemPrompt({ withoutMemory: true })).not.toContain('planted tomatoes');
+  });
+
+  it('a recent chat had with memory off is not carried on unless picked: the next message starts another', async () => {
+    const test = scenario();
+    const off = doneOf(await test.turn({ message: 'Quietly.', withoutMemory: true }));
+    test.host.advance(MINUTE);
+    expect(doneOf(await test.turn({ message: 'Hi again.' })).conversationId).not.toBe(off.conversationId);
+    expect(doneOf(await test.turn({ message: 'Still quietly.', conversationId: off.conversationId, withoutMemory: true })).conversationId).toBe(off.conversationId);
+  });
+
   it('keeps at most three new memories from one reply, and none that says the same as one already kept', async () => {
     const test = scenario();
     const said = 'My sister Joanna lives in Leeds, my brother Sam lives in York, my dog Rex is nine, and my cat Pip is four';

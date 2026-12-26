@@ -3,6 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { ThemeProvider } from 'styled-components';
 import { lightTheme } from '@shared/theme/tokens';
+vi.mock('@/hooks/useSaveFields', () => ({ useSaveFields: () => vi.fn(async () => true) }));
 import { CalendarDayDetail } from '@/components/organisms/CalendarDayDetail';
 
 function renderWithTheme(ui: React.ReactElement) {

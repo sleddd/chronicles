@@ -36,7 +36,7 @@ const TotalsPair = styled.div`
 const Toast = styled.div<{ $show: boolean }>`
   position: fixed;
   left: 50%;
-  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(24px + var(--tab-bar-h, env(safe-area-inset-bottom, 0px)));
   transform: translateX(-50%);
   z-index: 50;
   max-width: 90vw;

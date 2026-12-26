@@ -387,7 +387,7 @@ const NewBillCard = styled.section`
   box-shadow: var(--shadow-card);
   overflow: hidden;
   font-family: var(--font-sans);
-  /* The Quick entry's Bill form's fields: outlined boxes filling their column */
+  /* The new entry's Bill form's fields: outlined boxes filling their column */
   ${outlinedInputs}
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea { width: 100%; }
   html[data-theme='light'] & { background: var(--bg-panel); border-color: var(--edge-card-firm); } /* light: the card colour on the finance cards, with their edge, as dark as the dashboard widgets' */
@@ -406,9 +406,9 @@ const NewBillTitle = styled.h3`
 export function BillEditor({ bill, categories, onSave, onCancel, onAddCategory, framed, noHeading, card }: {
   /** In its own panel (editing a row inside the bills table) */
   framed?: boolean;
-  /** No "New bill" heading (the Quick entry, whose question already says what it is) */
+  /** No "New bill" heading (a new entry, whose topic picker already says what it is) */
   noHeading?: boolean;
-  /** The entry card's layout (the Quick entry): label-left rows and a foot band */
+  /** The entry card's layout (a new entry in the journal): label-left rows and a foot band */
   card?: boolean;
   bill?: BillRecord;
   categories: FinanceRecord<'budget'>[];
@@ -823,7 +823,7 @@ export function BillsTable({ bills, categories, month, onSave, onDelete, onAddCa
         </MonthTotals>
       )}
 
-      {/* A new bill: in a card of its own, laid out like the Quick entry's Bill form (label-left rows) */}
+      {/* A new bill: in a card of its own, laid out like the entry card's Bill form (label-left rows) */}
       {editing === 'new' && (
         <NewBillCard aria-label="New bill">
           <NewBillTitle>New bill</NewBillTitle>

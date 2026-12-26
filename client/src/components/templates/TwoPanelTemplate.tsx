@@ -15,6 +15,8 @@ const Layout = styled.div`
 
   ${NAV_COMPACT} {
     padding-top: calc(102px + env(safe-area-inset-top, 0px));
+    /* Room for the tab bar along the bottom, while it shows (MobileTabBar) */
+    padding-bottom: var(--tab-bar-h, 0px);
   }
   ${onBackdrop}
 `;

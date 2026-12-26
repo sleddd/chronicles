@@ -10,7 +10,9 @@ export type IconName =
   | "droplet" | "cloud" | "cloud-sun" | "mic" | "type" | "bold" | "italic"
   | "leaf" | "smile" | "activity" | "map-pin" | "check-circle" | "plus-circle" | "moon2"
   | "mood-1" | "mood-2" | "mood-3" | "mood-4" | "mood-5" | "image"
-  | "maximize" | "minimize" | "calculator";
+  | "maximize" | "minimize" | "calculator"
+  | "volume-2" | "volume-x" | "sliders" | "send" | "message-square" | "lightbulb" | "align-left" | "cpu"
+  | "home" | "mail" | "shield";
 
 export interface IconProps {
   /** Icon name from the curated Lucide set. */

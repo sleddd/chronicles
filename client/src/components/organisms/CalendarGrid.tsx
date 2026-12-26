@@ -186,7 +186,7 @@ const MobileDay = styled.button<{ $selected: boolean }>`
   gap: 4px;
   height: 52px;
   padding: 6px 0 0;
-  position: relative; /* the dot sits in its bottom-right corner */
+  position: relative; /* the dot sits centred under the number */
   border: none;
   border-radius: 10px;
   background: ${({ $selected }) => ($selected ? 'var(--bg-panel)' : 'transparent')};
@@ -209,11 +209,12 @@ const MobileNum = styled.span<{ $today: boolean; $selected: boolean }>`
   margin-bottom: 3px; /* a little room above the dots */
 `;
 
-/* The day's one dot, in the bottom-right corner of its square */
+/* The day's one dot, centred under its number */
 const MobileDots = styled.span`
   position: absolute;
-  right: 7px;
+  left: 50%;
   bottom: 7px;
+  transform: translateX(-50%);
   display: flex;
   gap: 3px;
   height: 6px;

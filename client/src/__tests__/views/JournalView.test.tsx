@@ -1,5 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { handOverQuickDraft } from '@/services/quickDraftHandoff';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, fireEvent, waitFor } from '@testing-library/react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { JournalView } from '@/views/JournalView';
@@ -391,20 +390,6 @@ describe('JournalView (new entry from a list page)', () => {
   });
 });
 
-describe('JournalView (opened from the Quick entry)', () => {
-  for (const topicId of [null, 4]) it(`keeps the text typed there (topic ${topicId})`, () => {
-    (useEncryption as any).mockReturnValue({
-      isUnlocked: true, unlock: vi.fn(), decryptPosts: vi.fn().mockResolvedValue([]), encryptPost: vi.fn(),
-    });
-    handOverQuickDraft({ topicId, fields: {}, content: '<p>Typed</p>' });
-    vi.mocked(useLocation).mockReturnValue({ pathname: '/journal', state: { quickDraft: true, from: '/dashboard' }, key: `q${topicId}` } as any);
-    renderWithTheme(<JournalView />);
-    const form = screen.getByTestId('entry-form');
-    expect(form).toHaveAttribute('data-topic', String(topicId));
-    expect(form).toHaveAttribute('data-content', '<p>Typed</p>');
-  });
-});
-
 describe('JournalView (mobile back to list)', () => {
   it('gives the title a back caret only while the editor pane is showing', async () => {
     (useEncryption as any).mockReturnValue({
@@ -461,5 +446,57 @@ describe('JournalView (saving a new entry)', () => {
     await new Promise(r => setTimeout(r, 50));
     expect(entriesApi.create).toHaveBeenCalledTimes(1);
     expect(entriesApi.update).not.toHaveBeenCalled();
+  });
+
+  it('New saves what was just typed before it blanks the editor', async () => {
+    vi.mocked(entriesApi.create).mockResolvedValue({ id: 503, createdAt: '2026-10-20T10:00:00Z' } as any);
+    const { rerender } = renderWithTheme(<JournalView />);
+    fireEvent.click(screen.getByText('type'));
+    // Pressed inside the autosave's three seconds
+    vi.mocked(useLocation).mockReturnValue({ pathname: '/journal', state: { newEntry: 1 }, key: 'k-new' } as any);
+    rerender(<JournalView />);
+    await waitFor(() => expect(entriesApi.create).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByTestId('entry-form')).toHaveAttribute('data-content', ''));
+  });
+
+  it('New keeps the entry open when it cannot be saved', async () => {
+    vi.mocked(entriesApi.create).mockRejectedValue(new Error('offline'));
+    const { rerender } = renderWithTheme(<JournalView />);
+    fireEvent.click(screen.getByText('type'));
+    const typed = screen.getByTestId('entry-form').getAttribute('data-content');
+    expect(typed).toBeTruthy();
+    vi.mocked(useLocation).mockReturnValue({ pathname: '/journal', state: { newEntry: 2 }, key: 'k-new2' } as any);
+    rerender(<JournalView />);
+    await waitFor(() => expect(entriesApi.create).toHaveBeenCalled());
+    await new Promise(r => setTimeout(r, 30));
+    expect(screen.getByTestId('entry-form')).toHaveAttribute('data-content', typed!);
+  });
+
+  describe('picking another entry', () => {
+    const other = { id: 77, content: '<p>Other</p>', metadata: {}, createdAt: new Date(2026, 9, 1) };
+    beforeEach(() => { entriesState.decryptedEntries = [other]; });
+    afterEach(() => { entriesState.decryptedEntries = []; (uiState as any).selectedEntryId = null; });
+    const typeThenPick = () => {
+      const view = renderWithTheme(<JournalView />);
+      fireEvent.click(screen.getByText('type'));
+      (uiState as any).selectedEntryId = other.id;
+      view.rerender(<JournalView />);
+    };
+
+    it('saves what was just typed, then opens it', async () => {
+      vi.mocked(entriesApi.create).mockResolvedValue({ id: 504, createdAt: '2026-10-20T10:00:00Z' } as any);
+      typeThenPick();
+      await waitFor(() => expect(screen.getByTestId('entry-form')).toHaveAttribute('data-content', other.content));
+      expect(entriesApi.create).toHaveBeenCalledTimes(1);
+      expect(entriesApi.update).not.toHaveBeenCalled();
+    });
+
+    it('stays on the writing when it cannot be saved', async () => {
+      vi.mocked(entriesApi.create).mockRejectedValue(new Error('offline'));
+      typeThenPick();
+      await waitFor(() => expect(entriesApi.create).toHaveBeenCalled());
+      await new Promise(resolve => setTimeout(resolve, 30));
+      expect(screen.getByTestId('entry-form')).toHaveAttribute('data-content', '<p>Hi</p>');
+    });
   });
 });

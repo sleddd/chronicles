@@ -216,7 +216,7 @@ async function elevenLabsSpeech(text: string, route: ElevenRoute, previous: stri
   const body: Record<string, unknown> = {
     text,
     model_id: route.model,
-    voice_settings: { stability: route.stability, similarity_boost: 0.75 },
+    voice_settings: { stability: route.stability, similarity_boost: 0.75, ...(route.speed && route.speed !== 1 ? { speed: route.speed } : {}) },
   };
   if (previous) body.previous_text = previous.slice(-600);
   const res = await elevenLabsRequest(`/v1/text-to-speech/${route.voiceId}/stream?output_format=mp3_44100_128`, route.key, {
@@ -247,7 +247,7 @@ export interface SpeechDriver {
    *  each wait (waking the audio, decoding), so a piece stopped while it was being decoded never starts. */
   playAudio(bytes: ArrayBuffer, stillWanted: () => boolean): Promise<void>;
   stopAudio(): void;
-  speakBrowser(text: string, voiceName?: string): Promise<void>;
+  speakBrowser(text: string, voiceName?: string, rate?: number): Promise<void>;
   stopBrowser(): void;
 }
 
@@ -300,7 +300,7 @@ const browserDriver: SpeechDriver = {
     stopNativeAudio();
     stopCurrentSource();
   },
-  speakBrowser(text, voiceName) {
+  speakBrowser(text, voiceName, rate) {
     const synth = typeof speechSynthesis !== 'undefined' ? speechSynthesis : null;
     if (!synth || typeof SpeechSynthesisUtterance === 'undefined') return Promise.resolve();
     const voice = chooseDeviceVoice(synth.getVoices(), voiceName);
@@ -309,6 +309,7 @@ const browserDriver: SpeechDriver = {
     return new Promise<void>(resolve => {
       const utterance = new SpeechSynthesisUtterance(text);
       if (voice) { utterance.voice = voice; utterance.lang = voice.lang; }
+      if (rate && rate !== 1) utterance.rate = rate;
       utterance.onend = () => resolve();
       utterance.onerror = () => resolve();
       synth.speak(utterance);
@@ -379,7 +380,7 @@ export function subscribeBrowserVoices(listener: () => void): () => void {
 // The queue
 // ---------------------------------------------------------------------------------------------
 
-interface ElevenRoute { kind: 'eleven'; key: string; voiceId: string; model: string; stability: number }
+interface ElevenRoute { kind: 'eleven'; key: string; voiceId: string; model: string; stability: number; speed?: number }
 interface BrowserRoute { kind: 'browser'; voiceName?: string }
 type Route = ElevenRoute | BrowserRoute;
 
@@ -396,6 +397,12 @@ let controller: AbortController | null = null;
 /** What was just said (ElevenLabs carries its tone on) */
 let previousText = '';
 
+/** The chosen speaking speed (1 when none is set), kept within what the voices take */
+function speedNow(): number {
+  const speed = setting?.speed;
+  return typeof speed === 'number' && Number.isFinite(speed) ? Math.min(1.2, Math.max(0.7, speed)) : 1;
+}
+
 function routeFor(voice: SpeechVoice, now = Date.now()): Route {
   const key = setting?.elevenLabsKey?.trim();
   const voiceId = voice === 'letters' ? (setting?.lettersVoiceId ?? setting?.assistantVoiceId) : setting?.assistantVoiceId;
@@ -404,6 +411,7 @@ function routeFor(voice: SpeechVoice, now = Date.now()): Route {
       kind: 'eleven', key, voiceId,
       model: voice === 'letters' ? LETTERS_ELEVENLABS_MODEL : setting?.model || DEFAULT_ELEVENLABS_MODEL,
       stability: stabilityFor(setting?.expression),
+      speed: speedNow(),
     };
   }
   return { kind: 'browser', voiceName: setting?.browserVoice };
@@ -442,7 +450,8 @@ async function playPiece(piece: Piece, myGeneration: number): Promise<void> {
   }
   const text = speakableText(piece.text, false);
   if (!text || myGeneration !== generation) return;
-  await driver.speakBrowser(text, route.kind === 'browser' ? route.voiceName : setting?.browserVoice);
+  const rate = speedNow();
+  await driver.speakBrowser(text, route.kind === 'browser' ? route.voiceName : setting?.browserVoice, ...(rate !== 1 ? [rate] : []));
 }
 
 async function run(): Promise<void> {

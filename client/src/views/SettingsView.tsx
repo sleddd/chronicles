@@ -112,7 +112,7 @@ const FEATURES = [
   { key: 'inspirationEnabled', title: 'Inspiration', description: 'Save research, ideas, and quotes' },
   { key: 'holidaysEnabled', title: 'Holidays', description: 'US holidays on the calendar' },
   { key: 'financeEnabled', title: 'Finance', description: 'Budget, bills and subscriptions, goals and savings (manual entry, encrypted)' },
-  { key: 'kitchenEnabled', title: 'Kitchen', description: 'Menu, recipes and shopping lists' },
+  { key: 'kitchenEnabled', title: 'Kitchen', description: 'Menu and recipes' },
 ];
 
 /* Settings → Features shows one switch per section; each turns all of that section's
@@ -120,7 +120,7 @@ const FEATURES = [
 const FEATURE_GROUPS: { id: string; title: string; description: string; keys: string[] }[] = [
   { id: 'health', title: 'Health', description: 'Meals, medications, exercise, allergies and the rest of the Health pages', keys: ['foodEnabled', 'medicationEnabled', 'exerciseEnabled', 'allergiesEnabled'] },
   { id: 'planning', title: 'Planning', description: 'Goals, milestones, the roadmap, tasks and the planner', keys: ['goalsEnabled', 'milestonesEnabled'] },
-  { id: 'kitchen', title: 'Kitchen', description: 'Menu, recipes and shopping lists', keys: ['kitchenEnabled'] },
+  { id: 'kitchen', title: 'Kitchen', description: 'Menu and recipes', keys: ['kitchenEnabled'] },
   { id: 'finance', title: 'Finance', description: 'Budget, bills and subscriptions, goals and savings (manual entry, encrypted)', keys: ['financeEnabled'] },
   { id: 'media', title: 'Media', description: 'Books, movies, TV shows and music on shelves, with ratings', keys: ['entertainmentEnabled'] },
   { id: 'inspiration', title: 'Inspiration', description: 'Save research, ideas, and quotes', keys: ['inspirationEnabled'] },

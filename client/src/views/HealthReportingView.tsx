@@ -205,7 +205,7 @@ export function HealthReportingView() {
     const cf = entryFields(e);
     const day = (cf.occurredDate as string) || entryCreatedDay(e);
     const occurredAt = `${day}T${(cf.occurredTime as string) || '12:00'}:00`;
-    return symptomNamesOf(e, stripHtml).map(name => ({ id: e.id, name, severity: Number(cf.severity) || 5, occurredAt, flare: cf.flare === true }));
+    return symptomNamesOf(e, stripHtml).map(name => ({ id: e.id, name, severity: Number(cf.severity) || null, occurredAt, flare: cf.flare === true }));
   }), [entries, inTopic]);
 
   // Meals (a row synced from a ticked dose is already counted as that dose)
@@ -325,7 +325,7 @@ export function HealthReportingView() {
     symptoms: symptomDays(symptomList.filter(x => inData(x.occurredAt.slice(0, 10)))),
   }), [today, range, inventory, symptomList, inData]);
 
-  // Habits (Health → Habits) with their check-ins, for the report's Habits section; paused ones keep their history
+  // Habits (Planning → Habits) with their check-ins, for the report's Habits section; paused ones keep their history
   const { habits: activeHabits, paused: pausedHabits, count: habitCount } = useHabits();
   const habitLog = useHabitStore(s => s.log);
   const reportHabits: ReportHabit[] = useMemo(() => [...activeHabits, ...pausedHabits].map(h => ({

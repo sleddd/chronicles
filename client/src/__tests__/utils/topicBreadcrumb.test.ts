@@ -30,9 +30,11 @@ describe('getTopicTrail', () => {
     ]);
   });
 
-  it('maps recipes and shopping lists to Journal / From the Kitchen', () => {
+  it('maps recipes to Journal / From the Kitchen, shopping lists to Journal / Planning / Lists', () => {
     expect(getTopicTrail('Recipe')).toEqual([JOURNAL, { label: 'From the Kitchen', path: '/kitchen' }]);
-    expect(getTopicTrail('Shopping List')).toEqual([JOURNAL, { label: 'From the Kitchen', path: '/kitchen' }]);
+    expect(getTopicTrail('Shopping List')).toEqual([
+      { label: 'Journal', path: '/journal' }, { label: 'Planning', path: '/goals' }, { label: 'Lists', path: '/goals/lists' },
+    ]);
   });
 
   it('maps events and meetings to Journal / Calendar', () => {

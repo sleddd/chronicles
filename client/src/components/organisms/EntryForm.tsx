@@ -1,7 +1,7 @@
 import { ChangeFields, type ChangeFieldValues } from '../molecules/fields/ChangeFields.js';
 import { useState, useEffect, useMemo, useCallback, useRef, type MutableRefObject, type ReactNode, type CSSProperties } from 'react';
-import styled, { css, keyframes } from 'styled-components';
-import { onPhoto, photoTokens, solidUnderPhoto } from '../../styles/wallpaper.js';
+import styled, { css } from 'styled-components';
+import { solidUnderPhoto } from '../../styles/wallpaper.js';
 import { cardLabel } from '../../styles/cardLabel.js';
 import { NAV_COMPACT } from '../../styles/breakpoints.js';
 import { SectionLabel, RowBox, LabelledRow, RowLabel, DateTimeBox } from '../molecules/fields/formKit.js';
@@ -222,8 +222,8 @@ const CustomFieldsBody = styled.div<{ $nameInText?: boolean }>`
   ${({ $nameInText }) => ($nameInText ? `& ${TitleField} { display: none; } & ${TitleField} + * { margin-top: 0 !important; } & section:has(> ${TitleField}:only-child) { display: none; } & section:has(> ${TitleField}:only-child) + * { margin-top: 0 !important; }` : '')}
 `;
 
-const EditorArea = styled.div<{ $hidden?: boolean; $quick?: boolean; $titled?: boolean; $roomy?: boolean; $journalTitle?: boolean }>`
-  /* One look in the journal and the Quick entry: the formatting bar on the card's
+const EditorArea = styled.div<{ $hidden?: boolean; $titled?: boolean; $journalTitle?: boolean }>`
+  /* The formatting bar on the card's
      colour, no rule above it, room under it before the text */
   & ${ToolbarRow} { margin-bottom: 28px; padding-top: 0; border-top: none; background: var(--editor-surface); }
   /* Name-led topics: the first line is the entry's name, set like a title */
@@ -236,7 +236,7 @@ const EditorArea = styled.div<{ $hidden?: boolean; $quick?: boolean; $titled?: b
     }
     .tiptap > :first-child { margin-bottom: 0.5em; }
   ` : '')}
-  /* A journal entry (the journal and the Quick entry): its first line is its title —
+  /* A journal entry: its first line is its title —
      larger, with a hairline under it — once something is written; until then the
      "Enter title/text..." placeholder is the standard text size. A little room
      between its paragraphs */
@@ -264,8 +264,6 @@ const EditorArea = styled.div<{ $hidden?: boolean; $quick?: boolean; $titled?: b
   --editor-surface: var(--bg-panel);
   /* Plain text on the card, only as tall as what's written (it grows as you type) */
   .tiptap { min-height: 0; padding: 0; font-size: 16px; line-height: 1.6; color: var(--text-primary); }
-  /* The Quick entry with nothing but text (Journal, a topic with no fields): room to write */
-  ${({ $roomy }) => ($roomy ? '.tiptap { min-height: 160px; }' : '')}
 `;
 
 /* The formatted recipe page, inset like the card's rows (36px a side, 20px on a narrow card) */
@@ -367,7 +365,7 @@ const SaveButton = styled.button<{ $disabled?: boolean }>`
   }
 `;
 
-/* ── The task card (journal and Quick entry) ── */
+/* ── The task card ── */
 
 /* Its head: the topic picker and Single task | To-do list, full screen / close at the right; a rule under it */
 const TaskHead = styled.div`
@@ -393,14 +391,10 @@ const TaskHead = styled.div`
   }
   /* The journal's rule in the same tone as the hairline above its Save row (JournalFoot) */
   &[data-journal]::after { border-bottom-color: var(--border-subtle); }
-  /* The Quick entry: no rule under the picker row (the picker at the left, expand at the right) */
-  [data-quick-open] > & { margin-bottom: 0; padding-bottom: 6px; align-items: center; }
   /* Full width: room between the topic picker / close row and the entry under it */
   @media (min-width: 1025px) { &[data-full] { margin-bottom: 32px; } }
   /* Phones / tablets: snug under the "Entry list" row above it */
   ${NAV_COMPACT} { &[data-journal] { padding-top: 18px; } }
-  /* The Quick entry: the topic picker a little further down from the card's top */
-  &:not([data-journal]) { padding-top: 26px; }
   /* Close: a round button with the reminders bell's fill and a light outline round its edge —
      the dark smoked glass in dark, the panel colour with a light shadow in light */
   && button[aria-label='Close'] {
@@ -514,20 +508,9 @@ const TaskDelete = styled.button`
   &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
 `;
 
-/* ── Quick entry (dashboard) ── */
+/* ── The entry card ── */
 
-/* No card: written straight on the page (on the photo, when there's a
-   wallpaper — photoTokens turn its text and lines white there) */
-const QuickCard = styled.div`
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  font-family: var(--font-sans);
-`;
-
-/* Everything under the question — the fields, the writing area, the tools and
-   Save entry — in one frosted card */
-/* The entry card (the Quick entry and the journal): the writing area as its
+/* The entry card: the writing area as its
    title row (the T / pencil / mic tools at its top right), then the topic's
    fields as full-width rows — a small tracked-capitals label on the left, the
    field on the right, hairlines edge to edge — and a tinted foot with Save */
@@ -563,13 +546,8 @@ const TextRow = styled.div`
 
 /* A topic that is only text (no fields of its own): the writing area alone — no label or box —
    its tools in the foot's left beside Delete */
-const PlainText = styled.div<{ $quick?: boolean }>`
+const PlainText = styled.div`
   padding: 18px ${CARD_X} 6px;
-  /* The Quick entry: about six lines of room when empty, growing as you type; a little
-     room between the topic picker and the first line */
-  ${({ $quick }) => ($quick ? `padding-top: 16px; && .tiptap { min-height: 160px; }
-    /* Its question (the placeholder) in italics */
-    &&&&& .tiptap p.is-editor-empty:first-child::before { font-style: italic; }` : '')}
   @container entrycard (max-width: 600px) { padding: 14px 20px 4px; }
   &&&& ${EditorArea} { --editor-surface: transparent; margin: 0; padding: 0; border: none; border-radius: 0; }
   && .tiptap:focus, && .tiptap:focus-visible, && [contenteditable]:focus, && [contenteditable]:focus-visible { outline: none; box-shadow: none; }
@@ -670,13 +648,7 @@ const cardRows = css`
   }
 `;
 
-/* The Quick entry: the form fading in under the question once a topic is picked */
-const quickFade = keyframes`
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: none; }
-`;
-
-const EntryCard = styled.div<{ $quick?: boolean; $flat?: boolean }>`
+const EntryCard = styled.div<{ $flat?: boolean }>`
   position: relative;
   display: flex;
   flex-direction: column;
@@ -696,62 +668,13 @@ const EntryCard = styled.div<{ $quick?: boolean; $flat?: boolean }>`
     /* The formatting bar paints the page, not a card */
     && ${EditorArea} { --editor-surface: var(--bg-app); padding-top: 18px; }
   ` : '')}
-  ${({ $quick }) => ($quick ? css`
-    margin-top: 12px;
-    /* Its contents a little further in from the left edge than the journal's */
-    padding-left: 10px;
-    @media (max-width: 600px) { padding-left: 6px; }
-    /* Not clipped: the topic menu in its first line drops out past the card's foot,
-       over what follows it (the foot band rounds its own corners instead) */
-    overflow: visible;
-    z-index: 6;
-    /* Open: the form fades in under the question */
-    &[data-quick-open] { animation: ${quickFade} 320ms ease-out; }
-    @media (prefers-reduced-motion: reduce) { &[data-quick-open] { animation: none; } }
-    /* Frosted glass: the panel colour at 70% with the photo blurred behind it, so it
-       reads as glass on the photo rather than a grey slab over it (the other cards sit
-       off the photo and stay solid); the formatting bar stays clear on it — 92%, nearly solid */
-    background: color-mix(in srgb, var(--bg-panel) 92%, transparent);
-    -webkit-backdrop-filter: blur(16px) saturate(1.1);
-    backdrop-filter: blur(16px) saturate(1.1);
-    && ${EditorArea} { --editor-surface: transparent; }
-    /* Light: the card colour, solid (no glass) */
-    html[data-theme='light'] && { background: var(--bg-panel); -webkit-backdrop-filter: none; backdrop-filter: none; }
-    /* Dark: one solid colour, the widget surface (--bg-panel) — nothing see-through, no blur */
-    html[data-theme='dark'] && { background: var(--bg-panel); -webkit-backdrop-filter: none; backdrop-filter: none; }
-    /* Typing in the Quick entry never highlights the writing area: no focus outline
-       in the accent (the global [tabindex]:focus-visible rule) on the editor */
-    && .tiptap:focus, && .tiptap:focus-visible, && [contenteditable]:focus, && [contenteditable]:focus-visible { outline: none; box-shadow: none; }
-    /* No outline: the same soft shadow as the other dashboard cards
-       */
-    border-color: transparent;
-    box-shadow: var(--shadow-card); /* even, all the way round the card */
-    /* "Enter title/text..." a step brighter than the tools beside it */
-    && input::placeholder, && textarea::placeholder, && .tiptap p.is-editor-empty:first-child::before { color: var(--text-secondary); opacity: 0.8; }
-    @media (max-width: 768px) { margin-top: 12px; }
-    /* The title / text box has no outline here (the card is its frame); its tools strip stays */
-    && ${TitleBox} { border-color: transparent; border-radius: 0; }
-    /* …so its tools strip starts at the hairline's left end: the Status pill flush with it */
-    && ${TitleFoot} { padding-left: 0; }
-    /* With no Status, the T tool leads: its icon (not its button's padding) on the edge */
-    && ${TitleFoot} > ${TitleTools}:first-child { margin-left: -9px; }
-    /* …and the writing (and its placeholder) starts level with the row's label: its left edge and top */
-    &&&&& ${TitleBox} ${EditorArea} { padding-left: 0; padding-top: 18px; }
-  ` : '')}
   /* The writing area is the card's title row; the tools sit at its top right */
   && ${EditorArea} { margin: 0; padding: 28px ${CARD_X} 22px; border: none; border-radius: 0; }
   && ${EditorArea} .tiptap { padding-bottom: 0; }
-  &&[data-tools-beside] ${EditorArea} { padding-right: 150px; }
-  /* The Quick entry: the question is the card's first line, the writing straight under it,
-     its "Enter title/text..." the standard text size (the title grows once it's written) */
-  && > [data-card-prompt] ~ ${EditorArea} { padding-top: 20px; }
-  &&&[data-card-prompt-centered]:not(:has(.tiptap:focus)) ${EditorArea} .tiptap p.is-editor-empty:first-child::before { opacity: 0; }
   @container entrycard (max-width: 600px) {
     && ${EditorArea} { padding: 22px 20px 18px; }
-    &&[data-tools-beside] ${EditorArea} { padding-right: 124px; }
   }
-  /* Placeholders faded (each field keeps its own hint);
-     the topic menu's search (in QuickPrompt) keeps its own */
+  /* Placeholders faded (each field keeps its own hint) */
   & input::placeholder, & textarea::placeholder { color: var(--text-muted); font-style: normal; opacity: 0.55; }
   && .tiptap p.is-editor-empty:first-child::before { font-style: normal; color: var(--text-muted); opacity: 0.55; }
   /* The fields: straight under the title row, as the card's rows */
@@ -765,38 +688,9 @@ const EntryCard = styled.div<{ $quick?: boolean; $flat?: boolean }>`
   ${cardRows}
 `;
 
-/* The Quick entry's finance forms (Bill, Spending): a card like the entry card, their rows edge to edge */
-const QuickExtraBox = styled.div`
-  margin-top: 12px;
-  /* Not clipped: the topic menu in its first line (the question) drops out past it,
-     over what follows; the form under it clips itself (QuickExtraForm) */
-  position: relative;
-  z-index: 6;
-  border-radius: 14px;
-  /* Frosted like the Quick entry card: the panel colour at 92%, the photo blurred behind */
-  background: color-mix(in srgb, var(--bg-panel) 92%, transparent);
-  -webkit-backdrop-filter: blur(16px) saturate(1.1);
-  backdrop-filter: blur(16px) saturate(1.1);
-  box-shadow: var(--shadow-card); /* even, all the way round the card */
-  /* Light: the card colour, like the Quick entry card */
-  html[data-theme='light'] && { background: var(--bg-panel); -webkit-backdrop-filter: none; backdrop-filter: none; }
-    /* Dark: one solid colour, the widget surface (--bg-panel) — nothing see-through, no blur */
-    html[data-theme='dark'] && { background: var(--bg-panel); -webkit-backdrop-filter: none; backdrop-filter: none; }
-  /* Its joined switches (Bill | Subscription, Active / Paused / Cancelled): clear on the
-     glass, no frosted fill of their own */
-  && [role='radiogroup'], html[data-wallpaper] && [role='radiogroup'] {
-    background: transparent;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-  /* …and the chosen one's fill faded */
-  && [role='radiogroup'] [aria-checked='true'] { background: color-mix(in srgb, var(--bg-tab-active) 45%, transparent); }
-  @media (max-width: 640px) { margin-top: 18px; }
-`;
-
-/* Bill / Spending's form under the question: its rows run edge to edge, its foot band
+/* Bill / Spending's form: its rows run edge to edge, its foot band
    rounded with the card's bottom corners */
-const QuickExtraForm = styled.div`
+const FinanceForm = styled.div`
   overflow: clip;
   border-radius: 0 0 14px 14px;
 `;
@@ -819,7 +713,7 @@ const CardFoot = styled.div`
 /* "What would you like to write down? a journal entry ⌄" — thin italic Work
    Sans, the topic picker inline as underlined words */
 /* "What would you like to write down? a journal entry ⌄" — thin italic Work Sans,
-   the topic picker inline as underlined words (the Quick entry and the journal) */
+   the topic picker inline as underlined words */
 const PromptLine = styled.div`
   display: flex;
   flex-wrap: wrap;
@@ -870,31 +764,8 @@ const JournalPrompt = styled(PromptLine)`
   @media (max-width: 768px) { font-size: 17px; }
 `;
 
-/* The Quick entry's: on the photo — white text, its picker's menu dark */
-const QuickPrompt = styled(PromptLine)`
-  /* Centred, waiting or open, so it never jumps sideways when the form opens */
-  justify-content: center;
-  text-align: center;
-  /* A little lower under the greeting */
-  margin-top: 20px;
-  @media (max-width: 640px) { margin-top: 12px; }
-  /* A touch more room between the question and the card under it */
-  margin-bottom: 2px;
-  /* Phones: a little smaller */
-  @media (max-width: 768px) { font-size: 18px; }
-  @media (max-width: 400px) { font-size: 17px; }
-  ${photoTokens}
-  ${onPhoto}
-  /* Over the photo the picker's words are bright white like the question (an accent
-     can sink into a dark photo) */
-  html[data-wallpaper] & > div > button { color: #fff; text-shadow: 0 1px 10px rgba(0, 0, 0, 0.35); }
-  html[data-wallpaper][data-theme='light'] & > div > button { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.28); }
-  /* Its menu over the photo: the lines between topics barely there */
-  html[data-wallpaper] & > div > div { --border-faint: rgba(255, 255, 255, 0.12); }
-`;
-
-/* Under the card: Save entry (and the tools when the writing area is hidden) */
-const QuickFoot = styled(CardFoot)`
+/* The card's foot: Delete (and the tools when there's no text box) on the left, Save entry on the right */
+const EntryFoot = styled(CardFoot)`
   /* The card doesn't clip (its topic menu drops out of it), so the tinted foot rounds its own corners */
   border-radius: 0 0 14px 14px;
   /* The card's own colour (the same glass as the rest of it), ruled off from the fields by a hairline */
@@ -936,7 +807,7 @@ const QuickFoot = styled(CardFoot)`
   @media (max-width: 480px) { && ${SaveButton} { padding: 0 24px; } }
 `;
 
-/* The journal's foot: the Quick entry's (Save entry a solid accent pill once there's
+/* The recipe page's foot (Save entry a solid accent pill once there's
    something to save), on the page — no tinted band */
 const JournalFoot = styled(CardFoot)`
   background: transparent;
@@ -1016,177 +887,13 @@ const JournalSaveSide = styled.div`
   margin-left: auto;
 `;
 
-/* The Quick entry open: the question and topic picker as the card's first line, where
-   the writing area's placeholder was (that placeholder is left empty) */
-const QuickCardPrompt = styled(PromptLine)`
-  /* A little room under the question before the writing starts */
-  padding: 28px ${CARD_X} 12px;
-  /* The journal picker's size: 18px, 17px on phones */
-  font-size: 18px;
-  [data-tools-beside] > & { padding-right: 150px; }
-  @container entrycard (max-width: 600px) {
-    padding: 22px 20px 10px;
-    [data-tools-beside] > & { padding-right: 124px; }
-  }
-  @media (max-width: 768px) { font-size: 17px; }
-  /* The question's words a little less bright than the text (the picker keeps its colour) */
-  & > h2 { color: color-mix(in srgb, var(--text-primary) 72%, transparent); }
-  /* The picker here: no underline */
-  && > div > button, && > div > button:hover { border-bottom: none; padding-bottom: 0; }
-  /* Gliding back up to the top once a topic is picked */
-  transition: transform 260ms ease;
-  @media (prefers-reduced-motion: reduce) { transition: none; }
-  /* Nothing picked or written yet: the question sits halfway down the empty writing
-     area (still aligned left), the field's placeholder hidden. Only moved down — it keeps its place in the
-     card, so nothing is shortened or resized. Clicking into the field (or picking a
-     topic) brings it back up */
-  &[data-centered] {
-    transform: translateY(var(--prompt-drop, 66px));
-    & > h2 { pointer-events: none; }
-  }
-  @container entrycard (max-width: 600px) { &[data-centered] { --prompt-drop: 60px; } }
-  [data-card-prompt-centered]:has(.tiptap:focus) > &[data-centered] { transform: none; }
-  /* A rule under the picker row, between the card's content edges (both themes), with a
-     little room before the writing starts */
-  &[data-ruled] { position: relative; margin-bottom: 14px; }
-  /* (no rule in the Quick entry's own cards: data-plain) */
-  &[data-ruled]:not([data-plain])::after {
-    content: '';
-    position: absolute;
-    left: ${CARD_X};
-    right: ${CARD_X};
-    bottom: 0;
-    /* The same tone as the line above the Tags row and the other field rows */
-    border-bottom: 1px solid var(--border-subtle);
-    pointer-events: none;
-  }
-  @container entrycard (max-width: 600px) { &[data-ruled]::after { left: 20px; right: 20px; } }
-`;
-
-/* The Quick entry waiting: just the question and topic picker, bare on the page (no
-   card) where the open form's question sits. Only choosing from the picker opens the form */
-const QuickIdle = styled(QuickPrompt)`
-  /* A little lower under the greeting, and room under it before what follows */
-  margin-top: 20px;
-  margin-bottom: 36px;
-  @media (max-width: 640px) { margin-top: 12px; margin-bottom: 24px; }
-  /* A light blur behind the line, fading out softly at its edges (no box edge shows) */
-  &::before {
-    content: '';
-    position: absolute;
-    inset: -90px -240px;
-    z-index: -1;
-    pointer-events: none;
-    -webkit-backdrop-filter: blur(5px);
-    backdrop-filter: blur(5px);
-    /* Full only at the centre, then thinning gradually to nothing, so it blends out
-       with no edge (eased stops, not a straight fade) */
-    -webkit-mask-image: radial-gradient(closest-side, #000 0%, rgba(0, 0, 0, 0.85) 25%, rgba(0, 0, 0, 0.55) 50%, rgba(0, 0, 0, 0.25) 72%, rgba(0, 0, 0, 0.07) 88%, transparent 100%);
-    mask-image: radial-gradient(closest-side, #000 0%, rgba(0, 0, 0, 0.85) 25%, rgba(0, 0, 0, 0.55) 50%, rgba(0, 0, 0, 0.25) 72%, rgba(0, 0, 0, 0.07) 88%, transparent 100%);
-    /* Phones: kept inside the screen, so it never makes the page scroll sideways */
-    @media (max-width: 768px) { inset: -44px -12px; }
-  }
-  /* A soft shadow under the words — firmer on the photo */
-  & > h2, & > div > button { text-shadow: 0 1px 8px rgba(0, 0, 0, 0.16); }
-  html[data-wallpaper] & > h2, html[data-wallpaper] & > div > button { text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45), 0 2px 16px rgba(0, 0, 0, 0.4); }
-  /* Light: no glow around the words — just a tight, very light drop shadow */
-  html[data-theme='light'] & > h2, html[data-theme='light'] & > div > button { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.28) !important; }
-`;
-
-/* The Quick entry's foot, right: the mic (dictate) and a round arrow that saves */
-const QuickSend = styled.span`
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  margin-left: auto;
-  button {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 40px;
-    height: 40px;
-    padding: 0;
-    border: 1px solid var(--border-pill, var(--border-card));
-    border-radius: 50%;
-    background: transparent;
-    color: var(--text-secondary);
-    cursor: pointer;
-    transition: color 120ms, border-color 120ms, background 120ms;
-  }
-  button:hover:not(:disabled) { color: var(--text-primary); border-color: var(--control-border); }
-  button[aria-pressed='true'] { color: var(--color-accent-soft); border-color: var(--color-accent-line); }
-  button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-  /* Dictate: just the mic, no circle */
-  button:not([data-save]) { border-color: transparent; }
-  button:not([data-save]):hover:not(:disabled) { border-color: transparent; }
-  /* Save: an accent outline and arrow once there's something to save, filling in on hover (as Save
-     entry did); a quiet grey outline until then */
-  button[data-save]:not(:disabled) { border-color: var(--color-accent-line); color: var(--color-accent-line); }
-  button[data-save]:is(:hover, :active):not(:disabled) { border-color: var(--color-accent); background: var(--color-accent); color: var(--on-accent, #15181d); }
-  button[data-save]:disabled { color: var(--text-muted); cursor: default; }
-`;
-
-/* The Quick entry's expand (the head's right): a plain icon */
-const QuickExpand = styled.button`
-  flex: none;
-  display: inline-grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  margin-left: auto;
-  padding: 0;
-  border: none;
-  border-radius: 6px;
-  background: none;
-  color: var(--text-secondary);
-  cursor: pointer;
-  &:hover { color: var(--text-primary); }
-  &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-`;
-
-/* "Add tag" in the Quick entry's foot: a tag icon and the words in the standard text colour (never
-   the accent) — no chip */
-const QuickAddTag = styled.button`
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  padding: 0;
-  border: none;
-  background: none;
-  font-family: var(--font-sans);
-  font-size: 15px;
-  color: var(--text-muted); /* a little faded, so it sits back until it's wanted */
-  cursor: pointer;
-  &:hover { color: var(--text-primary); }
-  &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; border-radius: 4px; }
-`;
-
-/* The Quick entry's foot, left: the entry's tags (+ Add tag), where the Format and Draw tools were */
-const QuickTags = styled.div`
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-`;
-
-/* Only shown when a save fails */
-const QuickError = styled.p`
-  margin: 12px 0 0;
-  font-size: 13px;
-  color: var(--color-danger);
-`;
-
 /* The media form, able to rename or remove a tag on every other media entry that has it
    (the open entry changes in its form). Its own component so the save hook only runs for
    media entries */
 /* A milestone's form with its tasks saved for real (tick, attach, detach, create go to the server
    through useSaveFields / useCreateEntry) — its own component so the hooks only run for milestones.
    Before the milestone has an id, attached tasks are held in its fields (_attachTasks) and listed
-   with the others; they're joined to it as soon as it's saved (here in the journal, in QuickEntry's
-   save for the Quick entry) */
+   with the others; they're joined to it as soon as it's saved */
 /* A goal's Habits row, saved for real: a habit joins or leaves the goal through its own
    `parentGoalId` (useSaveFields), and + New habit makes a Habit already on it. Its own
    component so useHabits only runs for a saved goal */
@@ -1313,9 +1020,6 @@ function MediaFieldsWithTags({ entryId, photo, onAddFiles, ...props }: React.Com
   );
 }
 
-/** The Quick entry's question, now the writing area's placeholder (the topic picker sits alone on the card's first line) */
-const QUICK_QUESTION = 'What would you like to write down?';
-
 /** The topic picker's words for a topic: its name in lower case ("journal", "exercise") */
 export function quickTopicPhrase(name: string): string {
   return name.trim().toLowerCase() || 'journal';
@@ -1377,19 +1081,12 @@ interface EntryFormProps {
   imageUploading?: boolean;
   imageError?: string;
   imagesReady?: boolean;
-  /** 'quick': the dashboard's Quick entry — the same editor and fields in a
-   *  card: the topic pill on top, Format / Draw / Dictate and
-   *  Save entry under it (no top bar, images or Delete) */
-  variant?: 'journal' | 'quick';
-  /** Quick entry: choices beside the topics (Bill, Spending), the one chosen,
+  /** Choices beside the topics in the picker (Bill, Spending), the one chosen,
    *  and what shows in place of the writing area and Save while it's chosen */
   quickExtras?: { key: string; name: string; icon: string }[];
   quickExtra?: string | null;
   onQuickExtra?: (key: string) => void;
   quickExtraBody?: ReactNode;
-  /** Quick entry: false = waiting, just the question centred in the card (the form
-   *  opens once a topic is chosen from the picker); true = the form */
-  quickOpen?: boolean;
 }
 
 export function EntryForm({
@@ -1400,73 +1097,8 @@ export function EntryForm({
   dictationControlRef,
   images = [], featuredKey = null, onImagesSelected, onExistingImagesSelected, onImageRemoved, onSetFeatured, onImageFocus,
   imageUploading = false, imageError, imagesReady = false,
-  variant = 'journal',
   quickExtras, quickExtra = null, onQuickExtra, quickExtraBody,
-  quickOpen = true,
 }: EntryFormProps) {
-  const quick = variant === 'quick';
-  // Quick entry: Escape, once open, clears it back to the question (as Clear does).
-  // Heard on the document — after React's own handlers, so an Escape a field already
-  // used (closing its own add box) is left alone — for a key pressed inside the Quick
-  // entry, or with nothing focused at all (picking a topic swaps the picker out, which
-  // leaves the focus on the page); never from another field on the page, a menu or
-  // something portalled out of it (the drawing canvas, the lightbox)
-  useEffect(() => {
-    if (!quick || !quickOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      const root = quickRef.current;
-      const target = e.target as HTMLElement | null;
-      const nothingFocused = target === document.body || target === document.documentElement;
-      // The writing area: the editor itself marks every Escape handled (ProseMirror),
-      // though nothing there uses it, so that mark doesn't count from in there
-      const inEditor = !!target?.closest('.ProseMirror');
-      if (e.key !== 'Escape' || (e.defaultPrevented && !inEditor) || e.isComposing || !root || !target) return;
-      if (!nothingFocused && !root.contains(target)) return;
-      if (target.closest('[role="listbox"], [role="menu"], [role="dialog"]')) return;
-      e.preventDefault();
-      onNew();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [quick, quickOpen, onNew]);
-
-  // Quick entry: once it opens, the cursor goes to the first place to type (the writing
-  // area, else the topic's first field) — once the editor has mounted
-  const wasQuickOpen = useRef(quickOpen);
-  useEffect(() => {
-    const opened = quickOpen && !wasQuickOpen.current;
-    wasQuickOpen.current = quickOpen;
-    if (!quick || !opened) return;
-    let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => {
-        const card = quickRef.current?.querySelector('[data-quick-open]');
-        const target = card?.querySelector<HTMLElement>(
-          '.tiptap[contenteditable="true"], textarea, input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="range"])');
-        target?.focus();
-      });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [quick, quickOpen]);
-  // Quick entry: number fields read "0"; every other field keeps its own hint (Venue name, Attendees…)
-  const quickRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const root = quickRef.current;
-    if (!quick || !root) return;
-    const apply = () => {
-      root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea').forEach(el => {
-        if (el.closest('[data-keep-placeholder]')) return;
-        if (el instanceof HTMLInputElement && !['text', 'search', 'url', 'number', 'email', 'tel', ''].includes(el.type)) return;
-        // Number fields (exercise stats, nutrients, amounts…) read just "0"
-        if (el instanceof HTMLInputElement && (el.type === 'number' || el.inputMode === 'decimal' || el.inputMode === 'numeric')) {
-          if (el.placeholder !== '0') el.placeholder = '0';
-        }
-      });
-    };
-    apply();
-    const mo = new MutationObserver(apply);
-    mo.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['placeholder'] });
-    return () => mo.disconnect();
-  }, [quick]);
   // Time tracking on this entry (tasks, goals, milestones, exercise, Time Tracking activities)
   const timer = useTimeTracking(entryId);
   // Symptom chips: the built-in list plus the owner's own (encrypted setting)
@@ -1744,7 +1376,6 @@ export function EntryForm({
   const isExerciseTopic = customType === 'exercise';
   const summaryLedTopic = ((isQuoteTopic || isBookTopic) && userFieldDefs.length > 0) || isExerciseTopic;
   const quoteDef = isQuoteTopic ? userFieldDefs.find(d => ['quote', 'text'].some(p => d.label.toLowerCase().includes(p))) : undefined;
-  // Same rules as the dashboard Quick Entry (utils/entryText)
   const fieldSummary = isQuoteTopic || isBookTopic
     ? fieldLedSummary(topicNameLower, userFieldDefs, userFieldValues)
     : isExerciseTopic ? generatedEntryText('exercise', customFields) : '';
@@ -1831,13 +1462,6 @@ export function EntryForm({
   }, [fieldSummary, entryId, summaryLedTopic]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const editorHidden = editorCollapsed || recipeViewMode || (summaryHidesEditor && !notesExpanded);
-  // Quick entry: a new topic starts with the formatting bar closed
-  useEffect(() => {
-    if (!quick) return;
-    setToolbarOpen(false);
-    setNotesExpanded(false);
-  }, [topicId]); // eslint-disable-line react-hooks/exhaustive-deps
-
   const saveStatusNode = (() => {
     if (saveStatus === 'Save failed') return <StatusText>Save failed</StatusText>;
     if (isSaving) return <SaveHint>Saving...</SaveHint>;
@@ -1872,17 +1496,7 @@ export function EntryForm({
 
 
   // Exercise and an exercise routine: the Time panel opens from a stopwatch beside Duration (no Time section of their own)
-  const exerciseTimer = !['exercise', 'routine', 'goal', 'milestone'].includes(customType ?? '') ? undefined : quick
-    ? (onSaveAndStartTimer ? (
-      <TimeTracker
-        sessions={[]} totalMs={0} running={false} otherRunning={timer.otherRunning} now={timer.now}
-        disabled={isSaving || !timer.loaded}
-        onStart={() => void onSaveAndStartTimer(canSave ? undefined : timerFill(customType, nameKey, new Date()))} onStop={timer.stop} onAdd={() => {}} onRemove={() => {}}
-        noAdd
-        note={timer.otherRunning ? 'Starting the timer saves this entry and stops the one running now.' : 'Starting the timer saves this entry.'}
-      />
-    ) : undefined)
-    : (
+  const exerciseTimer = !['exercise', 'routine', 'goal', 'milestone'].includes(customType ?? '') ? undefined : (
       <TimeTracker
         sessions={timer.sessions} totalMs={timer.totalMs} running={timer.running} otherRunning={timer.otherRunning} now={timer.now}
         disabled={(entryId === null && !onSaveAndStartTimer) || isSaving || !timer.loaded}
@@ -1900,8 +1514,7 @@ export function EntryForm({
     <Editor
       content={content}
       onChange={onContentChange}
-      // The Quick entry asks its question in the writing area itself
-      placeholder={quick && customType !== 'task' ? QUICK_QUESTION : !nameTarget ? placeholder
+      placeholder={!nameTarget ? placeholder
         : (nameKey && customType ? NAME_PLACEHOLDER_BY_TYPE[customType] : customTitle?.label) || placeholder}
       onEnterSave={canSave && !isSaving ? onSave : undefined}
       toolbarOpen={toolbarOpen}
@@ -1909,7 +1522,7 @@ export function EntryForm({
       hideToolbarToggle
       dictationControlRef={dictRef}
       drawingControlRef={drawingControlRef}
-      onDictationChange={quick ? setListening : undefined}
+      onDictationChange={setListening}
     />
   );
 
@@ -1941,19 +1554,18 @@ export function EntryForm({
       {/* Rich text editor — hidden entirely for structured topics */}
       {framed ? (editorHidden ? (
         // No text box on this topic: the editor stays mounted, hidden, as before
-        <EditorArea $hidden $quick={quick}>{editorEl}</EditorArea>
+        <EditorArea $hidden>{editorEl}</EditorArea>
       ) : textOnly ? (
         // Only text: no label or box, the tools go to the foot
         <>
-          {/* The Quick entry: only as tall as what's written (it grows as you type), its tags in the foot */}
-          <PlainText $quick={quick}><EditorArea $quick={quick} $journalTitle={isJournalTopic}>{editorEl}</EditorArea></PlainText>
-          {tagsOn && !quick && <TagsLine><span>Tags</span>{tagsField}</TagsLine>}
+          <PlainText><EditorArea $journalTitle={isJournalTopic}>{editorEl}</EditorArea></PlainText>
+          {tagsOn && <TagsLine><span>Tags</span>{tagsField}</TagsLine>}
         </>
       ) : (
         <TextRow>
           <div>{nameTarget ? 'Title' : 'Text'}</div>
           <TitleBox>
-            <EditorArea $quick={quick}>{editorEl}</EditorArea>
+            <EditorArea>{editorEl}</EditorArea>
             {/* Status is the first field row (where it's reached for); the foot holds what was there —
                 a goal's Category, a milestone's Goal — leading, with the tools on the right. Other topics
                 (a meal's Breakfast / Lunch… is in its When row) just have the tools, at the left */}
@@ -1973,7 +1585,7 @@ export function EntryForm({
           </TitleBox>
         </TextRow>
       )) : (
-        <EditorArea $hidden={editorHidden} $quick={quick} $titled={!!nameTarget} $journalTitle={!nameTarget && isJournalTopic} $roomy={quick && !customType && userFieldDefs.length === 0}>
+        <EditorArea $hidden={editorHidden} $titled={!!nameTarget} $journalTitle={!nameTarget && isJournalTopic}>
           {editorEl}
         </EditorArea>
       )}
@@ -2036,18 +1648,7 @@ export function EntryForm({
                 onAddFiles={imagesReady && !imagesFull && onImagesSelected ? onImagesSelected : undefined} addingImage={imageUploading}
                 onPickFromLibrary={imagesReady && !imagesFull && onExistingImagesSelected ? () => setLibraryOpen(true) : undefined} />}
               {customType === 'time_tracking' && <TimeTrackingFields values={{ activityName: '', notes: '', ...customFields } as TimeTrackingFieldValues} onChange={v => onCustomFieldsChange(v as unknown as Record<string, unknown>)} />}
-              {customType && !['exercise', 'routine', 'goal', 'milestone'].includes(customType) && TIME_TRACKED_TYPES.has(customType) && quick && onSaveAndStartTimer && (
-                <div style={{ marginTop: 32 }}>
-                  <TimeTracker
-                    sessions={[]} totalMs={0} running={false} otherRunning={timer.otherRunning} now={timer.now}
-                    disabled={isSaving || !timer.loaded}
-                    onStart={() => void onSaveAndStartTimer(canSave ? undefined : timerFill(customType, nameKey, new Date()))} onStop={timer.stop} onAdd={() => {}} onRemove={() => {}}
-                    noAdd
-                    note={timer.otherRunning ? 'Starting the timer saves this entry and stops the one running now.' : 'Starting the timer saves this entry.'}
-                  />
-                </div>
-              )}
-              {customType && !['exercise', 'routine', 'goal', 'milestone'].includes(customType) && TIME_TRACKED_TYPES.has(customType) && !quick && (
+              {customType && !['exercise', 'routine', 'goal', 'milestone'].includes(customType) && TIME_TRACKED_TYPES.has(customType) && (
                 <div>
                   <TimeTracker
                     sessions={timer.sessions} totalMs={timer.totalMs} running={timer.running} otherRunning={timer.otherRunning} now={timer.now}
@@ -2102,17 +1703,7 @@ export function EntryForm({
   const taskValues = { isInProgress: false, isCompleted: false, isAutoMigrating: false, parentGoalId: null, parentMilestoneId: null, priority: 'none', deadline: '', ...customFields } as TaskFieldValues;
   const setTask = (v: TaskFieldValues) => onCustomFieldsChange(v as unknown as Record<string, unknown>);
   // The timer behind the stopwatch: view the time, start a timer, add time
-  const taskTimer = quick
-    ? (onSaveAndStartTimer ? (
-      <TimeTracker
-        sessions={[]} totalMs={0} running={false} otherRunning={timer.otherRunning} now={timer.now}
-        disabled={isSaving || !timer.loaded}
-        onStart={() => void onSaveAndStartTimer(canSave ? undefined : timerFill('task', nameKey, new Date()))} onStop={timer.stop} onAdd={() => {}} onRemove={() => {}}
-        noAdd
-        note={timer.otherRunning ? 'Starting the timer saves this entry and stops the one running now.' : 'Starting the timer saves this entry.'}
-      />
-    ) : undefined)
-    : (
+  const taskTimer = (
       <TimeTracker
         sessions={timer.sessions} totalMs={timer.totalMs} running={timer.running} otherRunning={timer.otherRunning} now={timer.now}
         disabled={(entryId === null && !onSaveAndStartTimer) || isSaving || !timer.loaded}
@@ -2132,7 +1723,7 @@ export function EntryForm({
     : aiHidden ? 'Hidden from AI. Share with AI again'
     : aiPrivacy.appEnabled ? 'Shared with AI. Hide from every AI feature and the Chronicles AI app'
     : 'Shared with AI. Hide from every AI feature';
-  const aiHideBtn = !quick && onToggleAiHidden ? (
+  const aiHideBtn = onToggleAiHidden ? (
     <IconBtn type="button" aria-label={aiHideLabel} title={aiHiddenByTopic ? aiHideLabel : aiHidden ? 'Hidden from AI' : 'Hide from AI'}
       aria-pressed={aiOff} disabled={aiHiddenByTopic}
       onClick={() => { if (!aiHiddenByTopic) onToggleAiHidden(); }}
@@ -2154,7 +1745,7 @@ export function EntryForm({
         onClick={() => { setNotesExpanded(true); dictRef.current?.toggle(); }}>
         <Icon name="mic" size={17} strokeWidth={1.7} />
       </IconBtn>
-      {!quick && imagesReady && (
+      {imagesReady && (
         <>
           <input ref={fileInputRef} type="file" accept={ALLOWED_IMAGE_TYPES.join(',')} multiple style={{ display: 'none' }}
             onChange={e => {
@@ -2177,20 +1768,18 @@ export function EntryForm({
           )}
         </>
       )}
-      {!quick && (
-        <IconBtn type="button" $active={isFavorite} $activeColor={accentColor}
-          aria-label={isFavorite ? 'Remove bookmark' : 'Bookmark entry'} title="Bookmark"
-          onClick={() => entryId && onBookmark?.()}
-          style={{ opacity: entryId ? 1 : 0.35, cursor: entryId ? 'pointer' : 'default' }}>
-          <Icon name="bookmark" size={18} strokeWidth={1.7} />
-        </IconBtn>
-      )}
+      <IconBtn type="button" $active={isFavorite} $activeColor={accentColor}
+        aria-label={isFavorite ? 'Remove bookmark' : 'Bookmark entry'} title="Bookmark"
+        onClick={() => entryId && onBookmark?.()}
+        style={{ opacity: entryId ? 1 : 0.35, cursor: entryId ? 'pointer' : 'default' }}>
+        <Icon name="bookmark" size={18} strokeWidth={1.7} />
+      </IconBtn>
       {aiHideBtn}
     </TitleTools>
   );
   // A topic with no text box (Exercise, Wellness…): no Format, Draw or Dictate (nothing to format) —
   // just Add images and Bookmark, in the journal's foot
-  const noTextTools = quick ? null : (
+  const noTextTools = (
     <TitleTools aria-label="Entry tools">
       {imagesReady && (
         <>
@@ -2252,7 +1841,7 @@ export function EntryForm({
       <TaskRow style={{ alignItems: 'start', paddingTop: 2, paddingBottom: 32 }}>
         <TaskRowName style={{ paddingTop: 18 }}>Title</TaskRowName>
         <TitleBox>
-          <EditorArea $quick={quick}>{editorEl}</EditorArea>
+          <EditorArea>{editorEl}</EditorArea>
           <TitleFoot>
             {/* Priority here; Status is the row under the title */}
             <TaskPriorityPick values={taskValues} onChange={setTask} />
@@ -2272,126 +1861,11 @@ export function EntryForm({
     </TaskBody>
   );
 
-  // The Quick entry's expand, at the head's right: carry what's typed into the journal's full editor
-  const quickExpand = quick && onToggleExpand ? (
-    <QuickExpand type="button" aria-label="Open in the journal" title="Open in the journal" onClick={onToggleExpand}>
-      <Icon name="maximize" size={18} strokeWidth={1.8} />
-    </QuickExpand>
-  ) : null;
-  // …and its tags: a tag icon and "Add tag" at the foot's left
-  const quickTagsField = (
-    <EntryTagsField value={entryTags} getSuggestions={tagSuggestions} onChange={setEntryTags}
-      addButton={open => (
-        <QuickAddTag type="button" onClick={open}><Icon name="tag" size={18} strokeWidth={1.7} />Add tag</QuickAddTag>
-      )} />
-  );
-
-  // The Quick entry's save: a round arrow that saves, in place of the Save entry pill — with the mic
-  // (dictate) beside it on a text-only entry (a topic with fields keeps Dictate in its text box's tools)
-  const quickSave = (
-    <QuickSend>
-      {textOnly && (
-        <button type="button" aria-label={listening ? 'Stop dictation' : 'Dictate'} title="Dictate" aria-pressed={listening}
-          onClick={() => { setNotesExpanded(true); dictRef.current?.toggle(); }}>
-          <Icon name="mic" size={18} strokeWidth={1.7} />
-        </button>
-      )}
-      <button type="button" data-save="" aria-label={isSaving ? 'Saving' : 'Save entry'} title="Save entry (Ctrl / ⌘ + Enter)"
-        disabled={!canSave || isSaving}
-        onClick={async () => { await onSave(); if (isRecipe) setRecipeEditing(false); }}>
-        {isSaving ? <Spinner size={14} /> : <Icon name="arrow-right" size={18} strokeWidth={2} />}
-      </button>
-    </QuickSend>
-  );
-  /** The Quick entry's foot, the same on each of its cards: something at the left (its tags, on a
-   *  text-only entry), the mic and the save arrow at the right — no line above it */
-  const quickFoot = (left?: ReactNode) => (
-    <QuickFoot style={{ borderTop: 'none', paddingBottom: 24 }}>
-      {left ?? <span />}
-      {quickSave}
-    </QuickFoot>
-  );
-
-
-  const quickPicker = (
-    <TopicSelector selectedId={topicId} onSelect={id => onTopicChange(id)} topics={topics} hideIcon label={quickTopicPhrase}
-      extras={quickExtras} selectedExtra={quickExtra} onSelectExtra={onQuickExtra}
-      journalFirst noClearRow onClear={quickOpen ? onNew : undefined} />
-  );
-
-  // The Quick entry with nothing picked or written yet: its question waits in the middle
-  // of the writing area (Journal's empty field), and goes back up once a topic is picked
-  // The question starts at the top of the card (no longer waiting halfway down the empty field)
-  const promptCentered = false;
-
-  if (quick) return (
-    <QuickCard role="region" aria-label="Quick entry" ref={quickRef}>
-      {!quickOpen ? (
-        <>
-          {/* The picker sits straight in the line (no wrapper), so it takes the question's
-              font — thin italic Work Sans at the same size */}
-          <QuickIdle data-keep-placeholder>
-            <h2>What would you like to write down?</h2>
-            {/* Waiting: the picker asks for a topic ("choose a topic ⌄"), never names one,
-                so nobody has to reselect Journal; picking one opens the form */}
-            <TopicSelector selectedId={topicId} onSelect={id => onTopicChange(id)} topics={topics} hideIcon
-              label={() => 'choose a topic'} extras={quickExtras} selectedExtra={quickExtra} onSelectExtra={onQuickExtra}
-              journalFirst noClearRow />
-          </QuickIdle>
-        </>
-      ) : (
-        <>
-          {/* The question is the card's first line — an entry's or Bill / Spending's */}
-          {quickExtra && quickExtraBody ? (
-            <QuickExtraBox>
-              <QuickCardPrompt data-keep-placeholder data-ruled="">
-                {quickPicker}
-              </QuickCardPrompt>
-              <QuickExtraForm>{quickExtraBody}</QuickExtraForm>
-            </QuickExtraBox>
-) : isTaskCard ? (
-            <EntryCard $quick data-quick-open="" data-task-card="">
-              <TaskHead>
-                <QuickCardPrompt data-keep-placeholder style={{ padding: 0 }}>{quickPicker}</QuickCardPrompt>
-                <TaskFormatToggle values={taskValues} onChange={setTask} />
-                {quickExpand}
-              </TaskHead>
-              {taskBody}
-              {quickFoot()}
-            </EntryCard>
-          ) : framed ? (
-            <EntryCard $quick data-quick-open="" data-framed="">
-              <TaskHead style={{ paddingLeft: CARD_X, '--head-x': CARD_X } as CSSProperties}>
-                <QuickCardPrompt data-keep-placeholder style={{ padding: 0 }}>{quickPicker}</QuickCardPrompt>
-                {quickExpand}
-              </TaskHead>
-              {renderBody()}
-              {/* Text only (Journal, a plain topic): its tags at the foot's left — no Format or Draw here */}
-              {quickFoot(textOnly && tagsOn ? <QuickTags>{quickTagsField}</QuickTags> : undefined)}
-            </EntryCard>
-          ) : (
-            <EntryCard $quick data-quick-open="" 
-              data-card-prompt-centered={promptCentered ? '' : undefined}>
-              <QuickCardPrompt data-keep-placeholder data-ruled="" data-plain="" data-card-prompt="" data-centered={promptCentered ? '' : undefined}
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                {quickPicker}
-                {quickExpand}
-              </QuickCardPrompt>
-              {renderBody()}
-              {quickFoot()}
-            </EntryCard>
-          )}
-        </>
-      )}
-      {quickOpen && !(quickExtra && quickExtraBody) && saveStatus === 'Save failed' && <QuickError role="alert">Save failed</QuickError>}
-    </QuickCard>
-  );
-
   return (
     <FormWrapper>
       {/* No top bar: the question, the writing area, the fields and the tool row all in one scroll */}
       <ScrollArea>
-        <EdBody $full={!quick && !!fullWidth}>
+        <EdBody $full={!!fullWidth}>
           {quickExtra && quickExtraBody ? (
           // Bill / Spending picked in the journal's topic picker: Budget & bills' own form
           // in place of the entry (saved to the finance tables, never the journal)
@@ -2404,7 +1878,7 @@ export function EntryForm({
               </JournalPrompt>
               {headIcons}
             </TaskHead>
-            <QuickExtraForm>{quickExtraBody}</QuickExtraForm>
+            <FinanceForm>{quickExtraBody}</FinanceForm>
           </EntryCard>
           ) : isTaskCard ? (
           <EntryCard $flat data-task-card="" style={{ maxWidth: TASK_ROW_MAX }}>
@@ -2432,7 +1906,7 @@ export function EntryForm({
               )}
             </TaskHead>
             {taskBody}
-            <QuickFoot style={{ marginTop: 'auto' }}>
+            <EntryFoot style={{ marginTop: 'auto' }}>
               <FootLeft>
                 {deleteBtn}
               </FootLeft>
@@ -2440,7 +1914,7 @@ export function EntryForm({
                 {saveStatusNode && <StatusSlot $failed={saveStatus === 'Save failed'}>{saveStatusNode}</StatusSlot>}
                 {saveButton}
               </JournalSaveSide>
-            </QuickFoot>
+            </EntryFoot>
           </EntryCard>
           ) : framed ? (
           <EntryCard $flat data-framed="" data-no-text={editorHidden ? '' : undefined} style={{ maxWidth: textOnly ? TEXT_ROW_MAX : FIELDS_ROW_MAX }}>
@@ -2453,7 +1927,7 @@ export function EntryForm({
               {headIcons}
             </TaskHead>
             {renderBody()}
-            <QuickFoot style={{ marginTop: 'auto' }}>
+            <EntryFoot style={{ marginTop: 'auto' }}>
               <FootLeft>
                 {/* A topic with no text box keeps its tools here */}
                 {editorHidden && noTextTools}
@@ -2464,7 +1938,7 @@ export function EntryForm({
                 {saveStatusNode && <StatusSlot $failed={saveStatus === 'Save failed'}>{saveStatusNode}</StatusSlot>}
                 {saveButton}
               </JournalSaveSide>
-            </QuickFoot>
+            </EntryFoot>
           </EntryCard>
           ) : (
           <EntryCard $flat>

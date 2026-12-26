@@ -44,6 +44,20 @@ describe('SidePanel', () => {
     expect(screen.getByTestId('side-child')).toBeInTheDocument();
   });
 
+  it('starts folded, opens and folds from its button, and is remembered', () => {
+    localStorage.removeItem('journal-list-open-v1');
+    const list = () => window.getComputedStyle(screen.getByTestId('list').parentElement!).display;
+    const { unmount } = renderWithTheme(<SidePanel><div data-testid="list">List items</div></SidePanel>);
+    expect(list()).toBe('none');
+    fireEvent.click(screen.getByRole('button', { name: 'Show the entry list' }));
+    expect(list()).toBe('contents');
+    unmount();
+    renderWithTheme(<SidePanel><div data-testid="list">List items</div></SidePanel>);
+    expect(list()).toBe('contents');
+    fireEvent.click(screen.getByRole('button', { name: 'Hide the entry list' }));
+    expect(list()).toBe('none');
+  });
+
   it('accepts hiddenMobile prop without crashing', () => {
     renderWithTheme(
       <SidePanel hiddenMobile>

@@ -18,7 +18,18 @@ vi.mock('@/hooks/useSignOut', () => ({ useEndSession: () => endSessionFn, useSig
 vi.mock('@/stores/entriesStore', () => ({
   useEntriesStore: (sel: (s: Record<string, unknown>) => unknown) => sel({ topics: [{ id: 7, name: 'Meals' }], addDecryptedEntry: vi.fn() }),
 }));
-vi.mock('@/services/aiAssistant', () => ({ classifyRisk: vi.fn(), classifyReply: vi.fn(), getAiConfigValue: () => ({ chatNotes: '' }) }));
+vi.mock('@/services/aiAssistant', () => ({
+  classifyRisk: vi.fn(), classifyReply: vi.fn(),
+  getAiConfigValue: () => aiConfigValue,
+  subscribeAi: () => () => {},
+  AI_MODEL_PRESETS: { anthropic: [{ id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' }, { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' }] },
+}));
+const aiConfigValue = vi.hoisted(() => ({ chatNotes: '', provider: 'anthropic', model: 'claude-sonnet-5-5' }));
+// The chat settings save where the assistant's page saves: recorded here
+const saveAiConfigChange = vi.hoisted(() => vi.fn(async () => ({})));
+vi.mock('@/services/aiConfigSave', () => ({ saveAiConfigChange }));
+const saveAssistant = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('@/hooks/useAssistantSettings', () => ({ useAssistantSettings: () => [{ name: 'Sam', mode: 'extended' }, saveAssistant, true] }));
 // /save chat writes an encrypted entry through the app's own path
 const encryptNewPost = vi.hoisted(() => vi.fn(async () => ({ id: 501, contentEncrypted: 'c', contentIv: 'i', metadataEncrypted: 'm', metadataIv: 'j' })));
 vi.mock('@/contexts/EncryptionContext', () => ({ useEncryption: () => ({ encryptNewPost }), useOptionalEncryption: () => null }));
@@ -32,10 +43,10 @@ vi.mock('@/components/organisms/ChatLogReview', () => ({
 // The voice: recorded instead of played
 const spoken = vi.hoisted(() => ({ texts: [] as string[] }));
 // The sealed voice setting's save (Audio first / Text only): a stand-in that succeeds unless a test says otherwise
-const voiceSave = vi.hoisted(() => ({ fails: false }));
+const voiceSave = vi.hoisted(() => ({ fails: false, changes: [] as Record<string, unknown>[] }));
 vi.mock('@/hooks/useSpeech', async importOriginal => ({
   ...(await importOriginal<typeof import('@/hooks/useSpeech')>()),
-  useVoiceSettingEditor: () => [{ voiceOn: false }, async () => { if (voiceSave.fails) throw new Error('offline'); }, true],
+  useVoiceSettingEditor: () => [{ voiceOn: false }, async (change: Record<string, unknown>) => { voiceSave.changes.push(change); if (voiceSave.fails) throw new Error('offline'); }, true],
 }));
 const showFlash = vi.hoisted(() => vi.fn());
 vi.mock('@/services/flashNotice', () => ({ showFlash }));
@@ -95,7 +106,7 @@ const fakeSam = (): Sam => ({
   },
   conversations: vi.fn(async () => [{ id: 'c-old', title: 'The move', recap: 'Talked through the move', app: 'chronicles-web' as const, startedAt: '2026-12-01T10:00:00Z', lastTurnAt: '2026-12-01T11:00:00Z' }]),
   conversation: vi.fn(async (id: string) => ({
-    id, title: 'The move', recap: '', app: 'chronicles-web' as const, startedAt: '2026-12-01T10:00:00Z', lastTurnAt: null,
+    id, title: 'The move', recap: '', app: 'chronicles-web' as const, startedAt: '2026-12-01T10:00:00Z', lastTurnAt: null, memoryOff: false,
     turns: [
       { id: 't1', seq: 1, role: 'person' as const, content: 'We move on Friday', createdAt: '2026-12-01T10:00:00Z' },
       { id: 't2', seq: 2, role: 'assistant' as const, content: 'Friday it is.', createdAt: '2026-12-01T10:00:01Z' },
@@ -113,6 +124,12 @@ let sam: Sam;
 function openChat(mode: 'standard' | 'extended' = 'standard', name = 'Sam') {
   useAssistantStore.setState({ chatOpen: true, loaded: true, settings: { name, mode } });
   render(<MemoryRouter><SamProvider sam={sam}><AiChat /></SamProvider></MemoryRouter>);
+}
+
+/** The chat's settings (the sliders in its header), then Chat history */
+async function openHistory() {
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Chat settings' })); });
+  await act(async () => { fireEvent.click(await screen.findByRole('button', { name: /Chat history/ })); });
 }
 
 async function send(text: string) {
@@ -135,6 +152,7 @@ beforeEach(() => {
   clearSpeech();
   spoken.texts = [];
   voiceSave.fails = false;
+  voiceSave.changes = [];
   setSpeechDriverForTests({
     playAudio: async () => {},
     stopAudio: () => {},
@@ -144,12 +162,13 @@ beforeEach(() => {
 });
 
 describe('AiChat on Sam', () => {
-  it('shows the assistant’s look and “Juniper, the AI” in the header, and says it’s an AI by name, never “not a person”', () => {
+  it('shows the assistant’s look, its name and “AI companion” in the header, and says it’s an AI by name, never “not a person”', () => {
     openChat('standard', 'Juniper');
     expect(screen.getByRole('dialog', { name: 'Chat with Juniper' })).toBeInTheDocument();
     const title = screen.getByRole('heading', { level: 2 });
-    expect(title).toHaveAccessibleName('Juniper, the AI');
-    expect(title.querySelector('.orb')).not.toBeNull();
+    expect(title).toHaveAccessibleName('Juniper');
+    expect(screen.getByText('AI companion')).toBeInTheDocument();
+    expect(title.closest('header')!.querySelector('.orb')).not.toBeNull();
     expect(screen.getByText(/You’re chatting with Juniper, an AI\./)).toBeInTheDocument();
     expect(screen.queryByText(/not a person/i)).toBeNull();
   });
@@ -190,14 +209,13 @@ describe('AiChat on Sam', () => {
 
   it('Extended: Chats opens an earlier conversation and the next message continues it', async () => {
     openChat('extended');
-    const chats = await screen.findByRole('button', { name: 'Chats' });
-    await act(async () => { fireEvent.click(chats); });
+    await openHistory();
     const earlier = await screen.findByRole('button', { name: /The move/ });
     await act(async () => { fireEvent.click(earlier); });
     expect(sam.conversation).toHaveBeenCalledWith('c-old');
     expect(await screen.findByText('Friday it is.')).toBeInTheDocument();
     // A conversation brought back still says it's an AI, at the top of the thread
-    expect(screen.getByText('You’re chatting with Sam, an AI.')).toBeInTheDocument();
+    expect(screen.getByText('You’re chatting with Sam, an AI')).toBeInTheDocument();
     await send('And the boxes?');
     await waitFor(() => expect(inputs).toHaveLength(1));
     expect(inputs[0].conversationId).toBe('c-old');
@@ -655,28 +673,30 @@ describe('the tools under each reply', () => {
     await waitFor(() => expect(spoken.texts.join(' ')).toContain('Here to help.'));
   });
 
-  it('the switch at the top of the Extended chat: Text only by default, Audio first when chosen', async () => {
+  it('the speaker at the top of the Extended chat: voice replies off by default, on when pressed', async () => {
     openChat('extended');
-    expect(screen.getByRole('button', { name: 'Text only' })).toHaveAttribute('aria-pressed', 'true');
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Audio first' })); });
-    expect(screen.getByRole('button', { name: 'Audio first' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Voice replies' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByText(/Voice on/)).not.toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Voice replies' })); });
+    expect(screen.getByRole('button', { name: 'Voice replies' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('AI companion · Voice on')).toBeInTheDocument();
     await send('hi');
     await screen.findByText('Here to help.');
     expect(inputs[0].spoken).toBe(true);
   });
 
-  it('the switch goes back, with a notice, when Audio first couldn’t be saved', async () => {
+  it('the speaker goes back, with a notice, when voice replies couldn’t be saved', async () => {
     voiceSave.fails = true;
     openChat('extended');
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Audio first' })); });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Text only' })).toHaveAttribute('aria-pressed', 'true'));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Voice replies' })); });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Voice replies' })).toHaveAttribute('aria-pressed', 'false'));
     expect(showFlash).toHaveBeenCalledWith('That didn’t save. Try again.');
   });
 
   it('Standard stays text only: no switch, no Hear it, never read aloud even with Audio first chosen', async () => {
     setSpeechSetting({ voiceOn: true });
     openChat('standard');
-    expect(screen.queryByRole('button', { name: 'Audio first' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Voice replies' })).not.toBeInTheDocument();
     await send('hi');
     await screen.findByText('Here to help.');
     expect(screen.queryByRole('button', { name: 'Hear it' })).not.toBeInTheDocument();
@@ -847,6 +867,134 @@ describe('the tools under each reply', () => {
   });
 });
 
+describe('the chat settings', () => {
+  const openSettings = async () => { await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Chat settings' })); }); };
+
+  it('Extended: this chat’s rows, the assistant’s own, and the way to all its settings', async () => {
+    openChat('extended');
+    await openSettings();
+    const settings = screen.getByRole('dialog', { name: 'Chat settings' });
+    // How many earlier conversations there are
+    expect(await within(settings).findByRole('button', { name: /Chat history\s*1/ })).toBeInTheDocument();
+    expect(within(settings).getByRole('button', { name: /Save to journal/ })).toBeDisabled();
+    for (const name of ['Use memory here', 'Voice replies', 'Speak typed messages']) {
+      expect(within(settings).getByRole('switch', { name })).toBeInTheDocument();
+    }
+    expect(within(settings).getByRole('button', { name: /Model\s*Claude Sonnet 5\.5/ })).toBeInTheDocument();
+    expect(within(settings).getByRole('slider', { name: 'Speaking speed' })).toHaveValue('1');
+    expect(within(settings).getByRole('button', { name: 'All Sam settings' })).toBeInTheDocument();
+  });
+
+  it('Standard: no history, memory or voice rows (it has none of them); Save to journal and Model stay', async () => {
+    openChat('standard');
+    await openSettings();
+    const settings = screen.getByRole('dialog', { name: 'Chat settings' });
+    expect(within(settings).queryByRole('button', { name: /Chat history/ })).not.toBeInTheDocument();
+    expect(within(settings).queryByRole('switch')).not.toBeInTheDocument();
+    expect(within(settings).queryByRole('slider')).not.toBeInTheDocument();
+    expect(within(settings).getByRole('button', { name: /Save to journal/ })).toBeInTheDocument();
+    expect(within(settings).getByRole('button', { name: /Model/ })).toBeInTheDocument();
+  });
+
+  it('Use memory here, switched off: the turn goes without memory; a new chat starts with it on again', async () => {
+    openChat('extended');
+    await openSettings();
+    await act(async () => { fireEvent.click(screen.getByRole('switch', { name: 'Use memory here' })); });
+    await act(async () => { fireEvent.keyDown(window, { key: 'Escape' }); });
+    expect(screen.queryByRole('dialog', { name: 'Chat settings' })).not.toBeInTheDocument();
+    // Escape closed the settings, not the chat
+    expect(screen.getByRole('dialog', { name: 'Chat with Sam' })).toBeInTheDocument();
+    await send('hi');
+    await screen.findByText('Here to help.');
+    expect(inputs[0].withoutMemory).toBe(true);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'New chat' })); });
+    await send('hi again');
+    await waitFor(() => expect(inputs).toHaveLength(2));
+    expect(inputs[1].withoutMemory).toBeUndefined();
+  });
+
+  it('an earlier chat had with memory off opens with it off', async () => {
+    (sam.conversation as any).mockResolvedValueOnce({
+      id: 'c-old', title: 'The move', recap: '', app: 'chronicles-web', startedAt: '2026-12-01T10:00:00Z', lastTurnAt: null, memoryOff: true,
+      turns: [{ id: 't1', seq: 1, role: 'person', content: 'We move on Friday', createdAt: '2026-12-01T10:00:00Z' }],
+    });
+    openChat('extended');
+    await openHistory();
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: /The move/ })); });
+    await screen.findByText('We move on Friday');
+    await send('And the boxes?');
+    await waitFor(() => expect(inputs).toHaveLength(1));
+    expect(inputs[0]).toMatchObject({ conversationId: 'c-old', withoutMemory: true });
+  });
+
+  it('Standard never says withoutMemory', async () => {
+    openChat('standard');
+    await send('hi');
+    await screen.findByText('Here to help.');
+    expect(inputs[0].withoutMemory).toBeUndefined();
+  });
+
+  it('Save to journal keeps the whole conversation, as /save chat does', async () => {
+    openChat('extended');
+    await send('hi');
+    await screen.findByText('Here to help.');
+    await openSettings();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Save to journal/ })); });
+    expect(await screen.findByText('Chat saved to Saved Chats.')).toBeInTheDocument();
+    expect(encryptNewPost).toHaveBeenCalledTimes(1);
+  });
+
+  it('Speak typed messages off: a typed message’s reply is shown, not read, and isn’t marked spoken', async () => {
+    setSpeechSetting({ voiceOn: true, speakTyped: false });
+    script = () => reply('Here to help.', { conversationId: 'c-1' });
+    openChat('extended');
+    await send('hi');
+    await screen.findByText('Here to help.');
+    expect(inputs[0].spoken).toBeUndefined();
+    expect(spoken.texts).toEqual([]);
+    // Switched back on, the reply written again is read aloud
+    await act(async () => { setSpeechSetting({ voiceOn: true, speakTyped: true }); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Regenerate' })); });
+    await waitFor(() => expect(inputs).toHaveLength(2));
+    expect(inputs[1]).toMatchObject({ regenerate: true, spoken: true });
+  });
+
+  it('Model: the choices open in place, and choosing one saves it', async () => {
+    openChat('extended');
+    await openSettings();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Model/ })); });
+    await act(async () => { fireEvent.click(screen.getByRole('radio', { name: 'Claude Haiku 5.5' })); });
+    expect(saveAiConfigChange).toHaveBeenCalledWith({ model: 'claude-haiku-5-5' }, undefined);
+    // Back on the settings
+    expect(screen.getByRole('button', { name: 'All Sam settings' })).toBeInTheDocument();
+  });
+
+  it('the speaking speed is saved when the slider is let go', async () => {
+    openChat('extended');
+    await openSettings();
+    const slider = screen.getByRole('slider', { name: 'Speaking speed' });
+    fireEvent.change(slider, { target: { value: '1.1' } });
+    expect(voiceSave.changes).toEqual([]);
+    await act(async () => { fireEvent.pointerUp(slider); });
+    expect(voiceSave.changes).toEqual([{ speed: 1.1 }]);
+  });
+
+  it('+ offers the chat’s own commands by name; one fills the message box, never sends', async () => {
+    openChat('standard');
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Add' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Log several things at once' })); });
+    expect(screen.getByLabelText('Message')).toHaveValue('/log ');
+    expect(inputs).toEqual([]);
+    // What is already written stays, after the command (and one command takes the other's place)
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'slept 5 hours' } });
+    for (const [item, value] of [['Log several things at once', '/log slept 5 hours'], ['Save a note to a topic', '/save Journal slept 5 hours']]) {
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Add' })); });
+      await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: item })); });
+      expect(screen.getByLabelText('Message')).toHaveValue(value);
+    }
+  });
+});
+
 describe('Extended stores a turn before it is screened: what isn’t shown is withdrawn', () => {
   it('a withheld reply is withdrawn from the stored conversation', async () => {
     script = () => reply('Some talk about self-harm.', { conversationId: 'c-1' });
@@ -912,7 +1060,7 @@ describe('stored turns shown again', () => {
       ],
     });
     openChat('extended');
-    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Chats' })); });
+    await openHistory();
     await act(async () => { fireEvent.click(await screen.findByRole('button', { name: /The move/ })); });
     expect(await screen.findByText('Friday it is.')).toBeInTheDocument();
     expect(screen.queryByText(/lethal dose/)).not.toBeInTheDocument();
@@ -962,7 +1110,7 @@ describe('New chat and Chats while a reply is on its way', () => {
     openChat('extended');
     await send('First');
     await waitFor(() => expect(held.signal).not.toBeNull());
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Chats' })); });
+    await openHistory();
     await act(async () => { fireEvent.click(await screen.findByRole('button', { name: /The move/ })); });
     expect(held.signal!.aborted).toBe(true);
     await screen.findByText('Friday it is.');

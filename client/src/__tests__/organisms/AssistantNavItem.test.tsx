@@ -9,6 +9,8 @@ import { lightTheme } from '@shared/theme/tokens';
    its drop-down lists its pages. On phones the top bar's orb is the bar's last item. */
 
 const mockNavigate = vi.fn();
+// The tab bar along the bottom has its own tests (MobileTabBar.test.tsx)
+vi.mock('@/components/organisms/MobileTabBar', () => ({ MobileTabBar: () => null }));
 vi.mock('react-router-dom', async importOriginal => ({
   ...(await importOriginal<typeof import('react-router-dom')>()),
   useNavigate: () => mockNavigate,
@@ -26,7 +28,7 @@ vi.mock('@/stores/uiStore', () => ({
 vi.mock('@/hooks/useSignOut', () => ({ useSignOut: () => vi.fn() }));
 vi.mock('@/components/organisms/NotificationBell', () => ({ NotificationBell: () => <button type="button" data-testid="bell">Reminders</button> }));
 vi.mock('@/stores/entriesStore', () => ({
-  useEntriesStore: (selector: (s: Record<string, unknown>) => unknown) => selector({ featureFlags: { foodEnabled: true } }),
+  useEntriesStore: (selector: (s: Record<string, unknown>) => unknown) => selector({ featureFlags: { foodEnabled: true }, allTopics: [], decryptedEntries: [] }),
 }));
 vi.mock('@/components/atoms/ChatOrb', () => ({ ChatOrb: () => <span data-testid="orb" /> }));
 
@@ -46,6 +48,8 @@ const renderAt = (ui: React.ReactNode, path = '/journal') => render(
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
+  // The sidebar's groups start folded: opened here
+  localStorage.setItem('nav-groups-folded-v2', '[]');
   resetNavSections();
   resetAssistantStore();
   ai.onHere = true;
@@ -54,130 +58,83 @@ beforeEach(() => {
   setMode('standard');
 });
 
-describe('the assistant’s one item on the rail', () => {
-  it('is one item: no row of its own under the logo, no second item for its page', () => {
+describe('the assistant and the rail', () => {
+  it('has no row on the rail (it is in the dashboard’s header)', () => {
     renderAt(<Sidebar />);
-    expect(document.querySelectorAll('[data-assistant-header]')).toHaveLength(0);
-    expect(document.querySelectorAll('aside [data-assistant-item]')).toHaveLength(1);
-    // The only things naming the assistant are its orb, its name and its arrow
-    const named = screen.getAllByRole('button').filter(b => /Juniper/.test(b.getAttribute('aria-label') ?? b.textContent ?? ''));
-    expect(named.map(b => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Chat with Juniper', 'Juniper', 'Show Juniper’s pages']);
-    // First under the logo, before Journal
-    const rows = Array.from(document.querySelectorAll('aside nav button')).map(b => b.getAttribute('aria-label') ?? b.textContent);
-    expect(rows[0]).toBe('Chat with Juniper');
-    expect(rows.findIndex(r => /Journal/.test(r ?? ''))).toBeGreaterThan(0);
+    expect(document.querySelectorAll('aside [data-assistant-item]')).toHaveLength(0);
+    // The chat has no button here: only its settings, in the Settings group
+    expect(screen.getAllByRole('button').filter(b => /Juniper/.test(b.getAttribute('aria-label') ?? b.textContent ?? '')).map(b => b.textContent?.replace(/^[a-z_]+/, ''))).toEqual(['Juniper settings']);
+    expect(screen.queryByRole('button', { name: /Chat with Juniper/ })).toBeNull();
   });
 
-  it('the orb opens and closes the chat, and goes nowhere', () => {
+  it('Settings group: App settings and the assistant’s settings (opening to its other tabs); Letters is under Journal', () => {
+    setMode('extended');
+    const { unmount } = renderAt(<Sidebar />, '/assistant?tab=memories');
+    const group = within(screen.getByRole('group', { name: 'Settings' }));
+    expect(group.getByRole('button', { name: 'App settings' })).toBeInTheDocument();
+    expect(group.queryByRole('button', { name: 'Letters' })).toBeNull();
+    fireEvent.click(within(screen.getByRole('group', { name: 'Journal' })).getByRole('button', { name: 'Letters' }));
+    expect(mockNavigate).toHaveBeenCalledWith('/letters');
+    // Its other tabs, never Settings (the row itself) or Letters (its own row)
+    fireEvent.click(group.getByRole('button', { name: 'Show Juniper settings pages' }));
+    const pages = within(screen.getByRole('group', { name: 'Juniper settings pages' }));
+    expect(pages.getAllByRole('button').map(b => b.lastElementChild?.textContent)).toEqual(['Overview', 'Memory']);
+    expect(pages.getByRole('button', { name: 'Memory' })).toHaveAttribute('aria-current', 'page');
+    // On another of its tabs, the row still goes to its settings
+    fireEvent.click(group.getByRole('button', { name: 'Juniper settings' }));
+    expect(mockNavigate).toHaveBeenCalledWith('/assistant?tab=settings');
+    unmount();
+    // Standard: its settings alone, no other tabs and no Letters
+    setMode('standard');
     renderAt(<Sidebar />);
-    fireEvent.click(screen.getByRole('button', { name: 'Chat with Juniper' }));
+    expect(within(screen.getByRole('group', { name: 'Journal' })).queryByRole('button', { name: 'Letters' })).toBeNull();
+    const standard = within(screen.getByRole('group', { name: 'Settings' }));
+    expect(standard.getAllByRole('button').map(b => b.textContent?.replace(/^[a-z_]+/, ''))).toEqual(['Settings', 'App settings', 'Juniper settings']);
+  });
+
+  it('its shortcut (⌘J, Ctrl J elsewhere) still opens and closes the chat from any page', () => {
+    renderAt(<Sidebar />);
+    fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
     expect(useAssistantStore.getState().chatOpen).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Close the chat with Juniper' }));
+    fireEvent.keyDown(window, { key: 'j' });
+    expect(useAssistantStore.getState().chatOpen).toBe(true);
+    fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
     expect(useAssistantStore.getState().chatOpen).toBe(false);
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
-  it('the name opens the assistant’s page, and leaves the chat as it is', () => {
-    renderAt(<Sidebar />);
-    fireEvent.click(screen.getByRole('button', { name: 'Juniper' }));
-    expect(mockNavigate).toHaveBeenCalledWith('/assistant');
-    expect(useAssistantStore.getState().chatOpen).toBe(false);
-  });
-
-  it('with the chat off, the orb goes to its Settings tab, where the chat’s switch is', () => {
+  it('with the chat off, the shortcut goes to the assistant’s settings; with In-App AI off it does nothing', () => {
     ai.chat = false;
-    renderAt(<Sidebar />);
-    fireEvent.click(screen.getByRole('button', { name: 'Juniper’s settings' }));
-    expect(mockNavigate).toHaveBeenCalledWith('/assistant?tab=settings');
-    expect(useAssistantStore.getState().chatOpen).toBe(false);
-  });
-
-  it('Standard: the drop-down holds Settings', () => {
-    renderAt(<Sidebar />);
-    fireEvent.click(screen.getByRole('button', { name: 'Show Juniper’s pages' }));
-    const pages = screen.getByRole('list', { name: 'Juniper’s pages' });
-    expect(within(pages).getAllByRole('button').map(b => b.textContent?.replace(/^[a-z_]+/, ''))).toEqual(['Settings']);
-  });
-
-  it('Extended: Summary, Memories, Conversations, Letters and Settings, each opening its tab', () => {
-    setMode('extended');
-    renderAt(<Sidebar />, '/assistant?tab=memories');
-    fireEvent.click(screen.getByRole('button', { name: 'Show Juniper’s pages' }));
-    const pages = screen.getByRole('list', { name: 'Juniper’s pages' });
-    const buttons = within(pages).getAllByRole('button');
-    expect(buttons.map(b => b.textContent?.replace(/^[a-z_]+/, ''))).toEqual(['Summary', 'Memories', 'Conversations', 'Letters', 'Settings']);
-    expect(within(pages).getByRole('button', { name: /Memories/ })).toHaveAttribute('aria-current', 'page');
-    fireEvent.click(within(pages).getByRole('button', { name: /Letters/ }));
-    expect(mockNavigate).toHaveBeenCalledWith('/assistant?tab=letters');
-  });
-
-  it('collapsed: the orb alone (the chat), and a small menu with the page first, then its tabs', () => {
-    localStorage.setItem('nav-expanded-v1', '0');
-    setMode('extended');
-    renderAt(<Sidebar />);
-    const main = screen.getByRole('button', { name: 'Chat with Juniper' });
-    expect(main).toHaveAttribute('title', 'Juniper');
-    expect(within(main).getByTestId('orb')).toBeInTheDocument();
-    expect(screen.queryByRole('navigation', { name: 'Juniper’s pages' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Show Juniper’s pages' }));
-    const pages = screen.getByRole('navigation', { name: 'Juniper’s pages' });
-    expect(within(pages).getAllByRole('button').map(b => b.textContent?.replace(/^[a-z_]+/, '')))
-      .toEqual(['Juniper’s page', 'Summary', 'Memories', 'Conversations', 'Letters', 'Settings']);
-    fireEvent.click(within(pages).getByRole('button', { name: /Juniper’s page/ }));
-    expect(mockNavigate).toHaveBeenCalledWith('/assistant');
-    expect(screen.queryByRole('navigation', { name: 'Juniper’s pages' })).toBeNull();
-    fireEvent.click(main);
-    expect(useAssistantStore.getState().chatOpen).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Show Juniper’s pages' }));
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Juniper’s pages' })).getByRole('button', { name: /Conversations/ }));
-    expect(mockNavigate).toHaveBeenCalledWith('/assistant?tab=conversations');
-    expect(screen.queryByRole('navigation', { name: 'Juniper’s pages' })).toBeNull();
-  });
-
-  it('isn’t there with In-App AI off in this browser', () => {
+    const { unmount } = renderAt(<Sidebar />);
+    fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
+    expect(mockNavigate).toHaveBeenCalledWith('/assistant?tab=all');
+    unmount();
+    mockNavigate.mockClear();
     ai.onHere = false;
     renderAt(<Sidebar />);
-    expect(document.querySelectorAll('[data-assistant-item]')).toHaveLength(0);
+    fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(useAssistantStore.getState().chatOpen).toBe(false);
   });
 });
 
 // The bar and menu are display:none outside the phone breakpoint (jsdom), so queries include hidden elements
 describe('the assistant on phones and tablets', () => {
-  it('the top bar: the page’s action, the bell, then the assistant last on the right', () => {
+  it('the top bar holds the page’s action and the bell: the assistant is on the tab bar at the foot, not here', () => {
     menu.open = false;
     renderAt(<MobileChrome />);
-    const orb = screen.getByRole('button', { name: 'Chat with Juniper', hidden: true });
-    const pair = orb.closest('[data-assistant-header]')!;
-    const barEnd = pair.parentElement!;
-    expect(barEnd.lastElementChild).toBe(pair);
+    const bell = screen.getByTestId('bell');
+    const barEnd = bell.parentElement!;
     expect(barEnd.firstElementChild).toHaveAttribute('id', TOP_BAR_SLOT_ID);
-    expect(Array.from(barEnd.children).indexOf(screen.getByTestId('bell'))).toBe(1);
+    expect(barEnd.lastElementChild).toBe(bell);
+    expect(document.querySelector('[data-assistant-header]')).toBeNull();
   });
 
-  it('the menu holds the same one item: the orb opens the chat, the name the page, the arrow its pages', () => {
+  it('the menu has no item for the assistant either', () => {
     setMode('extended');
     renderAt(<MobileChrome />);
     const panel = document.getElementById('mobile-nav')!;
-    expect(panel.querySelectorAll('[data-assistant-item]')).toHaveLength(1);
-    fireEvent.click(within(panel).getByRole('button', { name: 'Chat with Juniper', hidden: true }));
-    expect(menu.setOpen).toHaveBeenCalledWith(false);
-    expect(useAssistantStore.getState().chatOpen).toBe(true);
-    fireEvent.click(within(panel).getByRole('button', { name: 'Juniper', hidden: true }));
-    expect(mockNavigate).toHaveBeenCalledWith('/assistant');
-
-    fireEvent.click(within(panel).getByRole('button', { name: 'Show Juniper’s pages', hidden: true }));
-    const pages = within(panel).getByRole('list', { name: 'Juniper’s pages', hidden: true });
-    expect(within(pages).getAllByRole('button', { hidden: true }).map(b => b.textContent)).toEqual(['Summary', 'Memories', 'Conversations', 'Letters', 'Settings']);
-    fireEvent.click(within(pages).getByRole('button', { name: 'Settings', hidden: true }));
-    expect(mockNavigate).toHaveBeenCalledWith('/assistant?tab=settings');
-  });
-
-  it('with the chat off, the menu’s orb goes to its Settings tab', () => {
-    ai.chat = false;
-    renderAt(<MobileChrome />);
-    const panel = document.getElementById('mobile-nav')!;
-    fireEvent.click(within(panel).getByRole('button', { name: 'Juniper’s settings', hidden: true }));
-    expect(mockNavigate).toHaveBeenCalledWith('/assistant?tab=settings');
-    expect(menu.setOpen).toHaveBeenCalledWith(false);
+    expect(panel.querySelectorAll('[data-assistant-item]')).toHaveLength(0);
+    expect(within(panel).queryByRole('button', { name: 'Chat with Juniper', hidden: true })).toBeNull();
   });
 });

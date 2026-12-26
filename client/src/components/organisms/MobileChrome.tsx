@@ -7,13 +7,13 @@ import { BrandMark } from '../atoms/BrandMark.js';
 import { TOP_BAR_SLOT_ID } from './TopBarAction.js';
 import { registerTopBarSlot } from '../../stores/topBarSlotStore.js';
 import { MaterialIcon } from '../atoms/MaterialIcon.js';
-import { useMenuItems, useNavItems, type NavItem } from '../../hooks/useNavItems.js';
+import { useNavItems, type NavItem } from '../../hooks/useNavItems.js';
+import { useRailGroups } from '../../hooks/useRailGroups.js';
 import { useSignOut } from '../../hooks/useSignOut.js';
 import { useNavSections } from '../../hooks/useNavSections.js';
 import { Icon } from '../atoms/core/Icon.jsx';
-import { nativeHas } from '../../services/nativeBridge.js';
-import { AssistantHeader, HeaderOrb, useAssistantMain, useOrbButton } from './AssistantHeader.js';
 import { useEffect } from 'react';
+import { MobileTabBar } from './MobileTabBar.js';
 
 /* Top bar shown only on phones/tablets: the logo and the current page's name
    on the left, the menu button on the right; on the page colour with a
@@ -91,7 +91,7 @@ const Panel = styled.nav`
     left: 0;
     right: 0;
     z-index: 51;
-    max-height: calc(100dvh - 76px - env(safe-area-inset-top, 0px));
+    max-height: calc(100dvh - 76px - env(safe-area-inset-top, 0px) - var(--tab-bar-h, 0px));
     overflow-y: auto;
     padding: 8px 10px calc(14px + env(safe-area-inset-bottom, 0px));
     /* The desktop nav rail's colour for the theme */
@@ -247,7 +247,7 @@ const Overlay = styled.div<{ $open: boolean }>`
 /**
  * Phones/tablets (NAV_COMPACT): the top bar (logo + the current page's name +
  * menu button) and the drop-down menu sheet it opens — the same destinations
- * as the desktop rail (`useNavItems`), Settings and Sign out last under a hairline. Open
+ * as the desktop rail (`useRailGroups`), Settings and Sign out last under a hairline. Open
  * state lives in uiStore (`mobileNavOpen`). Hidden on desktop.
  */
 const BarEnd = styled.div`
@@ -264,8 +264,8 @@ export function MobileChrome() {
   const items = useNavItems();
   const { pathname } = useLocation();
   const current = items.find(i => i.active);
-  // The menu's list, shared with the More page: Home, the destinations, then Settings apart
-  const { main, settings } = useMenuItems();
+  // The menu's list, shared with the desktop sidebar and the More page: the same groups in the same order
+  const rail = useRailGroups();
   // The page's name in the bar: its nav item's, else the dashboard's and the More page's own
   const pageName = current?.label ?? (pathname === '/dashboard' ? 'Today' : pathname === '/more' ? 'More' : 'Chronicles');
   const signOut = useSignOut();
@@ -280,10 +280,8 @@ export function MobileChrome() {
   const sections = useNavSections();
   const go = (path: string) => { setOpen(false); navigate(path); };
   const row = (item: NavItem, quiet = false) => {
-    // The assistant: its orb and name open the chat (closing the menu); its arrow shows its pages
-    if (item.assistant) {
-      return <AssistantMenuItem key={item.key} item={item} shown={sections.isOpen(item.key)} onToggle={() => sections.toggle(item.key)} onClose={() => setOpen(false)} go={go} />;
-    }
+    // The assistant is on the tab bar at the foot of the screen (and under More), not in this menu
+    if (item.assistant) return null;
     // A section's own row reads as current only when none of its views is the one showing; a section with
     // views never takes the grey fill (like the rail) — open, it's on the rail's parent colour (--bg-rail-logo)
     const viewShowing = !!item.views?.some(v => v.active);
@@ -336,106 +334,46 @@ export function MobileChrome() {
           <BrandMark size={26} gradientId="logo-mobile" />
           <PageName>{pageName}</PageName>
         </LogoContainer>
-        {/* The page's main action (TopBarAction), the reminders bell, then — last, on the right — the
-            assistant (its orb and name, which open the chat; just the orb on the narrowest phones) */}
+        {/* The page's main action (TopBarAction), then the reminders bell (the assistant is on the tab bar
+            at the foot of the screen, not here) */}
         <BarEnd>
           <BarActions id={TOP_BAR_SLOT_ID} ref={registerTopBarSlot} />
           <NotificationBell variant="bar" />
-          <AssistantHeader />
         </BarEnd>
       </MobileNavBar>
       <Overlay $open={open} onClick={() => setOpen(false)} />
       {open && (
         <Panel id="mobile-nav" aria-label="Main">
-          {main.map(i => row(i))}
+          {/* As the desktop sidebar lays it out: Today and Calendar, then Journal, Plan, Life and Settings */}
+          {rail.top.map(i => row(i))}
+          {rail.groups.map(g => (
+            <div key={g.key} role="group" aria-label={g.label} style={{ display: 'contents' }}>
+              <GroupLabel aria-hidden="true">{g.label}</GroupLabel>
+              {g.items.map(i => row(i))}
+            </div>
+          ))}
           <MenuRule />
-          {settings && row(settings, true)}
           <NavRow type="button" $active={false} $quiet onClick={() => { setOpen(false); void signOut(); }}>
             <MaterialIcon $size={22} aria-hidden="true">logout</MaterialIcon>
             <span>Sign out</span>
           </NavRow>
         </Panel>
       )}
+      {/* The places reached most, along the bottom (not inside Smith, which draws its own) */}
+      <MobileTabBar />
     </>
   );
 }
 
-/* The assistant's row: the orb (the chat) where the other rows have their icon, then the name (its
-   page) — two buttons side by side, in a div so the section row rules leave them be */
-const AssistantPair = styled.div`
-  display: flex;
-  align-items: stretch;
-  padding-right: 50px; /* the arrow's room */
+/* A group's name in the menu, as on the sidebar: small tracked capitals over its rows */
+const GroupLabel = styled.div`
+  margin: 14px 0 4px;
+  padding: 10px 14px 0;
+  border-top: 1px solid color-mix(in srgb, var(--text-primary) 8%, transparent);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
 `;
-
-const OrbButton = styled.button`
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 54px;
-  min-height: 48px;
-  padding: 0 0 0 4px;
-  border: none;
-  border-radius: 10px;
-  background: none;
-  cursor: pointer;
-  touch-action: none;
-  -webkit-tap-highlight-color: transparent;
-  &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-`;
-
-const NameRow = styled(NavRow)`
-  flex: 1;
-  min-width: 0;
-  padding-left: 0;
-`;
-
-/**
- * The assistant's one item in the phone / tablet menu, as on the rail: the orb opens and closes the
- * chat (with the chat off, the Settings tab, where its switch is) and the name opens its page, each
- * closing the menu on the way; the arrow shows its pages under it (Standard: Settings; Extended:
- * Summary, Memories, Conversations, Letters, Settings).
- */
-function AssistantMenuItem({ item, shown, onToggle, onClose, go }: {
-  item: NavItem;
-  shown: boolean;
-  onToggle: () => void;
-  onClose: () => void;
-  go: (path: string) => void;
-}) {
-  const { chatOn, name, open, label, activate } = useAssistantMain(onClose);
-  const orbButton = useOrbButton(activate);
-  const listId = 'mobile-views-assistant';
-  // Inside Smith on iPhone and iPad the assistant is on the tab bar (and under More), not in this menu
-  if (nativeHas('tabs')) return null;
-  return (
-    <SectionBox data-open={shown ? '' : undefined} data-assistant-item="">
-      <SectionWrap>
-        <AssistantPair>
-          <OrbButton type="button" aria-label={label} aria-expanded={chatOn ? open : undefined} {...orbButton}>
-            <HeaderOrb size={26} />
-          </OrbButton>
-          <NameRow type="button" $active={item.active && !item.views?.some(v => v.active)} aria-current={item.active ? 'page' : undefined}
-            onClick={() => go('/assistant')}>
-            <span>{name}</span>
-          </NameRow>
-        </AssistantPair>
-        <SectionChevron type="button" $open={shown} aria-expanded={shown} aria-controls={listId}
-          aria-label={`${shown ? 'Hide' : 'Show'} ${name}’s pages`} onClick={onToggle}>
-          <Icon name="chevron-down" size={20} strokeWidth={1.8} aria-hidden="true" />
-        </SectionChevron>
-      </SectionWrap>
-      <ViewSlide $open={shown}>
-        <ViewList id={listId} aria-label={`${name}’s pages`}>
-          {(item.views ?? []).map(v => (
-            <li key={v.path}>
-              <ViewRow type="button" $active={v.active} aria-current={v.active ? 'page' : undefined} onClick={() => go(v.path)}>
-                <span>{v.label}</span>
-              </ViewRow>
-            </li>
-          ))}
-        </ViewList>
-      </ViewSlide>
-    </SectionBox>
-  );
-}

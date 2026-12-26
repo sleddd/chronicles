@@ -13,7 +13,7 @@ import { useEntriesStore } from '../../stores/entriesStore.js';
 import { usePlanData } from '../../hooks/usePlanData.js';
 import { useEncryptedSetting } from '../../hooks/useEncryptedSetting.js';
 import { usePopover } from '../../hooks/usePopover.js';
-import { useSaveFields } from '../../hooks/useSaveFields.js';
+import { useTickTask } from '../../hooks/useTickTask.js';
 import { useCreateEntry } from '../../hooks/useCreateEntry.js';
 import { useOpenInJournal } from '../../hooks/useOpenInJournal.js';
 import { useFinance } from '../../hooks/useFinance.js';
@@ -22,6 +22,9 @@ import { useAsNeededDoses } from '../../hooks/useAsNeededDoses.js';
 import { AsNeededList } from './AsNeededMeds.js';
 import { useRoutineChecklist } from '../../hooks/useRoutineChecklist.js';
 import { showFlash } from '../../services/flashNotice.js';
+import { useTimeStore } from '../../stores/timeStore.js';
+import { useRunningTimer } from '../../hooks/useTimeTracking.js';
+import { startTimer } from '../../utils/timeTracking.js';
 import { toDateStr, formatTime12h } from '../../utils/dateUtils.js';
 import { isEventTopic, calendarDayFor } from '../../utils/calendarItems.js';
 import { repeatRuleOf, occurrencesBetween } from '../../utils/recurrence.js';
@@ -97,6 +100,62 @@ const Panel = styled.section`
   box-shadow: var(--shadow-card);
   @media (max-width: 760px) { padding: 20px 18px 34px; }
   /* Light: the card colour on the cool page (it had no fill on the cream one) */
+  /* The day's list, in the widget and in the dashboard's tab view alike (the user's mockup): outlined
+     cards down a quiet line, past ones' dots grey, the block under way tinted and headed "Now" */
+  --agenda-card: var(--bg-tile);
+  & ol[data-day] { padding-left: 30px; }
+  & ol[data-day]::before { left: 6px; width: 1px; background: var(--border-default); }
+  & ol[data-day] > li { padding: 6px 0; }
+  & ol[data-day] > li[data-dot]::before { left: -29px; top: 12px; width: 11px; height: 11px; background: var(--color-accent-fill, var(--color-accent)); opacity: 0.75; }
+  & ol[data-day] > li[data-card]::before { top: 24px; }
+  & ol[data-day] > li[data-gone]::before { background: var(--text-muted); opacity: 0.6; }
+  & ol[data-day] > li[data-now]::before { opacity: 1; box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-accent) 28%, transparent); }
+  & ol[data-day] .dose { left: -33px; }
+  & ol[data-day] .card { width: 100%; margin-left: 0; padding: 12px 16px 14px; border: 1px solid var(--border-subtle); border-radius: 14px; background: var(--agenda-card); }
+  & ol[data-day] .card small { font-size: 13px; margin-bottom: 4px; }
+  & ol[data-day] .card span { font-weight: 500; line-height: 1.4; }
+  & ol[data-day] li[data-now] .card { border-color: color-mix(in srgb, var(--color-accent) 40%, var(--border-subtle)); background: color-mix(in srgb, var(--color-accent) 10%, var(--agenda-card)); }
+  & ol[data-day] li[data-now] .card small { color: var(--color-accent-soft, var(--color-accent)); }
+  & ol[data-day] li:has(.tick) .card { padding-right: 54px; }
+  /* The first thing still to do today (under way, else the next one): the highlighted card — its
+     time in tracked capitals in the accent, its title, then Start focus (filled) and Mark done */
+  & ol[data-day] > li[data-active]::before { opacity: 1; box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-accent) 28%, transparent); }
+  & ol[data-day] li[data-active] .card { display: block; padding: 16px 18px 18px; border-color: color-mix(in srgb, var(--color-accent) 40%, var(--border-subtle)); background: color-mix(in srgb, var(--color-accent) 10%, var(--agenda-card)); cursor: default; }
+  & ol[data-day] li[data-active] .card small { margin-bottom: 8px; font-size: 12px; font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; color: var(--color-accent-soft, var(--color-accent)); }
+  & ol[data-day] li[data-active] .title { display: block; width: 100%; padding: 0; border: none; background: none; text-align: left; font-family: var(--font-sans); font-size: 18px; font-weight: 500; line-height: 1.4; color: var(--text-primary); cursor: pointer; }
+  & ol[data-day] li[data-active] .title:hover { color: var(--color-accent-link); }
+  & ol[data-day] li[data-active] .acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+  & ol[data-day] li[data-active] .acts button { min-height: 42px; padding: 0 20px; border: 1px solid var(--border-control, var(--border-strong)); border-radius: 999px; background: none; font-family: var(--font-sans); font-size: 15px; font-weight: 600; color: var(--text-primary); cursor: pointer; }
+  & ol[data-day] li[data-active] .acts button[data-main] { border-color: var(--color-accent); background: var(--color-accent); color: var(--on-accent, #15181d); }
+  html[data-theme='dark'] & ol[data-day] li[data-active] .acts button[data-main] { color: #10161a; }
+  & ol[data-day] li[data-active] .acts button:disabled { opacity: 0.5; cursor: default; }
+  & ol[data-day] li[data-active] .acts button:focus-visible, & ol[data-day] li[data-active] .title:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  & ol[data-day] > li.foot { padding-top: 12px; text-align: center; }
+  & ol[data-day] > li.foot button { font-size: 14px; font-weight: 500; }
+`;
+
+/* The two buttons under the day: add a task to it, or see the tasks with no day */
+const PageActions = styled.div`
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 6px 0 0 -30px;
+  button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-height: 46px;
+    border: 1px solid var(--border-subtle);
+    border-radius: 14px;
+    background: var(--bg-panel);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--text-primary);
+    cursor: pointer;
+  }
+  button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 `;
 
 /* The title, then the Meds / Move row under it (lined up with the title, a divider above and below) */
@@ -126,6 +185,8 @@ const TitleRow = styled.div`
     row-gap: 4px;
     .title { flex-basis: 100%; padding-bottom: 18px; border-bottom: 1px solid var(--border-subtle); }
   }
+  /* Phones: nothing sits between the title and the date, so no rule between them */
+  @media (max-width: 640px) { .title { padding-bottom: 0; border-bottom: none; } }
   /* Only its own spans: a broad span rule here turned the pills' icons into their names */
   > span { font-family: var(--font-sans); font-size: 16px; color: var(--text-muted); }
 `;
@@ -147,6 +208,9 @@ const HeadActions = styled.div`
   /* The pills' figures: the count quiet, what's due in amber */
   em { font-style: normal; color: var(--text-muted); margin-left: 6px; }
   strong { margin-left: 8px; font-weight: 600; color: var(--chart-amber); }
+  /* Phones: the whole row is left out (meds, minutes and the Planner button): the Meds and Exercise tabs
+     have the first two, the menu the Planner */
+  @media (max-width: 640px) { display: none; }
 `;
 
 /* Meds / Move: a small icon and plain words (sentence case); the meds icon amber while a dose is due */
@@ -306,6 +370,16 @@ const DateNav = styled.div`
   border-bottom: 1px solid var(--border-subtle);
   @media (max-width: 760px) { margin-left: -18px; margin-right: -18px; padding-left: 18px; padding-right: 18px; }
   .nav { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  /* Phones: the date and the view picker on one line, level with each other (Add task is at the list's foot there) */
+  @media (max-width: 640px) {
+    flex-wrap: nowrap;
+    gap: 10px;
+    margin-top: 8px;
+    border-top: none;
+    .nav { flex: 1 1 auto; gap: 8px; }
+    .nav > :not(button) { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    [data-phone-hide] { display: none; }
+  }
 `;
 
 const NavArrow = styled.button`
@@ -558,7 +632,6 @@ export function DayGlance({ financeOn, medsOn, exerciseOn }: {
 }) {
   const navigate = useNavigate();
   const openInJournal = useOpenInJournal();
-  const saveFields = useSaveFields();
   const createEntry = useCreateEntry();
   const entries = useEntriesStore(s => s.decryptedEntries);
   const allTopics = useEntriesStore(s => s.allTopics);
@@ -570,6 +643,9 @@ export function DayGlance({ financeOn, medsOn, exerciseOn }: {
   const { records: bills } = useFinance('bills', { enabled: financeOn });
 
   const [now, setNow] = useState(() => new Date());
+  const timer = useRunningTimer();
+  const timeLoaded = useTimeStore(s => s.loaded);
+  const applyTime = useTimeStore(s => s.apply);
   useEffect(() => { const id = setInterval(() => setNow(new Date()), 60_000); return () => clearInterval(id); }, []);
   const today = toDateStr(now);
   // The day picked lives in the address (?day=), so opening a task in the
@@ -689,6 +765,8 @@ export function DayGlance({ financeOn, medsOn, exerciseOn }: {
     | { kind: 'dose'; time: string; label: string; pending: boolean }
     | { kind: 'block'; block: Block });
   const sortedBlocks = [...blocks].sort((a, c) => a.start - c.start || a.title.localeCompare(c.title));
+  // The highlight: today's first block still to do — the one under way, else the next (never a done or blocked one)
+  const activeKey = day === toDateStr(now) ? sortedBlocks.find(b => !b.done && !b.blocked && b.end > nowMins)?.key : undefined;
   const dayItems: DayItem[] = [
     ...doseGroups.map(g => ({
       key: `d${g.time}`, at: g.mins!, order: 0, kind: 'dose' as const, time: g.time, pending: pendingOf(g).length > 0,
@@ -765,10 +843,11 @@ export function DayGlance({ financeOn, medsOn, exerciseOn }: {
   // The tasks with no day yet, listed so they can be dragged on (a few; the Planner has the rest)
   // Ideas last, newest first within each
   const noDayTasks = planned.filter(t => !t.done && !t.scheduled).sort((x, y) => Number(x.backlog) - Number(y.backlog) || y.created - x.created);
-  const tick = (t: typeof tasks[number]) =>
-    void saveFields(t.entry, { ...t.fields, isCompleted: !t.fields.isCompleted, isInProgress: false, isInReview: false }).then(ok => {
-      if (!ok) showFlash('Couldn’t save that task. Try again.');
-    });
+  const tickTask = useTickTask();
+  const tick = (id: number) => {
+    const task = tasks.find(t => t.id === id);
+    if (task) void tickTask(task.entry, !task.fields.isCompleted);
+  };
 
 
   const dayWord = isToday ? 'today' : `on ${WEEK_NAMES[dow(day)]}`;
@@ -844,7 +923,7 @@ export function DayGlance({ financeOn, medsOn, exerciseOn }: {
               </select>
             </ModePick>
             {/* In every view: it plans a task for the chosen day */}
-            <AddTask type="button" aria-label={`Add a task to ${isToday ? 'today' : `${WEEK_NAMES[dow(day)]} ${mm}/${dd}`}`} aria-expanded={adding}
+            <AddTask type="button" data-phone-hide={mode === 'today' ? '' : undefined} aria-label={`Add a task to ${isToday ? 'today' : `${WEEK_NAMES[dow(day)]} ${mm}/${dd}`}`} aria-expanded={adding}
               onClick={openAdd}>
               <Icon name={adding ? 'x' : 'plus'} size={18} strokeWidth={2} />{adding ? 'Cancel' : 'Add task'}
             </AddTask>
@@ -871,7 +950,7 @@ export function DayGlance({ financeOn, medsOn, exerciseOn }: {
             </AddForm>
           )}
           {mode === 'today' ? (
-            <DayList aria-label={isToday ? 'Today' : 'The day'}>
+            <DayList aria-label={isToday ? 'Today' : 'The day'} data-day="">
               {dayHolidays.map(h => (
                 <li key={`h${h.name}`} data-dot=""><span className="line">{h.name} · {h.federal ? 'Federal holiday' : 'Holiday'}</span></li>
               ))}
@@ -900,17 +979,37 @@ export function DayGlance({ financeOn, medsOn, exerciseOn }: {
                     <MaterialIcon $size={12} aria-hidden="true">pill</MaterialIcon>
                   </button>
                 </li>
+              ) : it.block.key === activeKey ? (
+                <li key={it.key} data-dot="" data-card="" data-active="">
+                  <div className="card" role="group" aria-label={`Up now: ${it.block.title}`}>
+                    <small>{it.block.start <= nowMins ? 'Now · ' : ''}{clock(it.block.start)} – {clock(it.block.end)}</small>
+                    <button type="button" className="title" onClick={() => openInJournal(it.block.id)}>{it.block.title}</button>
+                    <div className="acts">
+                      {it.block.kind === 'task' ? (<>
+                        {/* Start focus times the task (one timer at a time); Stop focus while it runs */}
+                        {timer.running?.entryId === it.block.id
+                          ? <button type="button" data-main="" onClick={timer.stop}>Stop focus</button>
+                          : <button type="button" data-main="" disabled={!timeLoaded} onClick={() => applyTime(list => startTimer(list, it.block.id, new Date(), crypto.randomUUID()))}>Start focus</button>}
+                        <button type="button" onClick={() => tick(it.block.id)}>Mark done</button>
+                      </>) : (
+                        <button type="button" onClick={() => openInJournal(it.block.id)}>Open</button>
+                      )}
+                    </div>
+                  </div>
+                </li>
               ) : (
-                <li key={it.key} data-dot="" data-card="">
+                <li key={it.key} data-dot="" data-card=""
+                  data-now={isToday && it.block.start <= nowMins && nowMins < it.block.end ? '' : undefined}
+                  data-gone={day < today || (isToday && it.block.end <= nowMins) ? '' : undefined}>
                   <button type="button" className="card" data-done={it.block.done ? '' : undefined} data-blocked={it.block.blocked ? '' : undefined}
                     title={it.block.blocked ? `Blocked by ${it.block.blocked}` : undefined} onClick={() => openInJournal(it.block.id)}>
-                    <small>{clock(it.block.start)} – {clock(it.block.end)}{it.block.blocked ? ' · Blocked' : ''}</small>
+                    <small>{isToday && it.block.start <= nowMins && nowMins < it.block.end ? 'Now · ' : ''}{clock(it.block.start)} – {clock(it.block.end)}{it.block.blocked ? ' · Blocked' : ''}</small>
                     <span>{it.block.title}</span>
                   </button>
                   {it.block.kind === 'task' && (
                     <button type="button" className="tick" role="checkbox" aria-checked={!!it.block.done}
                       aria-label={it.block.done ? `Mark “${it.block.title}” not done` : `Mark “${it.block.title}” done`}
-                      onClick={() => { const t = tasks.find(x => x.id === it.block.id); if (t) tick(t); }}>
+                      onClick={() => tick(it.block.id)}>
                       <TickMark checked={!!it.block.done} size={18} />
                     </button>
                   )}
@@ -919,6 +1018,12 @@ export function DayGlance({ financeOn, medsOn, exerciseOn }: {
               {dayHolidays.length + allDay.length + dayBills.length + dayItems.length === 0 && (
                 <li><p className="none">Nothing planned {isToday ? 'today' : 'this day'}. Use + to add a task.</p></li>
               )}
+              <li>
+                <PageActions>
+                  <button type="button" onClick={openAdd}><Icon name="plus" size={18} strokeWidth={2} />Add task</button>
+                  <button type="button" onClick={() => setMode('none')}><Icon name="list" size={18} strokeWidth={1.8} />Unscheduled</button>
+                </PageActions>
+              </li>
               <li className="foot"><button type="button" onClick={() => navigate('/calendar')}>View full calendar</button></li>
             </DayList>
           ) : mode === 'up' ? (

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within, act, waitFor } from '@testing-library/react';
 import { useSyncExternalStore } from 'react';
-import { MemoryRouter } from 'react-router-dom';
+import { Link, MemoryRouter } from 'react-router-dom';
 import { ThemeProvider } from 'styled-components';
 import { lightTheme } from '@shared/theme/tokens';
 import type { Sam } from '@chronicles/sam';
@@ -61,13 +61,16 @@ const fakeSam = (): Sam => ({
 
 const writers = () => (sealed.values.get('aiLetterWriters') as { writers: LetterWriter[] } | undefined)?.writers ?? [];
 
-const show = async () => {
+/** The page as it opens: on Write */
+const openLetters = async () => {
   render(<ThemeProvider theme={lightTheme}><MemoryRouter><SamProvider sam={sam}><LettersTab /></SamProvider></MemoryRouter></ThemeProvider>);
   await screen.findByRole('tab', { name: 'Inbox' });
 };
-const pane = (name: 'Inbox' | 'Write' | 'Characters') => fireEvent.click(screen.getByRole('tab', { name }));
-const note = () => screen.getByLabelText('A note to them (optional)');
-const writeIt = async () => { await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Write' })); }); };
+/** …and on its Inbox */
+const show = async () => { await openLetters(); pane('Inbox'); };
+const pane = (name: 'Inbox' | 'Write' | 'Correspondents') => fireEvent.click(screen.getByRole('tab', { name }));
+const note = () => screen.getByRole('textbox', { name: /^A note to .+, optional$/ });
+const writeIt = async () => { await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send' })); }); };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -81,28 +84,52 @@ beforeEach(() => {
 });
 
 describe('the panes', () => {
-  it('Inbox, Write and Characters — no control says “letters”', async () => {
-    await show();
-    expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(['Inbox', 'Write', 'Characters']);
-    expect(screen.getByRole('tab', { name: 'Inbox' })).toHaveAttribute('aria-selected', 'true');
-    for (const control of [...screen.getAllByRole('button'), ...screen.getAllByRole('tab'), ...screen.getAllByRole('combobox')]) {
-      expect(`${control.textContent} ${control.getAttribute('aria-label') ?? ''}`).not.toMatch(/letters/i);
-    }
+  it('opens on Write, the first tab, then Inbox and Correspondents — no control says “letters”', async () => {
+    await openLetters();
+    expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(['Write', 'Inbox', 'Correspondents']);
+    expect(screen.getByRole('tab', { name: 'Write' })).toHaveAttribute('aria-selected', 'true');
+    const noControlSaysLetters = () => {
+      for (const control of [...screen.getAllByRole('button'), ...screen.getAllByRole('tab'), ...screen.queryAllByRole('combobox')]) {
+        expect(`${control.textContent} ${control.getAttribute('aria-label') ?? ''}`).not.toMatch(/letters/i);
+      }
+    };
+    noControlSaysLetters();
+    pane('Inbox');
+    noControlSaysLetters();
+  });
+
+  it('clicking Letters in the nav while on the Inbox goes back to Write', async () => {
+    render(<ThemeProvider theme={lightTheme}><MemoryRouter initialEntries={['/letters']}><Link to="/letters">nav link</Link><SamProvider sam={sam}><LettersTab /></SamProvider></MemoryRouter></ThemeProvider>);
+    await screen.findByRole('tab', { name: 'Inbox' });
+    pane('Inbox');
+    fireEvent.click(screen.getByText('nav link'));
+    expect(screen.getByRole('tab', { name: 'Write' })).toHaveAttribute('aria-selected', 'true');
+  });
+});
+
+describe('Write: New correspondent', () => {
+  it('is off, saying why, once the list is full', async () => {
+    const full = Array.from({ length: 30 }, (_, i) => writer({ id: `11111111-1111-4111-8111-1111111111${10 + i}`, name: `Person ${i}` }));
+    sealed.values.set('aiLetterWriters', { writers: full });
+    await openLetters();
+    const button = screen.getByRole('button', { name: 'New correspondent' });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('title', 'You have 30 correspondents, the most there can be');
   });
 });
 
 describe('Characters: the writers, saved in the sealed setting', () => {
   it('adds one, renames it when the field is left, and deletes it', async () => {
     await show();
-    pane('Characters');
-    expect(screen.getByText(/No characters yet/)).toBeInTheDocument();
-    await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Add a character' })[0]); });
+    pane('Correspondents');
+    expect(screen.getByText(/No correspondents yet/)).toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Add a correspondent' })[0]); });
     expect(writers()).toHaveLength(1);
-    expect(writers()[0]).toMatchObject({ name: 'New character', kind: 'love', rules: null });
+    expect(writers()[0]).toMatchObject({ name: 'New correspondent', kind: 'love', rules: null });
 
     const name = screen.getByLabelText('Name');
     fireEvent.change(name, { target: { value: 'Ada' } });
-    expect(writers()[0].name).toBe('New character'); // not for each letter typed
+    expect(writers()[0].name).toBe('New correspondent'); // not for each letter typed
     await act(async () => { fireEvent.blur(name); });
     expect(writers()[0].name).toBe('Ada');
 
@@ -113,7 +140,7 @@ describe('Characters: the writers, saved in the sealed setting', () => {
     await act(async () => { fireEvent.click(screen.getByRole('radio', { name: 'A long letter' })); });
     expect(writers()[0].length).toBe('longLetter');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Delete this character' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete correspondent' }));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Delete Ada for good/ })); });
     expect(writers()).toEqual([]);
   });
@@ -121,7 +148,7 @@ describe('Characters: the writers, saved in the sealed setting', () => {
   it('a blank name signs them with the assistant’s name', async () => {
     sealed.values.set('aiLetterWriters', { writers: [writer({ name: '' })] });
     await show();
-    pane('Characters');
+    pane('Correspondents');
     expect(screen.getByRole('heading', { name: 'Juniper' })).toBeInTheDocument();
     expect(screen.getByLabelText('Name')).toHaveAttribute('placeholder', 'Juniper');
   });
@@ -129,7 +156,7 @@ describe('Characters: the writers, saved in the sealed setting', () => {
   it('choosing a kind takes its tone and its built-in rules', async () => {
     sealed.values.set('aiLetterWriters', { writers: [writer({ romance: 0.1, poetry: 0.95, rules: ['Mine only'] })] });
     await show();
-    pane('Characters');
+    pane('Correspondents');
     const rules = () => within(screen.getByRole('list', { name: 'Rules' }));
     expect(rules().getByText('Mine only')).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'Romantic' })).toHaveAttribute('aria-checked', 'true');
@@ -138,15 +165,16 @@ describe('Characters: the writers, saved in the sealed setting', () => {
     expect(writers()[0]).toMatchObject({ kind: 'mentor', romance: 0.4, poetry: 0.3, rules: null });
     expect(rules().getAllByRole('listitem').map(li => within(li).getAllByRole('button')[0].textContent)).toEqual([...BUILT_IN_LETTER_RULES.mentor]);
     expect(screen.getByRole('slider', { name: 'Playful to heartfelt' })).toHaveValue('0.4');
-    expect(screen.getByText('Mentor · Warm and plain')).toBeInTheDocument();
+    expect(screen.getByText('Mentor · Warm and plain · 0 letters')).toBeInTheDocument();
   });
 
   it('changing a built-in rule makes the list theirs; the built-in ones come back on asking', async () => {
     sealed.values.set('aiLetterWriters', { writers: [writer({ kind: 'friend' })] });
     await show();
-    pane('Characters');
+    pane('Correspondents');
+    fireEvent.click(screen.getByRole('button', { name: '+ Add rule' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Add a rule' }), { target: { value: 'Never mention ships' } });
-    await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Add' }).at(-1)!); });
+    await act(async () => { fireEvent.keyDown(screen.getByRole('textbox', { name: 'Add a rule' }), { key: 'Enter' }); });
     expect(writers()[0].rules).toEqual([...BUILT_IN_LETTER_RULES.friend, 'Never mention ships']);
 
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Remove rule 1' })); });
@@ -159,7 +187,7 @@ describe('Characters: the writers, saved in the sealed setting', () => {
   it('a rule is reworded in place, and saved when they finish', async () => {
     sealed.values.set('aiLetterWriters', { writers: [writer({ rules: ['Short and sweet'] })] });
     await show();
-    pane('Characters');
+    pane('Correspondents');
     fireEvent.click(screen.getByRole('button', { name: 'Rule 1: Short and sweet' }));
     const field = screen.getByRole('textbox', { name: 'Rule 1' });
     fireEvent.change(field, { target: { value: 'Short, sweet and kind' } });
@@ -170,18 +198,20 @@ describe('Characters: the writers, saved in the sealed setting', () => {
   it('a sample is added and removed; the picture is one of Chronicles’ wallpapers; drawing on your day', async () => {
     sealed.values.set('aiLetterWriters', { writers: [writer()] });
     await show();
-    pane('Characters');
+    pane('Correspondents');
+    fireEvent.click(screen.getByRole('button', { name: 'Show samples' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Sample' }), { target: { value: 'My dear, the rain…' } });
-    await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Add' })[0]); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Add' })); });
     expect(writers()[0].samples).toEqual(['My dear, the rain…']);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Remove sample 1' })); });
     expect(writers()[0].samples).toEqual([]);
 
+    fireEvent.click(screen.getByRole('button', { name: 'Cover image' }));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Picture 3' })); });
     expect(writers()[0].wallpaper).toMatch(/^own-/);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'No picture' })); });
     expect(writers()[0].wallpaper).toBeUndefined();
-    await act(async () => { fireEvent.click(screen.getByRole('switch', { name: 'Draw on your day' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('switch', { name: 'Draw on my day' })); });
     expect(writers()[0].drawOnMyDay).toBe(true);
   });
 });
@@ -192,10 +222,10 @@ describe('Write: who it’s from, and the note', () => {
     await show();
     pane('Write');
     expect(screen.queryByText('About letters')).toBeNull();
-    const from = screen.getByRole('radiogroup', { name: 'From' });
-    expect(within(from).getAllByRole('radio').map(r => r.textContent)).toEqual(['Juniper', 'Ada']);
+    const from = screen.getByRole('radiogroup', { name: 'To' });
+    expect(within(from).getAllByRole('radio').map(r => r.getAttribute('aria-label'))).toEqual(['Juniper', 'Ada']);
     fireEvent.click(within(from).getByRole('radio', { name: 'Ada' }));
-    expect(screen.getByText('A personal letter written just for you, by Ada.')).toBeInTheDocument();
+    expect(within(screen.getByRole('complementary', { name: 'Preview' })).getByText('From Ada')).toBeInTheDocument();
     fireEvent.change(note(), { target: { value: 'A long week at work' } });
     await writeIt();
     // An ordinary request: neither a refusal nor touchesRisk
@@ -203,6 +233,26 @@ describe('Write: who it’s from, and the note', () => {
     expect(screen.getByRole('tab', { name: 'Inbox' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('article', { name: 'Written for you' })).toHaveTextContent('From Ada');
     expect(screen.queryByRole('note', { name: 'Crisis resources' })).toBeNull();
+  });
+
+  it('a character’s letter can have its own length and draw on the day; there is no For row', async () => {
+    sealed.values.set('aiLetterWriters', { writers: [writer()] });
+    await show();
+    pane('Write');
+    // The assistant's own: no length or day controls
+    expect(screen.queryByRole('region', { name: 'Tone and length' })).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: 'Ada' }));
+    expect(screen.queryByRole('radio', { name: 'Rough day' })).toBeNull();
+    fireEvent.click(within(screen.getByRole('region', { name: 'Tone and length' })).getByRole('radio', { name: 'A note' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Draw on my day' }));
+    fireEvent.change(note(), { target: { value: 'The trains were all late' } });
+    await writeIt();
+    expect(sam.writeLetter).toHaveBeenCalledWith({
+      prompt: 'The trains were all late',
+      writer: { ...writer(), length: 'note', drawOnMyDay: !writer().drawOnMyDay },
+    });
+    // This letter only: the character keeps its own settings
+    expect(writers()[0]).toEqual(writer());
   });
 
   it('from the assistant itself: no writer, and an empty note is just written (nothing screened)', async () => {
@@ -222,7 +272,7 @@ describe('Write: who it’s from, and the note', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(LETTERS_FOR_ADULTS);
     expect(useAssistantStore.getState().minorLocked).toBe(true);
     expect(queueAnalyticsEvent).toHaveBeenCalledWith({ event: 'minor_detected' });
-    expect(screen.queryByRole('button', { name: 'Write' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
   });
 
   it('the classifier’s minor locks too', async () => {
@@ -266,7 +316,7 @@ describe('Inbox: the filter row, the letters and the one open', () => {
     ];
   });
 
-  it('lists them newest first, with who each is from and the favourites marked; no sidebar', async () => {
+  it('lists them newest first, with who each is from; no hearts on the rows, no sidebar', async () => {
     await show();
     expect(screen.queryByRole('navigation')).toBeNull();
     expect(screen.queryByText('By character')).toBeNull();
@@ -276,10 +326,33 @@ describe('Inbox: the filter row, the letters and the one open', () => {
       expect.stringMatching(/For you.*Ada/),
       expect.stringMatching(/From long ago.*Juniper/),
     ]);
-    expect(within(rows[0]).getByRole('button', { name: /Remove from favourites/ })).toHaveAttribute('aria-pressed', 'true');
-    expect(within(rows[1]).getByRole('button', { name: /^Favourite/ })).toHaveAttribute('aria-pressed', 'false');
+    // No heart on the rows: the open letter has it
+    expect(within(list).queryByRole('button', { name: /avourite/ })).toBeNull();
+    expect(within(screen.getByRole('article', { name: 'For you' })).getByRole('button', { name: 'Remove from favourites' })).toHaveAttribute('aria-pressed', 'true');
     // The newest is open to read
     expect(screen.getByRole('article', { name: 'For you' })).toHaveTextContent('From Ada');
+  });
+
+  it('shows 10 at a time, with Newer and Older under the list; a filter starts from the first page', async () => {
+    letters = Array.from({ length: 34 }, (_, i) => stored(`n${i}`, { title: `Number ${String(i).padStart(2, '0')}`, body: 'Words', favorite: i >= 30 }, `2026-11-${String(i % 28 + 1).padStart(2, '0')}T0${Math.floor(i / 28)}:00:00Z`));
+    await show();
+    const rows = () => within(screen.getByRole('list', { name: 'Letters' })).getAllByRole('listitem');
+    const pager = () => within(screen.getByRole('navigation', { name: 'Pages' }));
+    expect(rows()).toHaveLength(10);
+    expect(pager().getByText('1–10 of 34')).toBeInTheDocument();
+    expect(pager().getByRole('button', { name: 'Newer' })).toBeDisabled();
+    for (let i = 0; i < 3; i++) fireEvent.click(pager().getByRole('button', { name: 'Older' }));
+    expect(rows()).toHaveLength(4);
+    // No card for the newest one over the list
+    expect(screen.queryByRole('button', { name: 'Read letter' })).toBeNull();
+    expect(pager().getByText('31–34 of 34')).toBeInTheDocument();
+    expect(pager().getByRole('button', { name: 'Older' })).toBeDisabled();
+    // Fewer than a page: no pager, and back at the start
+    fireEvent.change(screen.getByRole('combobox', { name: 'Show' }), { target: { value: 'favorites' } });
+    expect(rows()).toHaveLength(4);
+    expect(screen.queryByRole('navigation', { name: 'Pages' })).toBeNull();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Show' }), { target: { value: 'all' } });
+    expect(pager().getByText('1–10 of 34')).toBeInTheDocument();
   });
 
   it('the filter row: Show (All / Favourites) and From (everyone, the assistant, each character)', async () => {

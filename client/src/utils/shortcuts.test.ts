@@ -3,7 +3,8 @@ import { addableShortcuts, cleanShortcuts, MAX_SHORTCUTS, shortcutCatalog, shown
 
 const nav = [
   { label: 'Journal', icon: 'book', path: '/journal' },
-  { label: 'Health', icon: 'health_and_safety', path: '/health', views: [{ label: 'Dashboard', path: '/health' }, { label: 'Exercise', path: '/health/exercise' }, { label: 'Habits', path: '/health/habits' }] },
+  { label: 'Health', icon: 'health_and_safety', path: '/health', views: [{ label: 'Dashboard', path: '/health' }, { label: 'Exercise', path: '/health/exercise' }] },
+  { label: 'Planning', icon: 'target', path: '/goals/overview', views: [{ label: 'Habits', path: '/goals/habits' }] },
 ];
 const topics = [{ id: 7, name: 'Recipes' }, { id: 3, name: 'Books' }];
 
@@ -12,12 +13,12 @@ describe('shortcutCatalog', () => {
     const c = shortcutCatalog(nav, topics);
     expect(c.map(s => s.path)).toEqual([
       '/dashboard', '/journal',
-      '/health', '/health/exercise', '/health/exercise/schedule', '/health/exercise/training', '/health/exercise/history', '/health/habits',
+      '/health', '/health/exercise', '/health/exercise/schedule', '/health/exercise/training', '/health/exercise/history', '/goals/habits',
       '/inspiration/research', '/inspiration/quotes', '/topics/3', '/topics/7',
     ]);
     expect(c.find(s => s.path === '/health')).toMatchObject({ label: 'Dashboard', group: 'Health' });
     expect(c.find(s => s.path === '/health/exercise/training')).toMatchObject({ label: 'Training', group: 'Health' });
-    expect(c.find(s => s.path === '/health/habits')).toMatchObject({ label: 'Habits', group: 'Health', icon: 'repeat' });
+    expect(c.find(s => s.path === '/goals/habits')).toMatchObject({ label: 'Habits', group: 'Planning', icon: 'repeat' });
     expect(c.find(s => s.path === '/topics/3')).toMatchObject({ label: 'Books', group: 'Topics' });
   });
 });
@@ -29,6 +30,10 @@ describe('saved shortcuts', () => {
     expect(cleanShortcuts(['/journal', '/journal', 'https://evil.example', '//evil.example', 5, '/x'])).toEqual(['/journal', '/x']);
     expect(cleanShortcuts('nope')).toEqual([]);
     expect(cleanShortcuts(Array.from({ length: 40 }, (_, i) => `/p${i}`))).toHaveLength(MAX_SHORTCUTS);
+  });
+
+  it('a page pinned at its old address opens where it moved to, once', () => {
+    expect(cleanShortcuts(['/health/habits', '/shopping', '/goals/habits'])).toEqual(['/goals/habits', '/goals/lists']);
   });
 
   it('shows saved ones that still have a page, in order', () => {

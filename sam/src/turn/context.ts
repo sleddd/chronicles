@@ -66,6 +66,19 @@ export function chooseConversation(rows: AiConversationRow[], pickedId: string |
   return { byRecent, chosen, previous, how };
 }
 
+/**
+ * The conversation a turn goes to, read from the store. One had with memory off is never carried on
+ * by itself: opened again, the chat is empty with memory on, so it starts a new conversation (it can
+ * still be picked). Null when the one picked is no longer there.
+ */
+export async function findConversation(store: AiStore, pickedId: string | undefined, now: Date): Promise<ConversationChoice | null> {
+  const choice = chooseConversation(await store.conversationRows(), pickedId, now);
+  if (choice?.how !== 'continuing' || !choice.chosen) return choice;
+  // One that doesn't open is reported where it is loaded
+  const memoryOff = await store.openConversation(choice.chosen).then(opened => opened.value.memoryOff === true, () => false);
+  return memoryOff ? { byRecent: choice.byRecent, chosen: null, previous: choice.chosen, how: 'new' } : choice;
+}
+
 // ---------------------------------------------------------------------------------------------
 // The conversation's context
 // ---------------------------------------------------------------------------------------------
@@ -104,6 +117,8 @@ export async function loadConversationContext(options: {
   now: Date;
   turns: 'sinceRecap' | 'all' | 'none';
   refreshPreviousRecap: boolean;
+  /** Memory is off for this chat: nothing of the previous conversation is read. */
+  withoutMemory?: boolean;
   onUsage?: (recorded: RecordedUsage) => void;
   signal?: AbortSignal;
 }): Promise<ConversationContext> {
@@ -141,13 +156,15 @@ export async function loadConversationContext(options: {
   let previousRecapBehind = false;
   const young = choice.chosen === null || choice.chosen.summarizedThroughSeq === 0;
   const previousRow = choice.previous;
-  if (previousRow && young) {
+  if (previousRow && young && !options.withoutMemory) {
     try {
       const previous = await store.openConversation(previousRow);
-      let recap = previous.value.summary;
+      // One had with memory off is left out: nothing said there is carried into another chat
+      const shared = !previous.value.memoryOff;
+      let recap = shared ? previous.value.summary : '';
       // (summaryUpdatedAt is the server's time of the last turn the recap covers: behind when it isn't the last turn's)
       const behind = previousRow.lastTurnAt !== null && !sameInstant(previousRow.lastTurnAt, previousRow.summaryUpdatedAt);
-      if (behind && !previous.value.editedByPerson) {
+      if (shared && behind && !previous.value.editedByPerson) {
         if (options.refreshPreviousRecap) {
           try {
             recap = (await recapConversation({

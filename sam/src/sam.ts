@@ -152,7 +152,7 @@ export function createSam(host: SamHost): Sam {
     // What stands: a regenerated reply's last version, and no deleted or edited exchange
     const turns: ConversationDetail['turns'] = standingTurns(all).map(({ withdrawsLast: _marker, ...turn }) => turn);
     const lastTurnAt = value.movedFrom ? row.endedAt ?? row.startedAt : row.lastTurnAt;
-    return { id: row.id, title: value.title, recap: value.summary, app: value.app, startedAt: row.startedAt, lastTurnAt, turns };
+    return { id: row.id, title: value.title, recap: value.summary, app: value.app, startedAt: row.startedAt, lastTurnAt, memoryOff: value.memoryOff === true, turns };
   }
 
   async function endConversation(conversationId: string): Promise<void> {

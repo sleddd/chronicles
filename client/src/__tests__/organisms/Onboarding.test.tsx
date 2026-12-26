@@ -51,11 +51,11 @@ describe('GettingStarted', () => {
     const onToggle = vi.fn();
     renderWithTheme(<GettingStarted onAction={onAction} onToggle={onToggle} onDismiss={onDismiss} items={[
       { key: 'name', label: 'Add your name', how: 'Settings → Account.', done: true },
-      { key: 'entry', label: 'Write your first entry', how: 'Pick a topic in Quick entry, write your entry, then press Save entry.', done: false },
+      { key: 'entry', label: 'Write your first entry', how: 'Press New, pick a topic, write your entry, then press Save entry.', done: false },
       { key: 'recovery', label: 'Keep your recovery key somewhere safe', how: 'Lost it?', done: false },
     ]} />);
     expect(screen.getByText('1 of 3 done')).toBeInTheDocument();
-    expect(screen.getByText(/Pick a topic in Quick entry/)).toBeInTheDocument();
+    expect(screen.getByText(/Press New, pick a topic/)).toBeInTheDocument();
     expect(screen.queryByText('Settings → Account.')).not.toBeInTheDocument(); // a done item's how-to goes
     expect(screen.getAllByRole('button', { name: 'Show me' })).toHaveLength(1); // done items have no action
     fireEvent.click(screen.getByRole('button', { name: 'Show me' }));

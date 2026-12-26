@@ -10,7 +10,7 @@ import {
 } from './formKit.js';
 export type { ExerciseFieldValues } from '../../../types/fields.js';
 
-/* Exercise fields — the same form in the journal editor, Quick Entry and the
+/* Exercise fields — the same form in the journal editor and the
    Health dashboard's Log Exercise: Activity as outline chips, Intensity as a
    segmented control, a Stats strip (duration, distance with a mi ⇄ km pill,
    calories with Estimate), When as a date | time box, and Notes. Props only. */

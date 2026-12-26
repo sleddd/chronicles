@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { ThemeProvider } from 'styled-components';
 import { lightTheme } from '@shared/theme/tokens';
 import type { Sam } from '@chronicles/sam';
@@ -76,7 +76,7 @@ const fakeSam = (): Sam => ({
   writeLetter: vi.fn(),
   turn: vi.fn() as unknown as Sam['turn'],
   conversations: vi.fn(async () => [{ id: 'c1', title: 'The move', recap: 'Boxes and dates', app: 'chronicles-web' as const, startedAt: '2026-12-01T00:00:00Z', lastTurnAt: null }]),
-  conversation: vi.fn(async () => ({ id: 'c1', title: 'The move', recap: 'Boxes and dates', app: 'chronicles-web' as const, startedAt: '2026-12-01T00:00:00Z', lastTurnAt: null, turns: [] })),
+  conversation: vi.fn(async () => ({ id: 'c1', title: 'The move', recap: 'Boxes and dates', app: 'chronicles-web' as const, startedAt: '2026-12-01T00:00:00Z', lastTurnAt: null, memoryOff: false, turns: [] })),
   dailySummary: vi.fn(async () => ({ ok: true, tidied: [] })),
   forgetChroniclesInSummary: vi.fn(async () => true),
   endConversation: vi.fn(),
@@ -147,28 +147,90 @@ describe('the assistant’s page', () => {
     expect(screen.queryByText(/speaks/)).not.toBeInTheDocument();
     unmount();
     setMode('extended');
-    view(<AssistantView />);
-    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    view(<AssistantView />, '/assistant?tab=all');
     expect(await screen.findByText(/knows about you/)).toBeInTheDocument();
     expect(screen.getAllByText(/speaks/).length).toBeGreaterThan(0);
   });
 
-  it('Extended: Summary, Memories, Conversations and Letters', async () => {
+  it('Extended: the assistant’s own tab, Memory and Settings; the first reads nothing from the AI store', async () => {
+    aiOn();
     setMode('extended');
     view(<AssistantView />);
-    expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(['Summary', 'Memories', 'Conversations', 'Letters', 'Settings']);
+    expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(['Juniper', 'Memory', 'Settings']);
+    expect(screen.getByRole('button', { name: 'Talk' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Message' })).toBeInTheDocument();
+    expect(sam.store.userSummary).not.toHaveBeenCalled();
+    expect(sam.store.memories).not.toHaveBeenCalled();
+    // Message opens the chat
+    fireEvent.click(screen.getByRole('button', { name: 'Message' }));
+    expect(useAssistantStore.getState().chatOpen).toBe(true);
+  });
+
+  it('Memory: the summary’s lead, the memories counted by kind, and rows to the pages that hold them', async () => {
+    setMode('extended');
+    view(<AssistantView />, '/assistant?tab=memory');
+    expect(await screen.findByRole('heading', { name: 'Busy month, moving soon.' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Meaningful moments.*1/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Recent conversations.*1/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Meaningful moments/ }));
+    // The page it opens: its name, and the way back
+    expect(await screen.findByRole('heading', { name: 'Memories' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Memory' }));
+    expect(screen.getByRole('tab', { name: 'Memory' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('Settings: a row a group, each opening its page; the old links still open theirs', async () => {
+    aiOn();
+    setMode('extended');
+    const { unmount } = view(<AssistantView />, '/assistant?tab=settings');
+    fireEvent.click(screen.getByRole('button', { name: /Voice & Display/ }));
+    expect(screen.getByRole('heading', { name: 'Voice & Display' })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Speak replies to typed messages' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('button', { name: /AI & Providers/ }));
+    expect(screen.getByRole('switch', { name: 'AI chat' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue('gpt-5-mini');
+    unmount();
+    // Letters is a page of its own (/letters): listed on neither the assistant's tab nor Settings
+    for (const tab of ['sam', 'settings']) {
+      const page = view(<AssistantView />, `/assistant?tab=${tab}`);
+      expect(screen.getAllByRole('button').length).toBeGreaterThan(3);
+      expect(screen.queryByRole('button', { name: /Letters/ })).toBeNull();
+      page.unmount();
+    }
+    // …the old link goes there, and nothing of it shows here
+    view(<AssistantView />, '/assistant?tab=letters');
+    expect(screen.queryByRole('tab', { name: 'Letters' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Inbox' })).toBeNull();
+  });
+
+  it('Extended: an old ?tab=letters link lands on Letters and stays there; an unknown tab is ignored', () => {
+    setMode('extended');
+    const Where = () => <output>{useLocation().pathname}</output>;
+    const { unmount } = view(<><AssistantView /><Where /></>, '/assistant?tab=letters');
+    expect(screen.getByRole('status')).toHaveTextContent('/letters');
+    unmount();
+    view(<AssistantView />, '/assistant?tab=toString');
+    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('Juniper');
+  });
+
+  it('Extended: the Summary and Memories pages', async () => {
+    setMode('extended');
+    const { unmount } = view(<AssistantView />, '/assistant?tab=summary');
     expect(await screen.findByText('Busy month, moving soon.')).toBeInTheDocument();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Update now' })); });
     expect(sam.dailySummary).toHaveBeenCalledWith({ force: true });
+    unmount();
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Memories' }));
+    view(<AssistantView />, '/assistant?tab=memories');
     expect(await screen.findByText('Moving to Leeds in March')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Critical' })).toHaveTextContent('Allergic to penicillin');
   });
 
   it('each section of the memories and the summary folds and opens, remembered per browser', async () => {
     setMode('extended');
-    const { unmount } = view(<AssistantView />);
+    const first = view(<AssistantView />, '/assistant?tab=summary');
     // Summary sections start folded
     const where = await screen.findByRole('button', { name: /Where things stand/i });
     expect(where).toHaveAttribute('aria-expanded', 'false');
@@ -176,8 +238,9 @@ describe('the assistant’s page', () => {
     fireEvent.click(where);
     expect(where).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText('Busy month, moving soon.')).toBeVisible();
+    first.unmount();
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Memories' }));
+    const { unmount } = view(<AssistantView />, '/assistant?tab=memories');
     const events = await screen.findByRole('button', { name: /Events/ });
     expect(events).toHaveAttribute('aria-expanded', 'false');
     expect(events).toHaveTextContent('1');
@@ -187,15 +250,13 @@ describe('the assistant’s page', () => {
     expect(screen.getByText('Allergic to penicillin')).not.toBeVisible();
 
     unmount();
-    view(<AssistantView />);
-    fireEvent.click(screen.getByRole('tab', { name: 'Memories' }));
+    view(<AssistantView />, '/assistant?tab=memories');
     expect(await screen.findByRole('button', { name: /Events/ })).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('a memory edited here is saved as the person’s, over the version it was', async () => {
     setMode('extended');
-    view(<AssistantView />);
-    fireEvent.click(screen.getByRole('tab', { name: 'Memories' }));
+    view(<AssistantView />, '/assistant?tab=memories');
     await screen.findByText('Allergic to penicillin');
     fireEvent.click(screen.getByRole('button', { name: /Critical/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
@@ -209,8 +270,7 @@ describe('the assistant’s page', () => {
 
   it('deleting a conversation offers to delete the memories it produced', async () => {
     setMode('extended');
-    view(<AssistantView />);
-    fireEvent.click(screen.getByRole('tab', { name: 'Conversations' }));
+    view(<AssistantView />, '/assistant?tab=conversations');
     const row = await screen.findByRole('button', { name: /The move/ });
     await act(async () => { fireEvent.click(row); });
     fireEvent.click(screen.getByRole('button', { name: 'Delete conversation' }));
@@ -231,8 +291,7 @@ describe('the assistant’s page', () => {
       ],
     });
     setMode('extended');
-    view(<AssistantView />);
-    fireEvent.click(screen.getByRole('tab', { name: 'Conversations' }));
+    view(<AssistantView />, '/assistant?tab=conversations');
     const row = await screen.findByRole('button', { name: /The move/ });
     await act(async () => { fireEvent.click(row); });
     expect(await screen.findByText('Boxes on Friday.')).toBeInTheDocument();
@@ -360,11 +419,12 @@ describe('the chat’s options, on the assistant’s page', () => {
     expect(screen.getByTestId('usage')).toBeInTheDocument();
   });
 
-  it('Extended: they are under the Settings tab, which ?tab=settings opens', () => {
+  it('Extended: they are under All settings, which ?tab=all opens (Settings is the way back)', () => {
     aiOn();
     setMode('extended');
-    view(<AssistantView />, '/assistant?tab=settings');
-    expect(screen.getByRole('tab', { name: 'Settings' })).toHaveAttribute('aria-selected', 'true');
+    view(<AssistantView />, '/assistant?tab=all');
+    expect(screen.getByRole('heading', { name: 'All settings' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'AI chat' })).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'Extended Juniper' })).toBeChecked();
     expect(sam.store.userSummary).not.toHaveBeenCalled();
@@ -479,7 +539,7 @@ describe('the Chronicles AI app comes with Extended', () => {
     auth.assistantAvailable = true;
     loadAiPrivacy(undefined, { ...DEFAULT_AI_PRIVACY, appEnabled: true }, false);
     setMode('extended');
-    view(<AssistantView />, '/assistant?tab=settings');
+    view(<AssistantView />, '/assistant?tab=all');
     expect(screen.getByText(/^With Extended on, the Chronicles AI app \(Mac and iPad\) can sign in with your password/)).toBeInTheDocument();
     expect(screen.getByText('Can sign in')).toBeInTheDocument();
     expect(screen.getByText('Changes the app made')).toBeInTheDocument();
@@ -491,7 +551,7 @@ describe('the Chronicles AI app comes with Extended', () => {
     aiOn();
     auth.assistantAvailable = true;
     setMode('extended');
-    view(<AssistantView />, '/assistant?tab=settings');
+    view(<AssistantView />, '/assistant?tab=all');
     expect(screen.getByText('It can’t sign in right now.')).toBeInTheDocument();
     expect(updateAiPrivacy).not.toHaveBeenCalled();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Let it sign in' })); });
@@ -526,7 +586,7 @@ describe('Hide from AI, on the assistant’s page', () => {
 
   it('shows under Extended, even with In-App AI off, and says it applies to every AI feature', () => {
     setMode('extended');
-    view(<AssistantView />, '/assistant?tab=settings');
+    view(<AssistantView />, '/assistant?tab=all');
     expect(hideRow()).toBeInTheDocument();
     expect(hideRow()).toHaveTextContent('Applies to every AI feature');
   });
@@ -554,7 +614,7 @@ describe('Hide from AI, on the assistant’s page', () => {
 
   it('opens to the topic and feature switches, unchanged', async () => {
     setMode('extended');
-    view(<AssistantView />, '/assistant?tab=settings');
+    view(<AssistantView />, '/assistant?tab=all');
     fireEvent.click(hideRow()!);
     expect(screen.getByRole('switch', { name: 'Hide Medication doses from AI' })).not.toBeChecked();
     await act(async () => { fireEvent.click(screen.getByRole('switch', { name: 'Hide Medication doses from AI' })); });
@@ -563,7 +623,7 @@ describe('Hide from AI, on the assistant’s page', () => {
 });
 
 describe('switching Extended on from the page', () => {
-  it('stays on the settings (the Settings tab), with the switch on', async () => {
+  it('stays on the settings (All settings), with the switch on', async () => {
     aiOn();
     setMode('standard');
     settings.save.mockImplementation(async (change: Record<string, unknown>) => {
@@ -572,7 +632,7 @@ describe('switching Extended on from the page', () => {
     });
     view(<AssistantView />);
     await turnOnWithConsent();
-    await waitFor(() => expect(screen.getByRole('tab', { name: 'Settings' })).toHaveAttribute('aria-selected', 'true'));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'All settings' })).toBeInTheDocument());
     expect(screen.getByRole('switch', { name: 'Extended Juniper' })).toBeChecked();
   });
 });

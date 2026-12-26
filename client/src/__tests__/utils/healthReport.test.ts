@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   addDays, dayList, symptomDays, loggedDays, rankedSymptoms, questionRows, habitRows, metricTiles, dayTriggers, exerciseReport,
-  medicationReport, symptomGlance, type ReportScope, type ReportSymptom,
+  medicationReport, metricSeries, symptomGlance, type ReportScope, type ReportSymptom,
 } from '@/utils/healthReport';
 import { inventoryDays, type InventoryWellness } from '@/utils/dailyInventory';
 import type { TriggerEvent } from '@/utils/foodSymptoms';
@@ -272,5 +272,23 @@ describe('exercise by activity', () => {
   it('says nothing about an activity with too few days', () => {
     const r = exerciseReport(scope(), sessions.filter(x => x.type === 'yoga').concat(strength.slice(0, 2).map(day => ({ day, minutes: 40, type: 'strength' }))));
     expect(r.byActivity.some(f => f.includes('strength'))).toBe(false);
+  });
+});
+
+describe('a symptom logged with no severity', () => {
+  const symptoms = symptomDays([
+    { name: 'Dizzy', severity: null, occurredAt: `${TODAY}T08:00:00` },
+    { name: 'Dizzy', severity: 8, occurredAt: `${addDays(TODAY, -1)}T08:00:00` },
+  ]);
+  const scope: ReportScope = { ...diary({ symptoms: [] }), symptoms };
+
+  it('counts as a day it happened, and never as a severity nobody gave', () => {
+    expect(rankedSymptoms(scope)[0]).toMatchObject({ name: 'Dizzy', days: 2 });
+    const tile = metricTiles(scope, { key: 'dizzy', name: 'Dizzy' })[0];
+    expect(tile).toMatchObject({ value: '2', today: 'Logged' });
+    expect(metricSeries(scope, 'symptom', [addDays(TODAY, -2), addDays(TODAY, -1), TODAY], 'dizzy')).toEqual([0, 8, null]);
+    const [row] = symptomGlance(scope).rows;
+    expect(row.usual).toBe('Severe'); // from the day that was rated
+    expect(row.cells.slice(-2)).toEqual(['severe', 'unrated']);
   });
 });

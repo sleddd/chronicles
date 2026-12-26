@@ -7,7 +7,8 @@ import { ContentTemplate } from '../components/templates/ContentTemplate.js';
 import { EmptyState } from '../components/atoms/EmptyState.js';
 import { Spinner } from '../components/atoms/Spinner.js';
 import { PillButton } from '../components/atoms/PillButton.js';
-import { ExerciseToday, RoutineBreakdown } from '../components/organisms/TodayLists.js';
+import { RoutineBreakdown } from '../components/organisms/TodayLists.js';
+import { ExerciseScheduleCard } from '../components/organisms/today/ExerciseTab.js';
 import { HealthTabBar } from '../components/molecules/HealthTabBar.js';
 import { ExerciseSubTabs } from '../components/molecules/ExerciseSubTabs.js';
 import { useInitializeData } from '../hooks/useInitializeData.js';
@@ -382,7 +383,8 @@ export function ExerciseScheduleView() {
           </SubRow>
           <Grid>
             <LeftCol>
-              <ExerciseToday panel />
+              {/* Today's schedule, as on the home dashboard's Exercise tab: by time of day, each to tick or to time */}
+              <ExerciseScheduleCard />
               <RoutineBreakdown panel />
             </LeftCol>
             {showWeek

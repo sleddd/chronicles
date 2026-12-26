@@ -17,6 +17,7 @@ import { useEncryption } from '../../contexts/EncryptionContext.js';
 import { useEntriesStore } from '../../stores/entriesStore.js';
 import { entries as entriesApi, topics as topicsApi } from '../../services/api.js';
 import { toDateStr } from '../../utils/dateUtils.js';
+import { escapeHtml } from '../../utils/escapeHtml.js';
 import { mealForNow, nowTime } from '../../utils/foodLog.js';
 import { useAiReady } from '../../hooks/useAiReady.js';
 import { useNewEntryInJournal } from '../../hooks/useOpenInJournal.js';
@@ -27,7 +28,7 @@ import { useFoodLogActions } from './FoodLog.js';
 import { PillButton } from '../atoms/PillButton.js';
 import { DashPanel, DashPanelHead } from './FoldingDashPanel.js';
 import {
-  Section, Chips, Chip, DateTimeBox, DateTimeField, Unit, BoxText, FieldNote,
+  Section, Chips, Chip, DateTimeBox, DateTimeField, BoxText, FieldNote,
 } from '../molecules/fields/formKit.js';
 
 /* Health dashboard "Quick meal log" / "Quick exercise log": a Meal | Exercise
@@ -287,10 +288,6 @@ const Status = styled.span`
 
 /* ── Helpers ── */
 
-function escapeHtml(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
 /** Topic id by name — recreated if deleted. */
 async function getOrCreateTopicId(name: string, icon: string): Promise<number> {
   const { allTopics, setTopics } = useEntriesStore.getState();
@@ -304,7 +301,7 @@ async function getOrCreateTopicId(name: string, icon: string): Promise<number> {
 
 /** Encrypt + create an entry tagged with the topic, and add it to the store. */
 function useCreateEntry() {
-  const { encryptPost, encryptNewPost } = useEncryption();
+  const { encryptNewPost } = useEncryption();
   const addDecryptedEntry = useEntriesStore(s => s.addDecryptedEntry);
   return async (topicId: number, content: string, customFields: Record<string, unknown>): Promise<number> => {
     const metadata: Record<string, unknown> = { _taxonomyId: topicId, _customFields: customFields };
@@ -336,7 +333,8 @@ const today = () => toDateStr(new Date());
 
 /* ── Meal ── */
 
-function MealQuick() {
+/** `day`: the day it is logged on (today without one) — the dashboard's Meals tab, flipped back a day */
+function MealQuick({ day }: { day?: string } = {}) {
   const aiReady = useAiReady();
   const actions = useFoodLogActions('Meals');
   const openNew = useNewEntryInJournal();
@@ -349,7 +347,7 @@ function MealQuick() {
   const fields = () => ({
     mealDescription: v.name.trim(), mealType: v.mealType,
     // Logged now (no day / time picker here — More details has one)
-    consumedDate: today(), consumedTime: nowTime(),
+    consumedDate: day ?? today(), consumedTime: nowTime(),
     calories: v.calories.trim(), ...(v.calories.trim() ? { caloriesSource: 'manual' } : {}),
     ingredients: '', notes: v.notes.trim(),
   });
@@ -399,7 +397,47 @@ function MealQuick() {
 
 /* ── Exercise ── */
 
-function ExerciseQuick() {
+/* The quick exercise log stacked, a field a line (the dashboard's Exercise tab): Activity with a few
+   to tap under it, Time, Distance, Use a timer instead, then the filled Log exercise */
+const Stacked = styled.div`
+  font-family: var(--font-sans);
+  .label { display: block; margin: 18px 0 8px; font-size: 14px; color: var(--text-muted); }
+  .label:first-child { margin-top: 0; }
+  .field {
+    width: 100%; height: 50px; padding: 0 16px; border: 1px solid var(--border-control, var(--border-card)) !important; border-radius: 12px;
+    background: var(--bg-sunken); font: 400 16px var(--font-sans); color: var(--text-primary); outline: none;
+  }
+  .field:focus { border-color: var(--color-accent-line) !important; }
+  .field[aria-invalid='true'] { border-color: var(--color-danger) !important; }
+  .field::placeholder { color: var(--text-placeholder, var(--text-muted)); }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .chips button { min-height: 36px; padding: 0 14px; border: 1px solid var(--border-control, var(--border-card)); border-radius: 999px; background: none; font: 400 14px var(--font-sans); color: var(--text-primary); cursor: pointer; }
+  .chips button[aria-pressed='true'] { border-color: var(--color-accent-line, var(--color-accent)); color: var(--color-accent-soft, var(--color-accent)); }
+  .timer, .log { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 50px; font: 600 15px var(--font-sans); cursor: pointer; }
+  .timer { margin-top: 20px; border: 1px solid var(--border-control, var(--border-card)); border-radius: 12px; background: none; color: var(--text-primary); }
+  .log { margin-top: 14px; border: 1px solid var(--color-accent); border-radius: 999px; background: var(--color-accent); color: var(--on-accent, #15181d); }
+  html[data-theme='dark'] & .log { color: #10161a; }
+  .timer:disabled, .log:disabled { opacity: 0.5; cursor: default; }
+  button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  .small { margin: 14px 0 10px; font-size: 13px; color: var(--text-muted); }
+`;
+
+/** The quick exercise log as a card of its own, a field a line (the dashboard's Exercise tab) */
+export function QuickExerciseCard() {
+  return (
+    <section aria-label="Quick log">
+      <WidgetHead style={{ marginBottom: 16 }}>
+        <div className="title">
+          <MaterialIcon $size={24} aria-hidden="true">directions_run</MaterialIcon>
+          <h2>Quick log</h2>
+        </div>
+      </WidgetHead>
+      <ExerciseQuick stacked />
+    </section>
+  );
+}
+
+function ExerciseQuick({ stacked = false }: { stacked?: boolean } = {}) {
   const aiReady = useAiReady();
   const createEntry = useCreateEntry();
   const openNew = useNewEntryInJournal();
@@ -514,8 +552,7 @@ function ExerciseQuick() {
   const menuShown = query !== null && options.length > 0;
   const choose = (c: typeof choices[number], el: HTMLInputElement | null) => { c.pick(); setQuery(null); setHi(0); el?.blur(); };
 
-  return (
-    <>
+  const activityBox = (
       <SymBox>
         <SymInput ref={activityRef} value={query ?? chosenLabel} aria-label="Activity" role="combobox" aria-expanded={menuShown} aria-autocomplete="list"
           aria-controls={menuShown ? activityListId : undefined} aria-activedescendant={menuShown ? `${activityListId}-${Math.min(hi, options.length - 1)}` : undefined}
@@ -540,6 +577,42 @@ function ExerciseQuick() {
           </SymMenu>
         )}
       </SymBox>
+  );
+
+  // A few to tap: your schedule's routines by name (each once), else some everyday activities
+  if (stacked) {
+    const seen = new Set<string>();
+    const quick = routines.filter(r => { const k = r.name.trim().toLowerCase(); if (!k || seen.has(k)) return false; seen.add(k); return true; }).slice(0, 6);
+    return (
+      <Stacked>
+        <span className="label">Activity</span>
+        {activityBox}
+        <div className="chips" role="group" aria-label="Quick activities">
+          {quick.length > 0
+            ? quick.map(r => <button key={r.id} type="button" aria-pressed={routine?.name === r.name} onClick={() => pickRoutine(r.id)}>{r.name}</button>)
+            : ['walking', 'yoga', 'running', 'strength'].map(t => (
+              <button key={t} type="button" aria-pressed={!routine && v.type === t} onClick={() => set({ type: t, routineId: null })}>{ACTIVITY_LABEL[t] ?? EXERCISE_TYPES.find(e => e.value === t)?.label}</button>
+            ))}
+        </div>
+        <label className="label" htmlFor="quick-exercise-time">Time</label>
+        <input id="quick-exercise-time" className="field" data-underline="" value={v.duration} placeholder="e.g. 30m" aria-invalid={!!v.duration.trim() && !minutes}
+          onChange={e => set({ duration: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void log(); } }} />
+        <label className="label" htmlFor="quick-exercise-distance">Distance · optional</label>
+        <input id="quick-exercise-distance" className="field" data-underline="" value={v.distance} placeholder="e.g. 1.5 mi" aria-invalid={distanceUnread}
+          onChange={e => set({ distance: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void log(); } }} />
+        <button type="button" className="timer" disabled={saving || !timeLoaded || distanceUnread} onClick={() => void startTimed()}>
+          <MaterialIcon $size={20} aria-hidden="true">timer</MaterialIcon>Use a timer instead
+        </button>
+        <button type="button" className="log" disabled={saving || !minutes || distanceUnread} onClick={() => void log()}>{saving ? 'Logging…' : 'Log exercise'}</button>
+        <p className="small">{status ? <span role="status">{status}</span> : aiReady ? 'Calories burned are estimated by AI when you log.' : ''}</p>
+        <MoreLink type="button" onClick={() => void more()}>More details</MoreLink>
+      </Stacked>
+    );
+  }
+
+  return (
+    <>
+      {activityBox}
       <Section style={{ marginTop: 20 }}>
         {/* Time | Distance | the timer (logs it now and times it) */}
         <ExBox>
@@ -695,7 +768,11 @@ const AllLink = styled.button`
  *  the journal. Used by the Health dashboard (QuickSymptom) and the home
  *  dashboard's Log a symptom section. */
 /** `noChips` (the home dashboard's Quick log): just the box and its drop-down — no row of chips under it */
-export function QuickSymptomForm({ noChips = false }: { noChips?: boolean } = {}) {
+export function QuickSymptomForm({ noChips = false, placeholder }: {
+  noChips?: boolean;
+  /** The empty box's own words (the Meds tab: "Log a symptom or note"); else it says how many symptoms can be searched */
+  placeholder?: string;
+} = {}) {
   const createEntry = useCreateEntry();
   const openNew = useNewEntryInJournal();
   const [chipConfig, saveChips, chipsLoaded] = useEncryptedSetting<SymptomChipConfig>('symptomChips', EMPTY_SYMPTOM_CHIPS);
@@ -793,7 +870,7 @@ export function QuickSymptomForm({ noChips = false }: { noChips?: boolean } = {}
         ))}
         <SymInput ref={inputRef} value={query} aria-label="Search symptoms"
           role="combobox" aria-expanded={menuOpen && options.length > 0} aria-autocomplete="list"
-          placeholder={picked.length ? 'Add another' : `Search ${chips.length} symptoms or add one`}
+          placeholder={picked.length ? 'Add another' : placeholder ?? `Search ${chips.length} symptoms or add one`}
           onChange={e => { setQuery(e.target.value); setMenuOpen(true); setHi(0); }}
           onFocus={() => setMenuOpen(true)}
           onBlur={() => setTimeout(() => setMenuOpen(false), 120)}
@@ -980,13 +1057,17 @@ const QUICK_TABS: Record<QuickKind, string> = { meal: 'Meal', exercise: 'Exercis
 /** `panel` (the Health dashboard): a foldable panel with the switch in its title row. `home` (the home
  *  dashboard's card): an icon and title that follow the tab, the tabs as words on a hairline, and a
  *  Symptom tab too — the Log a symptom form */
-export function QuickLog({ meal = true, exercise = true, medication = true, variant = 'panel' }: { meal?: boolean; exercise?: boolean; medication?: boolean; variant?: 'panel' | 'home' }) {
+/** `symptom` false (`home` only): no Symptom tab — the dashboard's Meals and Exercise tabs, each one log alone */
+export function QuickLog({ meal = true, exercise = true, medication = true, symptom = true, variant = 'panel', day }: { meal?: boolean; exercise?: boolean; medication?: boolean; symptom?: boolean; variant?: 'panel' | 'home';
+  /** The day a meal is logged on (today without one) */
+  day?: string;
+}) {
   const home = variant === 'home';
   const asNeeded = useAsNeededDoses();
   const kinds: QuickKind[] = [
     ...(meal ? ['meal' as const] : []),
     ...(exercise ? ['exercise' as const] : []),
-    ...(home ? ['symptom' as const] : []),
+    ...(home && symptom ? ['symptom' as const] : []),
     ...(medication && asNeeded.meds.length > 0 ? ['medication' as const] : []),
   ];
   const [picked, setKind] = useState<QuickKind>('meal');
@@ -1001,7 +1082,7 @@ export function QuickLog({ meal = true, exercise = true, medication = true, vari
       ))}
     </Switch>
   ) : undefined;
-  const body = kind === 'meal' ? <MealQuick /> : kind === 'exercise' ? <ExerciseQuick /> : kind === 'symptom' ? <QuickSymptomForm noChips /> : <AsNeededList state={asNeeded} />;
+  const body = kind === 'meal' ? <MealQuick day={day} /> : kind === 'exercise' ? <ExerciseQuick /> : kind === 'symptom' ? <QuickSymptomForm noChips /> : <AsNeededList state={asNeeded} />;
   // The home dashboard's card (the mockup): an icon and title that follow the tab, the tabs as words
   // on a hairline under them (never cut off), the meal types as pills
   if (home) {

@@ -14,7 +14,8 @@
 
 export type InventoryKey =
   | 'day' | 'rested' | 'sleep' | 'woke' | 'dreamed' | 'breakfast' | 'breakfastHealth' | 'lunch' | 'lunchHealth'
-  | 'dinner' | 'dinnerHealth' | 'eating' | 'water' | 'exercised' | 'exerciseMinutes' | 'work' | 'social' | 'procrastination' | 'stress';
+  | 'dinner' | 'dinnerHealth' | 'eating' | 'water' | 'exercised' | 'exerciseMinutes' | 'work' | 'social' | 'procrastination' | 'stress'
+  | 'energy' | 'focus' | 'pain' | 'appetite';
 
 export const INVENTORY_QUESTIONS: { key: InventoryKey; label: string }[] = [
   { key: 'day', label: 'How good was your day?' },
@@ -36,6 +37,10 @@ export const INVENTORY_QUESTIONS: { key: InventoryKey; label: string }[] = [
   { key: 'social', label: 'How were your social interactions?' },
   { key: 'procrastination', label: 'How much did you procrastinate?' },
   { key: 'stress', label: 'How stressed were you?' },
+  { key: 'energy', label: 'How much energy did you have?' },
+  { key: 'focus', label: 'How focused were you?' },
+  { key: 'pain', label: 'How much pain or discomfort did you have?' },
+  { key: 'appetite', label: 'How was your appetite?' },
 ];
 
 /* The words on the check-in's 1–5 buttons (mood faces, Your day, How healthy?) */
@@ -44,6 +49,10 @@ export const QUALITY_WORDS = ['Poor', 'Fair', 'OK', 'Good', 'Great'];
 export const RESTED_WORDS = ['Not at all', 'A little', 'Somewhat', 'Mostly', 'Fully'];
 export const PROCRASTINATION_WORDS = ['Not at all', 'A little', 'Some', 'A lot', 'All day'];
 export const STRESS_WORDS = ['Very low', 'Low', 'Moderate', 'High', 'Very high'];
+export const ENERGY_WORDS = ['Drained', 'Low', 'Okay', 'Good', 'Energized'];
+export const FOCUS_WORDS = ['Scattered', 'Distracted', 'Okay', 'Focused', 'Locked in'];
+export const PAIN_WORDS = ['None', 'A little', 'Some', 'Quite a bit', 'A lot'];
+export const APPETITE_WORDS = ['Low', 'Below normal', 'Fair', 'Nearly normal', 'Normal'];
 export const HEALTHY_WORDS = ['Not at all', 'A little', 'Somewhat', 'Mostly', 'Very'];
 
 export const SLEEP_TARGET = 8;
@@ -63,6 +72,11 @@ export interface InventoryWellness {
   social?: number;
   procrastination?: number;
   stress?: number;
+  /** The wellness page's own questions, 1–5 */
+  energy?: number;
+  focus?: number;
+  pain?: number;
+  appetite?: number;
 }
 
 export interface InventoryMeal { day: string; mealType: string; healthiness?: number }
@@ -125,6 +139,15 @@ export function inventoryDays(
     if (pro) answer(d, 'procrastination', pro, (6 - pro) * 20);
     const stress = rating(w.stress);
     if (stress) answer(d, 'stress', stress, (6 - stress) * 20);
+    const energy = rating(w.energy);
+    if (energy) answer(d, 'energy', energy, energy * 20);
+    const focus = rating(w.focus);
+    if (focus) answer(d, 'focus', focus, focus * 20);
+    // Pain is turned round: less is better
+    const pain = rating(w.pain);
+    if (pain) answer(d, 'pain', pain, (6 - pain) * 20);
+    const appetite = rating(w.appetite);
+    if (appetite) answer(d, 'appetite', appetite, appetite * 20);
   }
 
   // Meals: eaten or not, on days with a meal logged; how healthy, when rated
@@ -267,4 +290,13 @@ export function betterDays(days: InventoryDay[], minDays = 2): BetterDay[] {
     out.push({ label: f.label, withIt: avg(yes), without: avg(no), daysWith: yes.length, daysWithout: no.length });
   }
   return out.sort((a, b) => Math.abs(b.withIt - b.without) - Math.abs(a.withIt - a.without));
+}
+
+/** How many times someone woke, for the page that asks it (No / Once / Twice / 3+). Every form writes
+ *  the yes or no, only that page the count, so the yes or no leads and a count left over from an
+ *  earlier answer is never shown against it. */
+export function wokeTimesOf(wokeAtNight: boolean | null | undefined, count: unknown): number | null {
+  if (typeof wokeAtNight !== 'boolean') return null;
+  if (!wokeAtNight) return 0;
+  return typeof count === 'number' && count > 0 ? count : 1;
 }

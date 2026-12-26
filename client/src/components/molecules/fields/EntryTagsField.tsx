@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type ReactNode } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { AddChip, AddChipBox, Chips, RemoveChip } from './formKit.js';
 import { sameTag, withTag, withoutTag, TAGS_PER_ENTRY } from '../../../utils/entryTags.js';
 
@@ -8,14 +8,12 @@ import { sameTag, withTag, withoutTag, TAGS_PER_ENTRY } from '../../../utils/ent
  * takes it off, then "+ Add tag", which opens a box suggesting the tags
  * already in use (Enter or a comma adds one, Escape stops). Props only.
  */
-export function EntryTagsField({ value, getSuggestions, onChange, addButton }: {
+export function EntryTagsField({ value, getSuggestions, onChange }: {
   value: string[];
   /** Tags used on other entries, offered as you type — read only while the add box is
       open (it walks the whole journal, so never on every render) */
   getSuggestions: () => string[];
   onChange: (tags: string[]) => void;
-  /** Draw the "add a tag" control yourself (the Quick entry's tag icon + "Add tag"); `open` shows the box */
-  addButton?: (open: () => void) => ReactNode;
 }) {
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState('');
@@ -59,9 +57,7 @@ export function EntryTagsField({ value, getSuggestions, onChange, addButton }: {
           <datalist id={listId}>{offered.map(s => <option key={s} value={s} />)}</datalist>
         </>
       ) : value.length < TAGS_PER_ENTRY && (
-        addButton
-          ? addButton(() => setAdding(true))
-          : <AddChip type="button" $active={false} onClick={() => setAdding(true)}>+ Add tag</AddChip>
+        <AddChip type="button" $active={false} onClick={() => setAdding(true)}>+ Add tag</AddChip>
       )}
     </Chips>
   );

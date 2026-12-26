@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { betterDays, inventoryDays, summarizeInventory } from '@/utils/dailyInventory';
+import { betterDays, inventoryDays, summarizeInventory, wokeTimesOf } from '@/utils/dailyInventory';
 
 const range = { from: '2026-10-01', to: '2026-10-31' };
 
@@ -55,5 +55,15 @@ describe('dreamed', () => {
     expect(d.answers.dreamed).toBe(true);
     expect(d.scores.dreamed).toBeUndefined();
     expect(d.score).toBe(Math.round((100 + 0 + 0) / 3)); // mood 100, exercised 0 and minutes 0 — nothing for dreaming
+  });
+});
+
+describe('wokeTimesOf', () => {
+  it('the yes or no leads: a count left from an earlier answer never shows against it', () => {
+    expect(wokeTimesOf(false, 2)).toBe(0);
+    expect(wokeTimesOf(true, 0)).toBe(1);
+    expect(wokeTimesOf(true, 3)).toBe(3);
+    expect(wokeTimesOf(true, undefined)).toBe(1);
+    expect(wokeTimesOf(null, 2)).toBeNull();
   });
 });

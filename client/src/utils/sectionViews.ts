@@ -13,7 +13,7 @@ export function healthViews(ff: Flags, { appleHealth = false }: { appleHealth?: 
   const views: SectionView[] = [{ label: 'Dashboard', path: '/health' }];
   if (ff.foodEnabled !== false) views.push({ label: 'Meals', path: '/health/food' });
   if (ff.exerciseEnabled !== false) views.push({ label: 'Exercise', path: '/health/exercise' });
-  views.push({ label: 'Habits', path: '/health/habits' }, { label: 'Symptoms', path: '/health/symptoms' });
+  views.push({ label: 'Symptoms', path: '/health/symptoms' });
   if (ff.medicationEnabled !== false) views.push({ label: 'Med list', path: '/health/meds' }, { label: 'Med history', path: '/health/med-history' });
   if (ff.allergiesEnabled !== false) views.push({ label: 'Allergies', path: '/health/allergies' });
   if (appleHealth) views.push({ label: 'Apple Health', path: '/health/apple' });
@@ -21,11 +21,13 @@ export function healthViews(ff: Flags, { appleHealth = false }: { appleHealth?: 
   return views;
 }
 
-/** The Journal's views: the journal itself, the media journal (while Media is on) and Topics */
-export function journalViews(ff: Flags): SectionView[] {
+/** The Journal's views: the journal itself, the media journal (while Media is on), Topics, and
+    Letters while it is available (the assistant in Extended, In-App AI on in this browser) */
+export function journalViews(ff: Flags, { letters = false }: { letters?: boolean } = {}): SectionView[] {
   const views: SectionView[] = [{ label: 'Journal', path: '/journal' }];
   if (ff.entertainmentEnabled !== false) views.push({ label: 'Media', path: '/media' });
   views.push({ label: 'Topics', path: '/topics' });
+  if (letters) views.push({ label: 'Letters', path: '/letters' });
   return views;
 }
 
@@ -36,13 +38,20 @@ export const PLANNING_VIEWS: SectionView[] = [
   { label: 'Roadmap', path: '/goals/roadmap' },
   { label: 'Tasks', path: '/goals/tasks' },
   { label: 'Planner', path: '/goals/planner' },
+  { label: 'Habits', path: '/goals/habits' },
+  { label: 'Lists', path: '/goals/lists' },
 ];
+
+/** Planning's views: Habits and Lists stay when goals and milestones are both switched off */
+export function planningViews(ff: Flags): SectionView[] {
+  if (ff.goalsEnabled !== false || ff.milestonesEnabled !== false) return PLANNING_VIEWS;
+  return PLANNING_VIEWS.filter(v => v.path === '/goals/habits' || v.path === '/goals/lists');
+}
 
 export const KITCHEN_VIEWS: SectionView[] = [
   { label: 'Dashboard', path: '/kitchen' },
   { label: 'Menu', path: '/menu' },
   { label: 'Recipes', path: '/menu/recipes' },
-  { label: 'Shopping lists', path: '/shopping' },
 ];
 
 export const FINANCE_VIEWS: SectionView[] = [

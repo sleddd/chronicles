@@ -1,3 +1,4 @@
+import { wokeTimesOf } from '../../utils/dailyInventory.js';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import styled from 'styled-components';
 import { WellnessPanel, WATER_GOAL, SLEEP_GOAL, MOODS, type FlowIntensity } from '../molecules/WellnessPanel.js';
@@ -6,6 +7,8 @@ import { MaterialIcon } from '../atoms/MaterialIcon.js';
 import { WidgetHead } from '../../styles/widgetHead.js';
 import { DashPanel, DashPanelHead } from './FoldingDashPanel.js';
 import { DayInventory, type DayInventoryValues } from '../molecules/DayInventory.js';
+import { WellnessPage, type WellnessAnswers, type WellnessTrends } from '../molecules/WellnessPage.js';
+import { addDays } from '../../utils/planner.js';
 import { useEncryption } from '../../contexts/EncryptionContext.js';
 import { useEntriesStore } from '../../stores/entriesStore.js';
 import { useUIStore } from '../../stores/uiStore.js';
@@ -92,7 +95,13 @@ function Glass({ full }: { full: boolean }) {
  *  around it is the panel */
 /** `summary`: the home dashboard's card — one row (Water, Sleep, Mood, Cycle), each stretching across it with
  *  its choices, over the Daily questions. `panel`: the Health dashboard's — the four-cell strip in a foldable panel */
-export function WellnessCheckIn({ title, variant }: { title?: string; variant: 'summary' | 'panel' }) {
+/** `page`: the dashboard's tab view — the four as cards to tap, a card a daily question, and at the side
+ *  how much of today is done and the week's trends (molecules/WellnessPage) */
+export function WellnessCheckIn({ title, variant, onLogSymptoms, onOpenHealth }: {
+  title?: string; variant: 'summary' | 'panel' | 'page';
+  /** `page` only: Cycle's Log symptoms, and Trends' Open Health */
+  onLogSymptoms?: () => void; onOpenHealth?: () => void;
+}) {
   const { encryptPost, encryptNewPost } = useEncryption();
   const decryptedEntries = useEntriesStore(s => s.decryptedEntries);
   const allTopics = useEntriesStore(s => s.allTopics);
@@ -152,6 +161,36 @@ export function WellnessCheckIn({ title, variant }: { title?: string; variant: '
         notes: typeof stored.notes === 'string' ? stored.notes : '',
       }
     : { sleepQuality: 0, wokeAtNight: null, dreamed: null, eating: '', workDay: 0, social: 0, procrastination: 0, stress: 0, notes: '', ...pendingDay };
+
+  // The page's own questions: the answers it shares with Your day (rested, woke, stress, social) and its own
+  const more = (stored ?? pendingDay) as Record<string, unknown>;
+  const answers: WellnessAnswers = {
+    sleepQuality: day.sleepQuality ?? 0,
+    wokeTimes: wokeTimesOf(day.wokeAtNight, more.wokeTimes),
+    energy: Number(more.energy) || 0, stress: day.stress ?? 0, focus: Number(more.focus) || 0,
+    pain: Number(more.pain) || 0, appetite: Number(more.appetite) || 0, social: day.social ?? 0,
+  };
+
+  // The last seven days' check-ins, averaged (the page's Trends; today's live values included)
+  const trends = useMemo<WellnessTrends>(() => {
+    if (variant !== 'page') return { days: 0, sleep: null, mood: null, water: null };
+    const from = addDays(today, -6);
+    const byDay = new Map<string, { sleep: number; mood: number; water: number }>();
+    for (const e of decryptedEntries) {
+      const meta = e.metadata as Record<string, unknown>;
+      if (meta._widgetType !== 'wellness-checkin') continue;
+      const cf = (meta._customFields as Record<string, unknown>) ?? {};
+      if (typeof cf.date !== 'string' || cf.date < from || cf.date > today) continue;
+      const score = Number(cf.moodScore) || 0;
+      byDay.set(cf.date, { sleep: Number(cf.sleepHours) || 0, mood: score >= 1 && score <= 5 ? score : 0, water: Number(cf.waterGlasses) || 0 });
+    }
+    const days = [...byDay.values()];
+    const average = (key: 'sleep' | 'mood' | 'water') => {
+      const set = days.map(each => each[key]).filter(value => value > 0);
+      return set.length ? set.reduce((sum, value) => sum + value, 0) / set.length : null;
+    };
+    return { days: days.length, sleep: average('sleep'), mood: average('mood'), water: average('water') };
+  }, [decryptedEntries, today, variant]);
 
   // Next period from every logged check-in, with today's live value overlaid
   const prediction = useMemo(() => {
@@ -294,6 +333,18 @@ export function WellnessCheckIn({ title, variant }: { title?: string; variant: '
   // Settings → Features → Cycle tracking: off hides the Cycle cell
   const cycleTracking = useUIStore(s => s.cycleTrackingEnabled);
   const heading = title ?? 'Wellness check-in';
+
+  // The dashboard's tab view: the check-in as a page
+  if (variant === 'page') return (
+    <WellnessPage
+      water={water} sleep={sleep} mood={mood} flow={flow}
+      onWater={setWater} onSleep={setSleep} onMood={setMood} onFlow={setFlow}
+      showCycle={cycleTracking} cycleNote={prediction ? nextPeriod : ''}
+      answers={answers} trends={trends}
+      onAnswer={patch => setDay(patch as Partial<DayInventoryValues>)}
+      onLogSymptoms={onLogSymptoms ?? (() => {})} onOpenHealth={onOpenHealth ?? (() => {})}
+    />
+  );
 
   // The Health dashboard: the strip in a panel with its title, folded by its chevron
   if (variant === 'panel') return (

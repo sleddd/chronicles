@@ -45,6 +45,7 @@ export function inventoryFromEntries(
       wokeAtNight: typeof cf.wokeAtNight === 'boolean' ? cf.wokeAtNight : null,
       dreamed: typeof cf.dreamed === 'boolean' ? cf.dreamed : null, eating: typeof cf.eating === 'string' ? cf.eating : '',
       workDay: Number(cf.workDay) || 0, social: Number(cf.social) || 0, procrastination: Number(cf.procrastination) || 0, stress: Number(cf.stress) || 0,
+      energy: Number(cf.energy) || 0, focus: Number(cf.focus) || 0, pain: Number(cf.pain) || 0, appetite: Number(cf.appetite) || 0,
     }];
   });
   const meals = foodRowsFrom(entries, topics.meals)
