@@ -405,7 +405,7 @@ const ViewBtn = styled.button<{ $on: boolean }>`
   html[data-wallpaper][data-theme='light'] &[aria-expanded="true"], html[data-wallpaper][data-theme='light'] &[aria-pressed="true"] { border-color: var(--color-accent-line); }
 `;
 
-/* All widgets | List view: one outlined pill of two halves with a rule between them, the chosen
+/* All widgets | List view: one outlined pill of two halves with a rule between them (dark only: it read white on the photo in light), the chosen
    half's icon in the accent on a faint tint of it (never a darker fill). `$bare`: in the phone /
    tablet top bar, smaller, with a light outline of its own */
 const ViewSeg = styled.div<{ $bare?: boolean }>`
@@ -429,6 +429,7 @@ const ViewSeg = styled.div<{ $bare?: boolean }>`
     cursor: pointer;
   }
   & > button + button { border-left: 1px solid ${({ $bare }) => ($bare ? 'var(--border-strong)' : 'var(--border-card)')}; }
+  html[data-theme='light'] & > button + button { border-left: none; }
   & > button:hover { opacity: 1; }
   & > button[aria-pressed='true'] { opacity: 1; color: var(--color-accent-link); background: color-mix(in srgb, var(--color-accent) 14%, transparent); }
   html[data-wallpaper] & > button[aria-pressed='true'] { color: inherit; background: rgba(255, 255, 255, 0.22); }

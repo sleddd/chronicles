@@ -8,9 +8,9 @@ import { useRunningTimer } from '../../hooks/useTimeTracking.js';
 import { useTickTask } from '../../hooks/useTickTask.js';
 import { useEntriesStore } from '../../stores/entriesStore.js';
 import { BlockedTag, blockedBy } from '../atoms/BlockedTag.js';
+import { DayNotes } from '../molecules/DayNotes.js';
 import type { CalendarBillItem } from '../../types/finance.js';
 import type { Topic } from '../../types/topics.js';
-import { formatCents } from '../../utils/finance.js';
 import type { Holiday } from '../../utils/holidays.js';
 import { stripHtml, builtinEntryName } from '../../utils/stripHtml.js';
 import { startTimer } from '../../utils/timeTracking.js';
@@ -37,19 +37,7 @@ function extractTitle(html: string, fallback?: string): string {
 }
 
 /* The day as the dashboard's agenda draws it: outlined cards down a quiet line, a dot an item — its
-   time (or kind) small over its name. The holiday first, then bills due, then the day's own items */
-const HolidayLine = styled.p`
-  margin: 16px 0 0;
-  font-family: var(--font-sans);
-  font-size: 15px;
-  font-style: italic;
-  color: var(--text-muted);
-  & + & { margin-top: 6px; }
-  button { padding: 0; border: none; background: none; font: inherit; color: inherit; cursor: pointer; text-align: left; }
-  button:hover { color: var(--color-accent-link); }
-  button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
-`;
-
+   time (or kind) small over its name */
 const Timeline = styled.ol`
   position: relative;
   list-style: none;
@@ -77,6 +65,7 @@ const Timeline = styled.ol`
   button.card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   /* Today's first thing still to do (under way, else the next): the highlighted card, as on Today's Plan —
      its time in tracked capitals in the accent, its name, then Start focus (filled) and Mark done */
+  & > li[data-active] { padding-bottom: 22px; }
   & > li[data-active]::before { opacity: 1; box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-accent) 28%, transparent); }
   li[data-active] .card { padding: 16px 18px 18px; border-color: color-mix(in srgb, var(--color-accent) 40%, var(--border-subtle)); background: color-mix(in srgb, var(--color-accent) 10%, var(--bg-panel)); }
   li[data-active] .card small { margin-bottom: 8px; font-size: 12px; font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; color: var(--color-accent-soft, var(--color-accent)); }
@@ -150,14 +139,7 @@ export function CalendarDayAgenda({ dateStr, label, entries, taskTopicIds, getTo
 
   return (
     <>
-    {/* The day's holiday: a plain italic line over the list, never an item on it */}
-    {holidays.map(h => <HolidayLine key={h.name}>{h.name} · {h.federal ? 'Federal holiday' : 'Holiday'}</HolidayLine>)}
-    {/* Bills due, the same way: a plain italic line each, which still opens Budget & bills */}
-    {bills.map(b => (
-      <HolidayLine key={b.key}>
-        <button type="button" onClick={() => onBillClick?.(b)}>{b.name} · {formatCents(b.amountCents)} due</button>
-      </HolidayLine>
-    ))}
+    <DayNotes holidays={holidays} bills={bills} billKey={b => b.key} onBillClick={onBillClick} />
     {items.length > 0 && (
     <Timeline aria-label={label}>
             {/* Then the day itself: all-day events, then everything by its time */}

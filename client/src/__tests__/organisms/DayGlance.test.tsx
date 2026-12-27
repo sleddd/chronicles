@@ -10,7 +10,8 @@ const saveFields = vi.fn(async () => true);
 vi.mock('@/hooks/useCreateEntry', () => ({ useCreateEntry: () => createEntry }));
 vi.mock('@/hooks/useSaveFields', () => ({ useSaveFields: () => saveFields }));
 vi.mock('@/hooks/useOpenInJournal', () => ({ useOpenInJournal: () => vi.fn() }));
-vi.mock('@/hooks/useFinance', () => ({ useFinance: () => ({ records: [] }) }));
+const finance = vi.hoisted(() => ({ records: [] as unknown[] }));
+vi.mock('@/hooks/useFinance', () => ({ useFinance: () => finance }));
 vi.mock('@/hooks/useEncryptedSetting', () => ({ useEncryptedSetting: (_k: string, d: unknown) => [d, vi.fn(), true] }));
 let doseGroups: { time: string; doses: Record<string, unknown>[] }[] = [];
 vi.mock('@/hooks/useTodayDoses', () => ({
@@ -36,9 +37,9 @@ const task = (id: number, title: string, fields: Record<string, unknown>) => ({
   metadata: { _taxonomyId: 5, _customFields: { taskDescription: title, isCompleted: false, ...fields } },
 });
 
-const renderGlance = (medsOn = false) => render(
+const renderGlance = (medsOn = false, financeOn = false) => render(
   <ThemeProvider theme={lightTheme}><MemoryRouter>
-    <DayGlance financeOn={false} medsOn={medsOn} exerciseOn={false} />
+    <DayGlance financeOn={financeOn} medsOn={medsOn} exerciseOn={false} />
   </MemoryRouter></ThemeProvider>,
 );
 
@@ -60,6 +61,21 @@ describe('Your Agenda', () => {
     await waitFor(() => expect(createEntry).toHaveBeenCalled());
     expect(createEntry).toHaveBeenCalledWith(expect.objectContaining({ name: 'Task' }), 'Call the bank',
       expect.objectContaining({ scheduledDate: today, scheduledTime: '10:30', isBacklog: false, isCompleted: false }));
+  });
+
+  it('holidays and bills due are plain lines over the list, not items on it', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 25, 9) });
+    finance.records = [{ id: 'b1', name: 'Internet', kind: 'bill', amountCents: 9500, frequency: 'monthly', dueDate: '2026-12-25', status: 'active' }];
+    try {
+      renderGlance(false, true);
+      const list = screen.getByRole('list', { name: 'Today' });
+      const holiday = screen.getByText(/Christmas Day · Federal holiday/);
+      const bill = screen.getByRole('button', { name: 'Internet · $95.00 due' });
+      for (const line of [holiday, bill]) {
+        expect(list).not.toContainElement(line);
+        expect(line.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      }
+    } finally { finance.records = []; vi.useRealTimers(); }
   });
 
   it('a task on the schedule has a tick to the left of its title that completes it', () => {

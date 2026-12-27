@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import styled from 'styled-components';
 import { NAV_COMPACT } from '../../styles/breakpoints.js';
 import { MaterialIcon } from '../atoms/MaterialIcon.js';
+import { DayNotes } from '../molecules/DayNotes.js';
 import { Icon } from '../atoms/core/Icon.jsx';
 import { Checkbox } from '../atoms/core/Checkbox.jsx';
 import { TickMark } from '../atoms/TickMark.js';
@@ -43,8 +44,8 @@ import { blockedBy } from '../atoms/BlockedTag.js';
 import { addDays, layoutDay, parsePlannerOrder, plannerFacts, tasksByDay, hoursLabel, hhmm, type PlannerOrder } from '../../utils/planner.js';
 
 /* Day at a glance (the home dashboard, under the add row): one panel for a day —
-   its schedule (events, meetings and the Planner's tasks on one timeline, med
-   doses and bills as small icons beside it that open a list), the priorities,
+   its holidays and bills as plain lines on top, its schedule (events, meetings
+   and the Planner's tasks on one timeline, med doses as small icons on it), the priorities,
    the tasks due that day and what's coming up. A week strip picks the day. The
    Priorities and Coming up widgets are passed in, so they are the same ones
    the cards show. */
@@ -119,6 +120,7 @@ const Panel = styled.section`
   & ol[data-day] li:has(.tick) .card { padding-right: 54px; }
   /* The first thing still to do today (under way, else the next one): the highlighted card — its
      time in tracked capitals in the accent, its title, then Start focus (filled) and Mark done */
+  & ol[data-day] > li[data-active] { padding-bottom: 22px; }
   & ol[data-day] > li[data-active]::before { opacity: 1; box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-accent) 28%, transparent); }
   & ol[data-day] li[data-active] .card { display: block; padding: 16px 18px 18px; border-color: color-mix(in srgb, var(--color-accent) 40%, var(--border-subtle)); background: color-mix(in srgb, var(--color-accent) 10%, var(--agenda-card)); cursor: default; }
   & ol[data-day] li[data-active] .card small { margin-bottom: 8px; font-size: 12px; font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; color: var(--color-accent-soft, var(--color-accent)); }
@@ -731,7 +733,7 @@ export function DayGlance({ financeOn, medsOn, exerciseOn }: {
   const dayEvents = eventsByDay.get(day) ?? [];
   const timedEvents = dayEvents.filter(ev => ev.start !== undefined);
   const allDay = dayEvents.filter(ev => ev.start === undefined);
-  // The day's holidays (when Holidays is on in Settings → Features), first among the all-day items
+  // The day's holidays (when Holidays is on in Settings → Features)
   const holidaysOn = useEntriesStore(s => s.featureFlags.holidaysEnabled !== false);
   const dayHolidays = useMemo(() => (holidaysOn ? holidaysBetween(day, day).get(day) ?? [] : []), [day, holidaysOn]);
   const dayTasks = byDay.get(day) ?? [];
@@ -756,7 +758,7 @@ export function DayGlance({ financeOn, medsOn, exerciseOn }: {
   /* Doses as icons at their times (one per time) */
   const doseGroups = medsOn ? doses.groups.map(g => ({ ...g, mins: minutesOf(g.time) })).filter(g => g.mins !== undefined) : [];
   const pendingOf = (g: { doses: ScheduledDose[] }) => (dosesForDay ? g.doses.filter(d => !doses.isTaken(d)) : g.doses);
-  /* Bills due that day: one icon at the top of the day */
+  /* Bills due that day */
   const dayBills = financeOn ? billOccurrences(bills, day, day).map(o => o.bill) : [];
 
   const nowMins = now.getHours() * 60 + now.getMinutes();
@@ -804,9 +806,9 @@ export function DayGlance({ financeOn, medsOn, exerciseOn }: {
   const moveDone = exerciseOn ? routines.slots.filter(routines.isDone).reduce((n, s) => n + (s.routine.minutes || 0), 0) : 0;
 
 
-  const [open, setOpen] = useState<{ kind: 'dose' | 'bill' | 'meds'; key?: string; rect: DOMRect } | null>(null);
+  const [open, setOpen] = useState<{ kind: 'dose' | 'meds'; key?: string; rect: DOMRect } | null>(null);
   const markerRef = useRef<HTMLElement | null>(null);
-  const openFrom = (kind: 'dose' | 'bill' | 'meds', e: React.MouseEvent<HTMLElement>, key?: string) => {
+  const openFrom = (kind: 'dose' | 'meds', e: React.MouseEvent<HTMLElement>, key?: string) => {
     markerRef.current = e.currentTarget;
     setOpen({ kind, key, rect: e.currentTarget.getBoundingClientRect() });
   };
@@ -949,25 +951,13 @@ export function DayGlance({ financeOn, medsOn, exerciseOn }: {
               </div>
             </AddForm>
           )}
-          {mode === 'today' ? (
+          {mode === 'today' ? (<>
+            {/* Over the list, never on its line, as on the Calendar */}
+            <DayNotes holidays={dayHolidays} bills={dayBills} billKey={b => b.id} onBillClick={() => navigate('/finance')} />
             <DayList aria-label={isToday ? 'Today' : 'The day'} data-day="">
-              {dayHolidays.map(h => (
-                <li key={`h${h.name}`} data-dot=""><span className="line">{h.name} · {h.federal ? 'Federal holiday' : 'Holiday'}</span></li>
-              ))}
               {allDay.map(ev => (
                 <li key={`a${ev.id}`} data-dot=""><button type="button" className="line" onClick={() => openInJournal(ev.id)}>All day · {ev.title}</button></li>
               ))}
-              {/* Bills due that day (Finance on): one bill icon on the line, opening their list (as a dose's pill does) */}
-              {dayBills.length > 0 && (
-                <li data-dose="">
-                  <button type="button" className="dose" data-state="due"
-                    title={`${dayBills.length} bill${dayBills.length === 1 ? '' : 's'} due: ${dayBills.map(b => b.name).join(', ')}`}
-                    aria-label={`${dayBills.length} bill${dayBills.length === 1 ? '' : 's'} due`}
-                    onClick={e => openFrom('bill', e)}>
-                    <MaterialIcon $size={12} aria-hidden="true">receipt_long</MaterialIcon>
-                  </button>
-                </li>
-              )}
               {dayItems.map(it => it.kind === 'dose' ? (
                 <li key={it.key} data-dot="" data-dose="" data-past={it.pending ? undefined : ''}>
                   {/* A dose time: a pill icon on the line (its time and medications are the tooltip and the list it
@@ -1015,7 +1005,7 @@ export function DayGlance({ financeOn, medsOn, exerciseOn }: {
                   )}
                 </li>
               ))}
-              {dayHolidays.length + allDay.length + dayBills.length + dayItems.length === 0 && (
+              {allDay.length + dayItems.length === 0 && (
                 <li><p className="none">Nothing planned {isToday ? 'today' : 'this day'}. Use + to add a task.</p></li>
               )}
               <li>
@@ -1026,7 +1016,7 @@ export function DayGlance({ financeOn, medsOn, exerciseOn }: {
               </li>
               <li className="foot"><button type="button" onClick={() => navigate('/calendar')}>View full calendar</button></li>
             </DayList>
-          ) : mode === 'up' ? (
+          </>) : mode === 'up' ? (
             /* Coming up: the same line and dots, a line an item, each day named once */
             <DayList aria-label="Coming up" data-plain="">
               {upcoming.length === 0 && <li><p className="none">Nothing in the two weeks after {isToday ? 'today' : 'this day'}.</p></li>}
@@ -1067,14 +1057,6 @@ export function DayGlance({ financeOn, medsOn, exerciseOn }: {
 
       </Body>
 
-      {open?.kind === 'bill' && (
-        <MarkerList anchor={open.rect} triggerRef={markerRef} title={`Bills due ${dayWord}`} onClose={() => setOpen(null)}>
-          {dayBills.map(b => (
-            <PopRow key={b.id}><span>{b.name}<small>{formatCents(b.amountCents)}</small></span></PopRow>
-          ))}
-          <PopLink type="button" onClick={() => navigate('/finance')}>Open Budget &amp; bills</PopLink>
-        </MarkerList>
-      )}
       {open?.kind === 'dose' && (
         <MarkerList anchor={open.rect} triggerRef={markerRef} title={`Medications · ${clock(minutesOf(open.key) ?? 0)}`} onClose={() => setOpen(null)}>
           {(doses.groups.find(g => g.time === open.key)?.doses ?? []).map(doseRow)}
